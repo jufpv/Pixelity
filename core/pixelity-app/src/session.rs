@@ -350,6 +350,18 @@ struct ActiveNodeEdit {
     icon: String,
 }
 
+/// Geste de redimensionnement de boîte texte en cours.
+#[derive(Clone, Debug)]
+struct ActiveTextFrameResize {
+    layer_id: String,
+    base: TextData,
+    history_started: bool,
+    history_pending: bool,
+    gesture_id: Option<u64>,
+    label: String,
+    icon: String,
+}
+
 /// Geste de déplacement de calque en cours (coalescé en une entrée d'historique).
 #[derive(Clone, Debug)]
 struct ActiveTransform {
@@ -439,6 +451,7 @@ pub struct SessionState {
     active_color_selection: Option<ActiveColorSelection>,
     active_fill: Option<ActiveFill>,
     active_transform: Option<ActiveTransform>,
+    active_text_frame_resize: Option<ActiveTextFrameResize>,
     active_node_edit: Option<ActiveNodeEdit>,
     active_warp: Option<ActiveWarp>,
     /// Décalages destination → source du tampon de clonage persistés par
@@ -537,6 +550,7 @@ impl SessionState {
             active_color_selection: None,
             active_fill: None,
             active_transform: None,
+            active_text_frame_resize: None,
             active_node_edit: None,
             active_warp: None,
             retouch_clone_deltas: BTreeMap::new(),
@@ -985,6 +999,15 @@ impl SessionState {
                 | C::CancelLayerTransform
         ) {
             self.flush_transform_history();
+        }
+        if !matches!(
+            &command,
+            C::BeginTextFrameResize { .. }
+                | C::UpdateTextFrameResize { .. }
+                | C::EndTextFrameResize
+                | C::CancelTextFrameResize
+        ) {
+            self.flush_text_frame_history();
         }
         if !matches!(
             &command,
@@ -1578,6 +1601,28 @@ impl SessionState {
                 self.set_layer_transform(&id, transform);
                 Ok(EventKind::Content)
             }
+            C::BeginTextFrameResize { id } => {
+                self.begin_text_frame_resize(&id);
+                Ok(EventKind::Content)
+            }
+            C::UpdateTextFrameResize {
+                id,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                self.update_text_frame_resize(&id, x, y, width, height);
+                Ok(EventKind::Content)
+            }
+            C::EndTextFrameResize => {
+                self.end_text_frame_resize();
+                Ok(EventKind::Content)
+            }
+            C::CancelTextFrameResize => {
+                self.cancel_text_frame_resize();
+                Ok(EventKind::Content)
+            }
             C::BeginLayerTransform { id } => {
                 self.begin_layer_transform(&id);
                 Ok(EventKind::Content)
@@ -1792,6 +1837,7 @@ impl SessionState {
                 self.active_fill = None;
                 self.active_color_selection = None;
                 self.active_transform = None;
+                self.active_text_frame_resize = None;
                 self.active_node_edit = None;
                 self.active_warp = None;
                 let state = self.history.undo().cloned();
@@ -1805,6 +1851,7 @@ impl SessionState {
                 self.active_fill = None;
                 self.active_color_selection = None;
                 self.active_transform = None;
+                self.active_text_frame_resize = None;
                 self.active_node_edit = None;
                 self.active_warp = None;
                 let state = self.history.redo().cloned();
@@ -1818,6 +1865,7 @@ impl SessionState {
                 self.active_fill = None;
                 self.active_color_selection = None;
                 self.active_transform = None;
+                self.active_text_frame_resize = None;
                 self.active_node_edit = None;
                 self.active_warp = None;
                 let state = self.history.jump(index)?.clone();
@@ -1972,6 +2020,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_color_selection = None;
         self.active_transform = None;
+        self.active_text_frame_resize = None;
         self.active_node_edit = None;
         self.active_warp = None;
         self.retouch_clone_deltas.clear();
@@ -2478,6 +2527,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_color_selection = None;
         self.active_transform = None;
+        self.active_text_frame_resize = None;
         self.active_node_edit = None;
         self.active_warp = None;
         self.retouch_clone_deltas.clear();
@@ -3892,7 +3942,24 @@ impl SessionState {
         let average = (scale_x + scale_y) * 0.5;
         data.font_size *= average;
         data.position = Self::scale_vec2(data.position, scale_x, scale_y);
-        data.max_width = data.max_width.map(|width| width * scale_x);
+        data.box_width *= scale_x;
+        data.box_height *= scale_y;
+        data.space_before *= average;
+        data.space_after *= average;
+        data.first_line_indent *= scale_x;
+        data.start_indent *= scale_x;
+        data.end_indent *= scale_x;
+        for run in &mut data.character_runs {
+            run.style.font_size *= average;
+            run.style.baseline_shift *= average;
+        }
+        for run in &mut data.paragraph_runs {
+            run.style.space_before *= average;
+            run.style.space_after *= average;
+            run.style.first_line_indent *= scale_x;
+            run.style.start_indent *= scale_x;
+            run.style.end_indent *= scale_x;
+        }
     }
 
     fn scale_styles(styles: &mut LayerStyle, scale_x: f32, scale_y: f32) {
@@ -4237,6 +4304,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_color_selection = None;
         self.active_transform = None;
+        self.active_text_frame_resize = None;
         self.active_node_edit = None;
         self.active_warp = None;
         self.sync_document_size();
@@ -4492,6 +4560,149 @@ impl SessionState {
         };
         let region = self.layer_change_region(id, old_bounds);
         self.push_history_region(format!("Transformer — {name}"), "open_with", region);
+    }
+
+    fn begin_text_frame_resize(&mut self, id: &str) {
+        let Some(index) = self.layer_index(id) else {
+            return;
+        };
+        if self.layers[index].kind != LayerKind::Text {
+            return;
+        }
+        let Some(base) = self.layers[index].text.clone() else {
+            return;
+        };
+        if self
+            .active_text_frame_resize
+            .as_ref()
+            .is_some_and(|active| active.layer_id == id)
+        {
+            return;
+        }
+        self.end_text_frame_resize();
+        let label = format!("Redimensionner le texte — {}", self.layers[index].name);
+        self.active_text_frame_resize = Some(ActiveTextFrameResize {
+            layer_id: id.to_string(),
+            base,
+            history_started: false,
+            history_pending: false,
+            gesture_id: None,
+            label,
+            icon: "open_with".to_string(),
+        });
+    }
+
+    fn update_text_frame_resize(&mut self, id: &str, x: f32, y: f32, width: f32, height: f32) {
+        if ![x, y, width, height].iter().all(|value| value.is_finite()) {
+            return;
+        }
+        let active_matches = self
+            .active_text_frame_resize
+            .as_ref()
+            .is_some_and(|active| active.layer_id == id);
+        if !active_matches {
+            self.begin_text_frame_resize(id);
+        }
+        let Some(active) = self.active_text_frame_resize.as_ref() else {
+            return;
+        };
+        let base = active.base.clone();
+        let old_bounds = self.layer_world_bounds(id);
+        let next = TextData {
+            position: Vec2::new(x, y),
+            box_width: width.max(1.0),
+            box_height: height.max(1.0),
+            ..base
+        };
+        let changed = match self.layer_mut(id) {
+            Some(layer) if layer.kind == LayerKind::Text && layer.text.as_ref() != Some(&next) => {
+                layer.text = Some(next);
+                true
+            }
+            _ => false,
+        };
+        if !changed {
+            return;
+        }
+        self.touch_layer_change(id, old_bounds);
+        let (started, gesture_id, label, icon) = match self.active_text_frame_resize.as_ref() {
+            Some(active) => (
+                active.history_started,
+                active.gesture_id,
+                active.label.clone(),
+                active.icon.clone(),
+            ),
+            None => return,
+        };
+        if !started {
+            let state = self.history_state();
+            let delta = self.delta_bytes(&state);
+            self.gesture_seq += 1;
+            let gid = self.gesture_seq;
+            self.history
+                .begin_gesture(gid, HistoryEntry::new(label, icon), state, delta);
+            if let Some(active) = self.active_text_frame_resize.as_mut() {
+                active.history_started = true;
+                active.history_pending = false;
+                active.gesture_id = Some(gid);
+            }
+        } else if gesture_id.is_some() {
+            if let Some(active) = self.active_text_frame_resize.as_mut() {
+                if active.history_started {
+                    active.history_pending = true;
+                }
+            }
+        }
+    }
+
+    fn flush_text_frame_history(&mut self) {
+        let Some(active) = self.active_text_frame_resize.as_ref() else {
+            return;
+        };
+        if !active.history_pending {
+            return;
+        }
+        let started = active.history_started;
+        let gesture_id = active.gesture_id;
+        self.flush_pending_history(true, started, gesture_id);
+        if let Some(active) = self.active_text_frame_resize.as_mut() {
+            active.history_pending = false;
+        }
+    }
+
+    fn end_text_frame_resize(&mut self) {
+        self.flush_text_frame_history();
+        if let Some(active) = self.active_text_frame_resize.take() {
+            if active.history_started {
+                self.history.end_gesture();
+            }
+        }
+    }
+
+    fn cancel_text_frame_resize(&mut self) {
+        let Some(active) = self.active_text_frame_resize.take() else {
+            return;
+        };
+        let old_bounds = self.layer_world_bounds(&active.layer_id);
+        if active.history_started {
+            if let Some(gesture_id) = active.gesture_id {
+                if self.history.cancel_gesture(gesture_id) {
+                    if let Some(state) = self.history.current().cloned() {
+                        self.restore_state(state);
+                    }
+                }
+            }
+        }
+        if let Some(layer) = self.layer_mut(&active.layer_id) {
+            if layer.kind == LayerKind::Text {
+                layer.text = Some(active.base);
+            }
+        }
+        let new_bounds = self.layer_world_bounds(&active.layer_id);
+        let region = old_bounds.union(&new_bounds);
+        if !region.is_empty() {
+            self.touch_region(region);
+        }
     }
 
     fn begin_layer_transform(&mut self, id: &str) {
@@ -5127,6 +5338,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_color_selection = None;
         self.active_transform = None;
+        self.active_text_frame_resize = None;
         self.active_node_edit = None;
         self.active_warp = None;
         self.retouch_clone_deltas.clear();
@@ -5249,6 +5461,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_color_selection = None;
         self.active_transform = None;
+        self.active_text_frame_resize = None;
         self.active_node_edit = None;
         self.active_warp = None;
         self.retouch_clone_deltas.clear();
@@ -5281,6 +5494,7 @@ impl SessionState {
         self.active_fill = None;
         self.active_color_selection = None;
         self.active_transform = None;
+        self.active_text_frame_resize = None;
         self.active_node_edit = None;
         self.active_warp = None;
         self.retouch_clone_deltas.clear();

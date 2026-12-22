@@ -177,13 +177,12 @@ Uint8List mockProjectThumbnailPng(
       case LayerKind.text:
         final text = layer.text;
         if (text == null) continue;
-        final lines = text.content.split('\n').length;
-        final maxChars = text.content
-            .split('\n')
-            .map((l) => l.length)
-            .fold<int>(1, math.max);
-        final w = text.maxWidth ?? math.max(1, maxChars) * text.fontSize * 0.55;
-        final h = lines * text.fontSize * text.lineHeight;
+        final w = text.boxWidth.isFinite && text.boxWidth > 0
+            ? text.boxWidth
+            : TextData.defaultBoxWidth;
+        final h = text.boxHeight.isFinite && text.boxHeight > 0
+            ? text.boxHeight
+            : TextData.defaultBoxHeight;
         final color = text.colorArgb;
         final r = (color >> 16) & 0xFF;
         final g = (color >> 8) & 0xFF;

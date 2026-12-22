@@ -95,7 +95,50 @@ TextData _sampleText() => const TextData(
   ligatures: false,
   x: 12,
   y: 24,
-  maxWidth: 300,
+  boxWidth: 300,
+  boxHeight: 160,
+  overflow: 'clip',
+  italic: true,
+  kerning: 0.01,
+  baselineShift: 2,
+  horizontalScale: 1.1,
+  verticalScale: 0.9,
+  underline: true,
+  strikethrough: false,
+  spaceBefore: 4,
+  spaceAfter: 6,
+  firstLineIndent: 8,
+  startIndent: 2,
+  endIndent: 3,
+  hyphenation: true,
+  direction: 'ltr',
+  origin: 'point',
+  pointOrigin: TextPointData(14, 26),
+  characterRuns: [
+    TextCharacterRunData(
+      range: TextRangeData(start: 0, length: 4),
+      style: TextCharacterStyleData(
+        fontFamily: 'Inter',
+        fontSize: 32,
+        fontWeight: 600,
+        colorArgb: 0xFFFF0000,
+        tracking: 0.02,
+        strikethrough: true,
+      ),
+    ),
+  ],
+  paragraphRuns: [
+    TextParagraphRunData(
+      range: TextRangeData(start: 0, length: 4),
+      style: TextParagraphStyleData(
+        align: 'right',
+        lineHeight: 1.5,
+        spaceBefore: 1,
+        spaceAfter: 2,
+        direction: 'rtl',
+      ),
+    ),
+  ],
   pathLayerId: 'l-path',
   pathOffset: 0.25,
   pathFlip: true,
@@ -2016,7 +2059,38 @@ void main() {
       expect(text.ligatures, isFalse);
       expect(text.x, 12);
       expect(text.y, 24);
-      expect(text.maxWidth, 300);
+      expect(text.boxWidth, 300);
+      expect(text.boxHeight, 160);
+      expect(text.overflow, 'clip');
+      expect(text.italic, isTrue);
+      expect(text.kerning, closeTo(0.01, 1e-6));
+      expect(text.baselineShift, 2);
+      expect(text.horizontalScale, closeTo(1.1, 1e-6));
+      expect(text.verticalScale, closeTo(0.9, 1e-6));
+      expect(text.underline, isTrue);
+      expect(text.strikethrough, isFalse);
+      expect(text.spaceBefore, 4);
+      expect(text.spaceAfter, 6);
+      expect(text.firstLineIndent, 8);
+      expect(text.startIndent, 2);
+      expect(text.endIndent, 3);
+      expect(text.hyphenation, isTrue);
+      expect(text.direction, 'ltr');
+      expect(text.origin, 'point');
+      expect(text.pointOrigin?.x, 14);
+      expect(text.pointOrigin?.y, 26);
+      expect(text.characterRuns, hasLength(1));
+      expect(text.characterRuns.first.range.start, 0);
+      expect(text.characterRuns.first.range.length, 4);
+      expect(text.characterRuns.first.style.fontFamily, 'Inter');
+      expect(text.characterRuns.first.style.fontSize, 32);
+      expect(text.characterRuns.first.style.fontWeight, 600);
+      expect(text.characterRuns.first.style.colorArgb, 0xFFFF0000);
+      expect(text.characterRuns.first.style.strikethrough, isTrue);
+      expect(text.paragraphRuns, hasLength(1));
+      expect(text.paragraphRuns.first.style.align, 'right');
+      expect(text.paragraphRuns.first.style.lineHeight, closeTo(1.5, 1e-6));
+      expect(text.paragraphRuns.first.style.direction, 'rtl');
       expect(text.pathLayerId, 'l-path');
       expect(text.pathOffset, closeTo(0.25, 1e-6));
       expect(text.pathFlip, isTrue);
@@ -2027,7 +2101,8 @@ void main() {
         fontFamily: 'Inter',
         fontSize: 24,
         align: 'right',
-        maxWidth: null,
+        boxWidth: 240,
+        boxHeight: 120,
         clearPath: true,
         pathFlip: false,
       );
@@ -2038,6 +2113,12 @@ void main() {
       expect(layer.subtitle, 'Inter · 24 px');
       expect(layer.text?.content, 'Nouveau contenu');
       expect(layer.text?.align, 'right');
+      expect(layer.text?.boxWidth, 240);
+      expect(layer.text?.boxHeight, 120);
+      // Les styles riches et métadonnées PSD sont préservés par copyWith.
+      expect(layer.text?.origin, 'point');
+      expect(layer.text?.characterRuns, hasLength(1));
+      expect(layer.text?.paragraphRuns, hasLength(1));
       expect(layer.text?.pathLayerId, isNull);
       expect(
         session.history.last.label,
@@ -2134,7 +2215,11 @@ void main() {
         expect(text.text?.fontSize, 52);
         expect(text.text?.colorArgb, 0xFF123456);
         expect(text.text?.align, 'center');
-        expect(text.text?.maxWidth, 300);
+        expect(text.text?.boxWidth, 300);
+        expect(text.text?.boxHeight, 160);
+        expect(text.text?.origin, 'point');
+        expect(text.text?.characterRuns, hasLength(1));
+        expect(text.text?.paragraphRuns, hasLength(1));
         expect(text.text?.pathLayerId, vectorId);
         expect(text.text?.pathFlip, isTrue);
         expect(text.text?.pathSpacing, closeTo(0.1, 1e-6));

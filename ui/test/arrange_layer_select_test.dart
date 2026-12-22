@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/canvas_zoom.dart';
@@ -411,4 +413,81 @@ void main() {
     expect(layer.transform.e, closeTo(0, 1e-6));
     expect(layer.transform.f, closeTo(0, 1e-6));
   });
+
+  testWidgets(
+    'redimensionner une boîte texte par une poignée change sa zone sans changer la police',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 400);
+      addTearDown(tester.view.reset);
+      final session = _InteractiveMockSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Texte', width: 100, height: 100),
+      );
+      session.addTextLayer(
+        const TextData(
+          content: 'Bonjour',
+          fontFamily: 'Inter',
+          fontSize: 18,
+          x: 10,
+          y: 10,
+          boxWidth: 40,
+          boxHeight: 30,
+        ),
+      );
+      final original = session.selectedLayer!.text!;
+      session.selectTool('arrange');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Offset screenOf(Offset doc) {
+        final origin = tester.getTopLeft(find.byType(CanvasPane));
+        return origin + Offset(28 + doc.dx * 3.44, 28 + doc.dy * 3.44);
+      }
+
+      final rightHandle = screenOf(const Offset(50, 25));
+      final target = screenOf(const Offset(80, 25));
+      await tester.dragFrom(rightHandle, target - rightHandle);
+      await tester.pumpAndSettle();
+
+      final layer = session.selectedLayer!;
+      final resized = layer.text!;
+      expect(resized.boxWidth, closeTo(70, 1));
+      expect(resized.boxHeight, closeTo(30, 1));
+      expect(resized.x, closeTo(10, 0.01));
+      expect(resized.y, closeTo(10, 0.01));
+      expect(resized.fontSize, original.fontSize);
+      expect(resized.fontFamily, original.fontFamily);
+      expect(layer.transform, LayerTransform.identity);
+      expect(
+        session.history.last.label,
+        startsWith('Redimensionner le texte —'),
+      );
+
+      // Un coin redimensionne largeur et hauteur librement, toujours sans
+      // mettre à l'échelle la transformation du calque.
+      final cornerHandle = screenOf(const Offset(80, 40));
+      final cornerTarget = screenOf(const Offset(110, 70));
+      await tester.dragFrom(cornerHandle, cornerTarget - cornerHandle);
+      await tester.pumpAndSettle();
+
+      final cornerLayer = session.selectedLayer!;
+      final cornerResized = cornerLayer.text!;
+      expect(cornerResized.boxWidth, closeTo(100, 1));
+      expect(cornerResized.boxHeight, closeTo(60, 1));
+      expect(cornerResized.x, closeTo(10, 0.01));
+      expect(cornerResized.y, closeTo(10, 0.01));
+      expect(cornerResized.fontSize, original.fontSize);
+      expect(cornerResized.fontFamily, original.fontFamily);
+      expect(cornerLayer.transform, LayerTransform.identity);
+    },
+  );
 }

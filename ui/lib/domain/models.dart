@@ -666,21 +666,167 @@ class LayerStyleData {
   bool get isEmpty => stroke == null && shadows.isEmpty && fill == null;
 }
 
+/// Point de référence dans le repère local d'un calque texte.
+class TextPointData {
+  const TextPointData(this.x, this.y);
+  final double x;
+  final double y;
+}
+
+/// Plage de texte exprimée en unités UTF-16 (convention PSD).
+class TextRangeData {
+  const TextRangeData({this.start = 0, this.length = 0});
+  final int start;
+  final int length;
+  int get end => start + length;
+  bool get isEmpty => length == 0;
+}
+
+/// Style de caractère complet d'une plage de texte.
+class TextCharacterStyleData {
+  const TextCharacterStyleData({
+    this.fontFamily = 'Inter',
+    this.fontSize = 48,
+    this.fontWeight = 400,
+    this.italic = false,
+    this.colorArgb = 0xFFFFFFFF,
+    this.tracking = 0,
+    this.kerning = 0,
+    this.baselineShift = 0,
+    this.horizontalScale = 1,
+    this.verticalScale = 1,
+    this.ligatures = true,
+    this.underline = false,
+    this.strikethrough = false,
+  });
+
+  final String fontFamily;
+  final double fontSize;
+  final int fontWeight;
+  final bool italic;
+  final int colorArgb;
+  final double tracking;
+  final double kerning;
+  final double baselineShift;
+  final double horizontalScale;
+  final double verticalScale;
+  final bool ligatures;
+  final bool underline;
+  final bool strikethrough;
+
+  TextCharacterStyleData copyWith({
+    String? fontFamily,
+    double? fontSize,
+    int? fontWeight,
+    bool? italic,
+    int? colorArgb,
+    double? tracking,
+    double? kerning,
+    double? baselineShift,
+    double? horizontalScale,
+    double? verticalScale,
+    bool? ligatures,
+    bool? underline,
+    bool? strikethrough,
+  }) => TextCharacterStyleData(
+    fontFamily: fontFamily ?? this.fontFamily,
+    fontSize: fontSize ?? this.fontSize,
+    fontWeight: fontWeight ?? this.fontWeight,
+    italic: italic ?? this.italic,
+    colorArgb: colorArgb ?? this.colorArgb,
+    tracking: tracking ?? this.tracking,
+    kerning: kerning ?? this.kerning,
+    baselineShift: baselineShift ?? this.baselineShift,
+    horizontalScale: horizontalScale ?? this.horizontalScale,
+    verticalScale: verticalScale ?? this.verticalScale,
+    ligatures: ligatures ?? this.ligatures,
+    underline: underline ?? this.underline,
+    strikethrough: strikethrough ?? this.strikethrough,
+  );
+}
+
+/// Surcharge de style de caractère sur une plage UTF-16.
+class TextCharacterRunData {
+  const TextCharacterRunData({required this.range, required this.style});
+  final TextRangeData range;
+  final TextCharacterStyleData style;
+}
+
+/// Style de paragraphe complet (base ou surcharge de plage).
+class TextParagraphStyleData {
+  const TextParagraphStyleData({
+    this.align = 'left',
+    this.lineHeight = 1.2,
+    this.spaceBefore = 0,
+    this.spaceAfter = 0,
+    this.firstLineIndent = 0,
+    this.startIndent = 0,
+    this.endIndent = 0,
+    this.hyphenation = false,
+    this.direction = 'ltr',
+  });
+
+  final String align;
+  final double lineHeight;
+  final double spaceBefore;
+  final double spaceAfter;
+  final double firstLineIndent;
+  final double startIndent;
+  final double endIndent;
+  final bool hyphenation;
+  final String direction;
+}
+
+/// Surcharge de style de paragraphe sur une plage UTF-16.
+class TextParagraphRunData {
+  const TextParagraphRunData({required this.range, required this.style});
+  final TextRangeData range;
+  final TextParagraphStyleData style;
+}
+
 /// Paramètres d'un calque texte.
+///
+/// Pixelity édite toujours une zone de texte unique et délimitée. Les champs
+/// `origin` (`point`/`paragraph`) et `pointOrigin` conservent l'origine
+/// sémantique PSD, tandis que `characterRuns`/`paragraphRuns` préservent les
+/// styles riches par plage.
 class TextData {
+  static const double defaultBoxWidth = 320;
+  static const double defaultBoxHeight = 160;
+
   const TextData({
     this.content = 'Texte',
     this.fontFamily = 'Inter',
     this.fontSize = 48,
     this.fontWeight = 400,
+    this.italic = false,
     this.colorArgb = 0xFFFFFFFF,
     this.align = 'left',
     this.tracking = 0,
+    this.kerning = 0,
+    this.baselineShift = 0,
+    this.horizontalScale = 1,
+    this.verticalScale = 1,
     this.lineHeight = 1.2,
     this.ligatures = true,
+    this.underline = false,
+    this.strikethrough = false,
     this.x = 0,
     this.y = 0,
-    this.maxWidth,
+    this.boxWidth = defaultBoxWidth,
+    this.boxHeight = defaultBoxHeight,
+    this.overflow = 'clip',
+    this.spaceBefore = 0,
+    this.spaceAfter = 0,
+    this.firstLineIndent = 0,
+    this.startIndent = 0,
+    this.endIndent = 0,
+    this.hyphenation = false,
+    this.direction = 'ltr',
+    this.origin = 'paragraph',
+    this.pointOrigin,
+    this.characterRuns = const [],
+    this.paragraphRuns = const [],
     this.pathLayerId,
     this.pathOffset = 0,
     this.pathFlip = false,
@@ -691,14 +837,34 @@ class TextData {
   final String fontFamily;
   final double fontSize;
   final int fontWeight;
+  final bool italic;
   final int colorArgb;
   final String align;
   final double tracking;
+  final double kerning;
+  final double baselineShift;
+  final double horizontalScale;
+  final double verticalScale;
   final double lineHeight;
   final bool ligatures;
+  final bool underline;
+  final bool strikethrough;
   final double x;
   final double y;
-  final double? maxWidth;
+  final double boxWidth;
+  final double boxHeight;
+  final String overflow;
+  final double spaceBefore;
+  final double spaceAfter;
+  final double firstLineIndent;
+  final double startIndent;
+  final double endIndent;
+  final bool hyphenation;
+  final String direction;
+  final String origin;
+  final TextPointData? pointOrigin;
+  final List<TextCharacterRunData> characterRuns;
+  final List<TextParagraphRunData> paragraphRuns;
   final String? pathLayerId;
   final double pathOffset;
   final bool pathFlip;
@@ -709,14 +875,35 @@ class TextData {
     String? fontFamily,
     double? fontSize,
     int? fontWeight,
+    bool? italic,
     int? colorArgb,
     String? align,
     double? tracking,
+    double? kerning,
+    double? baselineShift,
+    double? horizontalScale,
+    double? verticalScale,
     double? lineHeight,
     bool? ligatures,
+    bool? underline,
+    bool? strikethrough,
     double? x,
     double? y,
-    double? maxWidth,
+    double? boxWidth,
+    double? boxHeight,
+    String? overflow,
+    double? spaceBefore,
+    double? spaceAfter,
+    double? firstLineIndent,
+    double? startIndent,
+    double? endIndent,
+    bool? hyphenation,
+    String? direction,
+    String? origin,
+    TextPointData? pointOrigin,
+    bool clearPointOrigin = false,
+    List<TextCharacterRunData>? characterRuns,
+    List<TextParagraphRunData>? paragraphRuns,
     String? pathLayerId,
     double? pathOffset,
     bool? pathFlip,
@@ -727,14 +914,34 @@ class TextData {
     fontFamily: fontFamily ?? this.fontFamily,
     fontSize: fontSize ?? this.fontSize,
     fontWeight: fontWeight ?? this.fontWeight,
+    italic: italic ?? this.italic,
     colorArgb: colorArgb ?? this.colorArgb,
     align: align ?? this.align,
     tracking: tracking ?? this.tracking,
+    kerning: kerning ?? this.kerning,
+    baselineShift: baselineShift ?? this.baselineShift,
+    horizontalScale: horizontalScale ?? this.horizontalScale,
+    verticalScale: verticalScale ?? this.verticalScale,
     lineHeight: lineHeight ?? this.lineHeight,
     ligatures: ligatures ?? this.ligatures,
+    underline: underline ?? this.underline,
+    strikethrough: strikethrough ?? this.strikethrough,
     x: x ?? this.x,
     y: y ?? this.y,
-    maxWidth: maxWidth ?? this.maxWidth,
+    boxWidth: boxWidth ?? this.boxWidth,
+    boxHeight: boxHeight ?? this.boxHeight,
+    overflow: overflow ?? this.overflow,
+    spaceBefore: spaceBefore ?? this.spaceBefore,
+    spaceAfter: spaceAfter ?? this.spaceAfter,
+    firstLineIndent: firstLineIndent ?? this.firstLineIndent,
+    startIndent: startIndent ?? this.startIndent,
+    endIndent: endIndent ?? this.endIndent,
+    hyphenation: hyphenation ?? this.hyphenation,
+    direction: direction ?? this.direction,
+    origin: origin ?? this.origin,
+    pointOrigin: clearPointOrigin ? null : (pointOrigin ?? this.pointOrigin),
+    characterRuns: characterRuns ?? this.characterRuns,
+    paragraphRuns: paragraphRuns ?? this.paragraphRuns,
     pathLayerId: clearPath ? null : (pathLayerId ?? this.pathLayerId),
     pathOffset: pathOffset ?? this.pathOffset,
     pathFlip: pathFlip ?? this.pathFlip,

@@ -249,15 +249,18 @@ void main() {
       expect(centerButton, findsOneWidget);
       expect(tester.widget<PillButton>(leftButton).active, isTrue);
       final beforeAlign = session.selectedLayer!.text!;
-      final blockWidth = session.selectedLayer!.width.toDouble();
+      final beforeWidth = session.selectedLayer!.width;
       await tester.tap(centerButton);
       await tester.pumpAndSettle();
       expect(session.selectedLayer!.text!.align, 'center');
-      // L'alignement déplace visiblement le bloc autour de son ancre.
+      // L'alignement s'applique à l'intérieur de la boîte : la zone reste fixe.
+      expect(session.selectedLayer!.text!.x, closeTo(beforeAlign.x, 1e-9));
+      expect(session.selectedLayer!.text!.y, closeTo(beforeAlign.y, 1e-9));
       expect(
-        session.selectedLayer!.text!.x,
-        closeTo(beforeAlign.x - blockWidth / 2, 1),
+        session.selectedLayer!.text!.boxWidth,
+        closeTo(beforeAlign.boxWidth, 1e-9),
       );
+      expect(session.selectedLayer!.width, beforeWidth);
       expect(find.byKey(const ValueKey('text-align-center')), findsNothing);
       expect(
         find.descendant(

@@ -95,24 +95,82 @@ int vectorDigest(VectorData? data) {
 
 int textDigest(TextData? data) {
   if (data == null) return 0;
-  return Object.hash(
+  final base = Object.hash(
     data.content,
     data.fontFamily,
     data.fontSize,
     data.fontWeight,
+    data.italic,
     data.colorArgb,
     data.align,
     data.tracking,
+    data.kerning,
+    data.baselineShift,
+    data.horizontalScale,
+    data.verticalScale,
     data.lineHeight,
     data.ligatures,
+    data.underline,
+    data.strikethrough,
     data.x,
     data.y,
-    data.maxWidth,
+    data.boxWidth,
+    data.boxHeight,
+  );
+  final layout = Object.hash(
+    data.overflow,
+    data.spaceBefore,
+    data.spaceAfter,
+    data.firstLineIndent,
+    data.startIndent,
+    data.endIndent,
+    data.hyphenation,
+    data.direction,
+    data.origin,
+    data.pointOrigin?.x,
+    data.pointOrigin?.y,
     data.pathLayerId,
     data.pathOffset,
     data.pathFlip,
     data.pathSpacing,
   );
+  final characterRuns = Object.hashAll([
+    for (final run in data.characterRuns)
+      Object.hashAll([
+        run.range.start,
+        run.range.length,
+        run.style.fontFamily,
+        run.style.fontSize,
+        run.style.fontWeight,
+        run.style.italic,
+        run.style.colorArgb,
+        run.style.tracking,
+        run.style.kerning,
+        run.style.baselineShift,
+        run.style.horizontalScale,
+        run.style.verticalScale,
+        run.style.ligatures,
+        run.style.underline,
+        run.style.strikethrough,
+      ]),
+  ]);
+  final paragraphRuns = Object.hashAll([
+    for (final run in data.paragraphRuns)
+      Object.hashAll([
+        run.range.start,
+        run.range.length,
+        run.style.align,
+        run.style.lineHeight,
+        run.style.spaceBefore,
+        run.style.spaceAfter,
+        run.style.firstLineIndent,
+        run.style.startIndent,
+        run.style.endIndent,
+        run.style.hyphenation,
+        run.style.direction,
+      ]),
+  ]);
+  return Object.hash(base, layout, characterRuns, paragraphRuns);
 }
 
 int effectsDigest(List<EffectInstance> effects) => Object.hashAll([

@@ -547,6 +547,28 @@ pub enum SessionCommand {
         /// Identifiants des calques à convertir.
         layer_ids: Vec<String>,
     },
+    /// Démarre le redimensionnement interactif de la boîte d'un calque texte.
+    BeginTextFrameResize {
+        /// Identifiant du calque texte.
+        id: String,
+    },
+    /// Met à jour la boîte texte pendant le geste (coalescé en une entrée).
+    UpdateTextFrameResize {
+        /// Identifiant du calque texte.
+        id: String,
+        /// Coin haut-gauche local de la boîte.
+        x: f32,
+        /// Coin haut-gauche local de la boîte.
+        y: f32,
+        /// Largeur locale de la boîte.
+        width: f32,
+        /// Hauteur locale de la boîte.
+        height: f32,
+    },
+    /// Termine le redimensionnement interactif de la boîte texte.
+    EndTextFrameResize,
+    /// Annule le redimensionnement interactif de la boîte texte.
+    CancelTextFrameResize,
     /// Définit ou efface le style non destructif d'un calque.
     SetLayerStyle {
         /// Identifiant du calque.

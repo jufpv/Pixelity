@@ -274,6 +274,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset? _cropDragStartDoc;
   Offset? _arrangeStart;
   String? _arrangeLayerId;
+  String? _textFrameResizeId;
   String? _lastArrangeMode;
   String? _lastDrawMode;
   String? _lastSelectShape;
@@ -2329,6 +2330,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       lineHeight: number('lineHeight', 1.2),
       x: position.dx,
       y: position.dy,
+      boxWidth: TextData.defaultBoxWidth,
+      boxHeight: TextData.defaultBoxHeight,
+      overflow: 'clip',
+      origin: 'paragraph',
     );
   }
 
@@ -2417,18 +2422,15 @@ class _CanvasPaneState extends State<CanvasPane> {
       return const SizedBox.shrink();
     }
     final data = layer.text ?? const TextData();
-    final hasBounds = layer.width > 0 && layer.height > 0;
-    final localLeft = hasBounds ? layer.boundsX.toDouble() : data.x;
-    final localTop = hasBounds ? layer.boundsY.toDouble() : data.y;
+    final localLeft = data.x;
+    final localTop = data.y;
     final fontSize = data.fontSize > 0 ? data.fontSize : 48.0;
-    final width = math.max(
-      hasBounds ? layer.width.toDouble() : 0.0,
-      math.max(fontSize * 2, 48.0),
-    );
-    final height = math.max(
-      hasBounds ? layer.height.toDouble() : 0.0,
-      math.max(fontSize * data.lineHeight, 32.0),
-    );
+    final width = data.boxWidth.isFinite && data.boxWidth > 0
+        ? data.boxWidth
+        : TextData.defaultBoxWidth;
+    final height = data.boxHeight.isFinite && data.boxHeight > 0
+        ? data.boxHeight
+        : TextData.defaultBoxHeight;
     final world = layerWorldTransform(session.layers, layerId);
     final topLeft = world.applyPoint(Offset(localLeft, localTop));
     final screenTopLeft = origin + topLeft * display;
@@ -2488,8 +2490,13 @@ class _CanvasPaneState extends State<CanvasPane> {
                   fontFamily: data.fontFamily,
                   fontSize: fontSize,
                   fontWeight: _inlineFontWeight(data.fontWeight),
+                  fontStyle: data.italic ? FontStyle.italic : FontStyle.normal,
                   height: data.lineHeight,
-                  letterSpacing: data.tracking * fontSize,
+                  letterSpacing: (data.tracking + data.kerning) * fontSize,
+                  decoration: TextDecoration.combine([
+                    if (data.underline) TextDecoration.underline,
+                    if (data.strikethrough) TextDecoration.lineThrough,
+                  ]),
                   color: Colors.transparent,
                 ),
                 cursorColor: Pal.accent,
@@ -2532,6 +2539,16 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// calque est vide (taille par défaut nulle).
   Rect? _layerContentBounds(PixelitySession session, PixelityLayer? layer) {
     if (layer == null) return null;
+    if (layer.kind == LayerKind.text && layer.text != null) {
+      final data = layer.text!;
+      final width = data.boxWidth.isFinite && data.boxWidth > 0
+          ? data.boxWidth
+          : TextData.defaultBoxWidth;
+      final height = data.boxHeight.isFinite && data.boxHeight > 0
+          ? data.boxHeight
+          : TextData.defaultBoxHeight;
+      return Rect.fromLTWH(data.x, data.y, width, height);
+    }
     if (layer.width > 0 && layer.height > 0) {
       return Rect.fromLTWH(
         layer.boundsX.toDouble(),
@@ -2646,47 +2663,22 @@ class _CanvasPaneState extends State<CanvasPane> {
         f: left.b * right.e + left.d * right.f + left.f,
       );
 
-  LayerTransform? _arrangeTransformForPoint(Offset point) {
+  ({double scaleX, double scaleY, Offset anchorLocal})? _arrangeScaleForPoint(
+    Offset point, {
+    bool uniformCorners = true,
+  }) {
     final handle = _arrangeHandle;
     final bounds = _arrangeStartBounds;
     final startTransform = _arrangeStartTransform;
-    final startDoc = _arrangeStart;
     if (handle == null ||
         handle == _ArrangeHandle.move ||
+        handle == _ArrangeHandle.rotate ||
         bounds == null ||
-        bounds.isEmpty ||
-        startDoc == null) {
+        bounds.isEmpty) {
       return null;
     }
     final localPoint = startTransform.inversePoint(point);
     if (localPoint == null) return null;
-    if (handle == _ArrangeHandle.rotate) {
-      final centerLocal = bounds.center;
-      final centerDoc = startTransform.applyPoint(centerLocal);
-      final startAngle = math.atan2(
-        startDoc.dy - centerDoc.dy,
-        startDoc.dx - centerDoc.dx,
-      );
-      final currentAngle = math.atan2(
-        point.dy - centerDoc.dy,
-        point.dx - centerDoc.dx,
-      );
-      final delta = currentAngle - startAngle;
-      final cos = math.cos(delta);
-      final sin = math.sin(delta);
-      final linear = LayerTransform(a: cos, b: sin, c: -sin, d: cos);
-      // Rotation rigide dans le repère du document, appliquée APRÈS la
-      // transformation existante : une déformation (échelle non uniforme)
-      // conserve ainsi ses angles et ses proportions.
-      final aroundCenterDoc = _composeTransform(
-        LayerTransform(e: centerDoc.dx, f: centerDoc.dy),
-        _composeTransform(
-          linear,
-          LayerTransform(e: -centerDoc.dx, f: -centerDoc.dy),
-        ),
-      );
-      return _composeTransform(aroundCenterDoc, startTransform);
-    }
 
     late final Offset handleLocal;
     late final Offset anchorLocal;
@@ -2728,18 +2720,32 @@ class _CanvasPaneState extends State<CanvasPane> {
     var scaleX = 1.0;
     var scaleY = 1.0;
     if (isCorner) {
-      final handleVector = handleLocal - anchorLocal;
-      final pointerVector = localPoint - anchorLocal;
-      final denominator = handleVector.distanceSquared;
-      if (denominator <= 1e-9) return null;
-      final factor =
-          ((pointerVector.dx * handleVector.dx +
-                      pointerVector.dy * handleVector.dy) /
-                  denominator)
-              .clamp(0.02, 100.0)
-              .toDouble();
-      scaleX = factor;
-      scaleY = factor;
+      if (uniformCorners) {
+        final handleVector = handleLocal - anchorLocal;
+        final pointerVector = localPoint - anchorLocal;
+        final denominator = handleVector.distanceSquared;
+        if (denominator <= 1e-9) return null;
+        final factor =
+            ((pointerVector.dx * handleVector.dx +
+                        pointerVector.dy * handleVector.dy) /
+                    denominator)
+                .clamp(0.02, 100.0)
+                .toDouble();
+        scaleX = factor;
+        scaleY = factor;
+      } else {
+        final denominatorX = handleLocal.dx - anchorLocal.dx;
+        final denominatorY = handleLocal.dy - anchorLocal.dy;
+        if (denominatorX.abs() <= 1e-9 || denominatorY.abs() <= 1e-9) {
+          return null;
+        }
+        scaleX = ((localPoint.dx - anchorLocal.dx) / denominatorX)
+            .clamp(0.02, 100.0)
+            .toDouble();
+        scaleY = ((localPoint.dy - anchorLocal.dy) / denominatorY)
+            .clamp(0.02, 100.0)
+            .toDouble();
+      }
     } else if (handle == _ArrangeHandle.left ||
         handle == _ArrangeHandle.right) {
       final denominator = handleLocal.dx - anchorLocal.dx;
@@ -2754,13 +2760,74 @@ class _CanvasPaneState extends State<CanvasPane> {
           .clamp(0.02, 100.0)
           .toDouble();
     }
+    return (scaleX: scaleX, scaleY: scaleY, anchorLocal: anchorLocal);
+  }
+
+  LayerTransform? _arrangeTransformForPoint(Offset point) {
+    final handle = _arrangeHandle;
+    final bounds = _arrangeStartBounds;
+    final startTransform = _arrangeStartTransform;
+    final startDoc = _arrangeStart;
+    if (handle == null ||
+        handle == _ArrangeHandle.move ||
+        bounds == null ||
+        bounds.isEmpty ||
+        startDoc == null) {
+      return null;
+    }
+    if (handle == _ArrangeHandle.rotate) {
+      final centerLocal = bounds.center;
+      final centerDoc = startTransform.applyPoint(centerLocal);
+      final startAngle = math.atan2(
+        startDoc.dy - centerDoc.dy,
+        startDoc.dx - centerDoc.dx,
+      );
+      final currentAngle = math.atan2(
+        point.dy - centerDoc.dy,
+        point.dx - centerDoc.dx,
+      );
+      final delta = currentAngle - startAngle;
+      final cos = math.cos(delta);
+      final sin = math.sin(delta);
+      final linear = LayerTransform(a: cos, b: sin, c: -sin, d: cos);
+      // Rotation rigide dans le repère du document, appliquée APRÈS la
+      // transformation existante : une déformation (échelle non uniforme)
+      // conserve ainsi ses angles et ses proportions.
+      final aroundCenterDoc = _composeTransform(
+        LayerTransform(e: centerDoc.dx, f: centerDoc.dy),
+        _composeTransform(
+          linear,
+          LayerTransform(e: -centerDoc.dx, f: -centerDoc.dy),
+        ),
+      );
+      return _composeTransform(aroundCenterDoc, startTransform);
+    }
+    final scaled = _arrangeScaleForPoint(point);
+    if (scaled == null) return null;
     final localScale = LayerTransform(
-      a: scaleX,
-      d: scaleY,
-      e: anchorLocal.dx * (1 - scaleX),
-      f: anchorLocal.dy * (1 - scaleY),
+      a: scaled.scaleX,
+      d: scaled.scaleY,
+      e: scaled.anchorLocal.dx * (1 - scaled.scaleX),
+      f: scaled.anchorLocal.dy * (1 - scaled.scaleY),
     );
     return _composeTransform(startTransform, localScale);
+  }
+
+  /// Redimensionnement d'une boîte texte : modifie la zone (largeur, hauteur
+  /// et coin haut-gauche) dans le repère local, sans toucher à la
+  /// transformation ni à la taille des glyphes.
+  Rect? _arrangeTextFrameForPoint(Offset point) {
+    final bounds = _arrangeStartBounds;
+    if (bounds == null || bounds.isEmpty) return null;
+    // Les coins d'une boîte texte redimensionnent largeur et hauteur librement.
+    final scaled = _arrangeScaleForPoint(point, uniformCorners: false);
+    if (scaled == null) return null;
+    final anchor = scaled.anchorLocal;
+    final left = anchor.dx + (bounds.left - anchor.dx) * scaled.scaleX;
+    final top = anchor.dy + (bounds.top - anchor.dy) * scaled.scaleY;
+    final width = (bounds.width * scaled.scaleX).clamp(1.0, 100000.0);
+    final height = (bounds.height * scaled.scaleY).clamp(1.0, 100000.0);
+    return Rect.fromLTWH(left, top, width.toDouble(), height.toDouble());
   }
 
   double get _safeDisplayScale => math.max(_displayScale, 1e-6);
@@ -3512,6 +3579,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   void _clearArrangeGesture() {
     _arrangeStart = null;
     _arrangeLayerId = null;
+    _textFrameResizeId = null;
     _arrangeDelta = Offset.zero;
     _arrangeHandle = null;
     _arrangeStartBounds = null;
@@ -3593,7 +3661,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_pointerTool == 'colorSelect' || _colorSelectionGesture.previewActive) {
       _cancelColorSelectionGesture(session);
     }
-    if (_pointerTool == 'arrange' &&
+    if (_textFrameResizeId != null) {
+      session.cancelTextFrameResize();
+      _textFrameResizeId = null;
+    } else if (_pointerTool == 'arrange' &&
         _arrangeLayerId != null &&
         _arrangeHandle == _ArrangeHandle.move) {
       session.cancelLayerTransform();
@@ -3803,7 +3874,12 @@ class _CanvasPaneState extends State<CanvasPane> {
         _arrangeStartBounds = selectedBounds;
         _arrangeStartTransform = selected.transform;
         _arrangePreviewTransform = null;
-        if (handle == _ArrangeHandle.move) {
+        if (selected.kind == LayerKind.text &&
+            handle != _ArrangeHandle.move &&
+            handle != _ArrangeHandle.rotate) {
+          _textFrameResizeId = selected.id;
+          session.beginTextFrameResize(selected.id);
+        } else if (handle == _ArrangeHandle.move) {
           session.beginLayerTransform(selected.id);
         }
         if (mounted) setState(() {});
@@ -4146,6 +4222,20 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (_pointerTool == 'arrange') {
+      final textFrameId = _textFrameResizeId;
+      if (textFrameId != null) {
+        final next = _arrangeTextFrameForPoint(point);
+        if (next != null) {
+          session.updateTextFrameResize(
+            textFrameId,
+            x: next.left,
+            y: next.top,
+            width: next.width,
+            height: next.height,
+          );
+        }
+        return;
+      }
       final handle = _arrangeHandle;
       if (handle == null || handle == _ArrangeHandle.move) {
         final start = _arrangeStart ?? point;
@@ -4361,6 +4451,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     } else if (tool == 'crop') {
       _finishCropDrag();
     } else if (tool == 'arrange') {
+      final textFrameId = _textFrameResizeId;
+      if (textFrameId != null) {
+        session.endTextFrameResize();
+        _clearArrangeGesture();
+        return;
+      }
       final id = _arrangeLayerId ?? session.selectedLayer?.id;
       final handle = _arrangeHandle;
       final preview = _arrangePreviewTransform;

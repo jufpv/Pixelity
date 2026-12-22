@@ -9,13 +9,15 @@
 //!   de base de la première ligne est placée à `position.y + ascent` (ascent
 //!   de la police primaire pour `font_size`), puis chaque ligne visuelle est
 //!   décalée de `font_size * line_height` pixels.
-//! - Le retour à la ligne (`max_width`) coupe aux frontières de mots
-//!   (`cosmic-text`, `Wrap::Word`) ; les `\n` explicites créent des lignes.
-//! - L'alignement `Center`/`Right` s'appuie sur la largeur du bloc (largeur
-//!   maximale des lignes, ou `max_width` s'il est fourni). `Justify` étire les
-//!   espaces des lignes non dernières d'un paragraphe jusqu'à `max_width`
-//!   (comportement de `cosmic-text`) ; sans `max_width`, il est équivalent à
-//!   `Left`.
+//! - Le retour à la ligne coupe aux frontières de mots dans la largeur
+//!   `box_width` (`cosmic-text`, `Wrap::Word`) ; les `\n` explicites créent
+//!   des lignes. Le texte sur tracé reste linéaire.
+//! - L'alignement `Center`/`Right` s'appuie sur la largeur de la boîte texte.
+//!   `Justify` étire les espaces des lignes non dernières d'un paragraphe
+//!   jusqu'à `box_width` (comportement de `cosmic-text`).
+//! - Avec `TextOverflow::Clip` (défaut), la rasterisation découpe le texte aux
+//!   limites `[position, position + (box_width, box_height)]` sans déformer les
+//!   glyphes ; `TextOverflow::Visible` laisse le contenu déborder.
 //! - Le `tracking` est ajouté à l'avance de chaque glyphe par `cosmic-text`
 //!   (en em, donc `tracking * font_size` pixels). Les ligatures `liga`/`clig`
 //!   sont désactivées quand `ligatures == false`.
@@ -37,11 +39,12 @@
 
 use cosmic_text::fontdb::{Family as DbFamily, Query, Stretch, Style};
 use cosmic_text::{
-    Align, Attrs, Buffer, Family, FeatureTag, FontFeatures, FontSystem, Metrics, Shaping, Weight,
-    Wrap,
+    Align, Attrs, Buffer, Color, Family, FeatureTag, FontFeatures, FontSystem, Metrics, Shaping,
+    UnderlineStyle, Weight, Wrap,
 };
 use pixelity_core::{
-    PathNode, Rect, Subpath, TextAlign, TextData, Tile, TileId, Vec2, VectorPath, TILE_SIZE,
+    PathNode, Rect, Rgba8, Subpath, TextAlign, TextCharacterStyle, TextData, TextOverflow, Tile,
+    TileId, Vec2, VectorPath, TILE_SIZE,
 };
 use swash::scale::outline::Outline;
 use swash::scale::ScaleContext;
@@ -82,6 +85,12 @@ struct PlacedGlyph {
     y: f32,
     /// Rotation en radians (repère écran, y vers le bas).
     angle: f32,
+    /// Échelle horizontale des glyphes.
+    horizontal_scale: f32,
+    /// Échelle verticale des glyphes.
+    vertical_scale: f32,
+    /// Couleur du glyphe (style de base ou style de caractère de plage).
+    color: Rgba8,
 }
 
 /// Résultat du façonnage (avant extraction des contours).
@@ -90,9 +99,15 @@ struct TextLayout {
     glyphs: Vec<PlacedGlyph>,
 }
 
-/// Contours vectoriels du texte et boîte englobante géométrique.
-struct Geometry {
+/// Contours d'une couleur de texte et boîte englobante géométrique.
+struct ColoredPath {
+    color: Rgba8,
     path: VectorPath,
+}
+
+/// Contours vectoriels du texte (groupés par couleur) et bornes.
+struct Geometry {
+    paths: Vec<ColoredPath>,
     bounds: Option<BoundsF>,
 }
 
@@ -157,19 +172,42 @@ pub fn rasterize_text_tile(
     {
         return None;
     }
+    let clip = if path.is_none() && text.overflow == TextOverflow::Clip {
+        let box_x0 = text.position.x.floor() as i32;
+        let box_y0 = text.position.y.floor() as i32;
+        let box_x1 = (text.position.x + text.box_width.max(1.0)).ceil() as i32;
+        let box_y1 = (text.position.y + text.box_height.max(1.0)).ceil() as i32;
+        Some(Rect::new(
+            box_x0,
+            box_y0,
+            (box_x1 - box_x0).max(0),
+            (box_y1 - box_y0).max(0),
+        ))
+    } else {
+        None
+    };
 
-    let skia_path = build_skia_path(&geometry.path, left, top)?;
     let mut pixmap = Pixmap::new(TILE_SIZE, TILE_SIZE)?;
-    let mut paint = Paint::default();
-    paint.set_color_rgba8(text.color.r, text.color.g, text.color.b, text.color.a);
-    paint.anti_alias = true;
-    pixmap.fill_path(
-        &skia_path,
-        &paint,
-        FillRule::Winding,
-        Transform::identity(),
-        None,
-    );
+    for colored in &geometry.paths {
+        let Some(skia_path) = build_skia_path(&colored.path, left, top) else {
+            continue;
+        };
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(
+            colored.color.r,
+            colored.color.g,
+            colored.color.b,
+            colored.color.a,
+        );
+        paint.anti_alias = true;
+        pixmap.fill_path(
+            &skia_path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
 
     let premul = pixmap.data();
     let mut tile_out = Tile::transparent();
@@ -190,6 +228,11 @@ pub fn rasterize_text_tile(
             let alpha = premul[src_idx + 3];
             if alpha == 0 {
                 continue;
+            }
+            if let Some(clip) = clip {
+                if !clip.contains(global_x as i32, global_y as i32) {
+                    continue;
+                }
             }
             let dst_idx = src_idx;
             if alpha == 255 {
@@ -219,7 +262,13 @@ pub fn text_to_path(
     path: Option<&VectorPath>,
     fonts: &FontRegistry,
 ) -> Result<VectorPath, TextError> {
-    build_geometry(text, path, fonts).map(|geometry| geometry.path)
+    build_geometry(text, path, fonts).map(|geometry| {
+        let mut combined = VectorPath::new();
+        for colored in geometry.paths {
+            combined.subpaths.extend(colored.path.subpaths);
+        }
+        combined
+    })
 }
 
 /// Boîte englobante du bloc texte dans le repère du document.
@@ -250,13 +299,82 @@ pub fn bundled_font_count() -> usize {
 // Façonnage / positionnement
 // ---------------------------------------------------------------------------
 
+fn style_attrs<'a>(
+    style: &TextCharacterStyle,
+    family: &'a str,
+    line_height_em: f32,
+    metadata: usize,
+) -> Attrs<'a> {
+    let font_size = if style.font_size.is_finite() && style.font_size > 0.0 {
+        style.font_size
+    } else {
+        48.0
+    };
+    let weight = Weight(style.font_weight.clamp(100, 900) as u16);
+    let line_height = font_size * line_height_em;
+    let tracking = if style.tracking.is_finite() {
+        style.tracking
+    } else {
+        0.0
+    };
+    let kerning = if style.kerning.is_finite() {
+        style.kerning
+    } else {
+        0.0
+    };
+    let mut features = FontFeatures::new();
+    if !style.ligatures {
+        features.disable(FeatureTag::STANDARD_LIGATURES);
+        features.disable(FeatureTag::CONTEXTUAL_LIGATURES);
+    }
+    let mut attrs = Attrs::new()
+        .family(Family::Name(family))
+        .weight(weight)
+        .style(if style.italic {
+            Style::Italic
+        } else {
+            Style::Normal
+        })
+        .metrics(Metrics::new(font_size, line_height))
+        .color(Color::rgba(
+            style.color.r,
+            style.color.g,
+            style.color.b,
+            style.color.a,
+        ))
+        .letter_spacing(tracking + kerning)
+        .font_features(features)
+        .metadata(metadata)
+        .underline(if style.underline {
+            UnderlineStyle::Single
+        } else {
+            UnderlineStyle::None
+        });
+    if style.strikethrough {
+        attrs = attrs.strikethrough();
+    }
+    attrs
+}
+
+fn utf16_to_byte(content: &str, utf16_index: u32) -> usize {
+    let mut units = 0u32;
+    for (byte, ch) in content.char_indices() {
+        if units >= utf16_index {
+            return byte;
+        }
+        units += ch.len_utf16() as u32;
+    }
+    content.len()
+}
+
 fn shape_text(
     text: &TextData,
     path: Option<&VectorPath>,
     fonts: &FontRegistry,
     font_system: &mut FontSystem,
 ) -> Result<TextLayout, TextError> {
-    let font_size = text.font_size;
+    let base_style = text.base_character_style();
+    let font_size = base_style.font_size;
     if !font_size.is_finite() || font_size <= 0.0 {
         return Err(TextError::new(
             "invalid_font_size",
@@ -273,51 +391,38 @@ fn shape_text(
         ));
     }
 
-    let family = fonts.resolve_actual(&text.font_family);
-    let weight = Weight(text.font_weight.clamp(100, 900) as u16);
     let line_height_em = if text.line_height.is_finite() && text.line_height > 0.0 {
         text.line_height
     } else {
         1.2
     };
     let line_height = font_size * line_height_em;
-    let tracking = if text.tracking.is_finite() {
-        text.tracking
-    } else {
-        0.0
-    };
-    let (ascent, _descent) = primary_metrics(font_system, &family, weight, font_size);
-
-    let mut features = FontFeatures::new();
-    if !text.ligatures {
-        features.disable(FeatureTag::STANDARD_LIGATURES);
-        features.disable(FeatureTag::CONTEXTUAL_LIGATURES);
-    }
-    let attrs = Attrs::new()
-        .family(Family::Name(&family))
-        .weight(weight)
-        .letter_spacing(tracking)
-        .font_features(features);
-
-    let content = text.content.replace(['\n', '\r'], " ");
-    let shaped_content = if path.is_some() {
-        content.as_str()
-    } else {
-        text.content.as_str()
-    };
+    let (ascent, _descent) = primary_metrics(
+        font_system,
+        &fonts.resolve_actual(&base_style.font_family),
+        Weight(base_style.font_weight.clamp(100, 900) as u16),
+        font_size,
+    );
 
     let mut buffer = Buffer::new(font_system, Metrics::new(font_size, line_height));
-    let max_width = if path.is_some() {
+    // Mode unique de Pixelity : une boîte texte délimitée revient toujours à
+    // la ligne sur sa largeur disponible. Le texte sur tracé reste linéaire.
+    let wrap_width = if path.is_some() {
         None
     } else {
-        text.max_width.filter(|w| w.is_finite() && *w > 0.0)
+        Some(if text.box_width.is_finite() && text.box_width > 0.0 {
+            text.box_width
+        } else {
+            pixelity_core::text::DEFAULT_TEXT_BOX_WIDTH
+        })
     };
-    if max_width.is_some() {
+    if wrap_width.is_some() {
         buffer.set_wrap(Wrap::Word);
     } else {
         buffer.set_wrap(Wrap::None);
     }
-    buffer.set_size(max_width, None);
+    buffer.set_size(wrap_width, None);
+
     let align = if path.is_some() {
         Align::Left
     } else {
@@ -328,7 +433,78 @@ fn shape_text(
             TextAlign::Justify => Align::Justified,
         }
     };
-    buffer.set_text(shaped_content, &attrs, Shaping::Advanced, Some(align));
+
+    // Palette de styles : index 0 = style de base, puis les plages de style.
+    let mut styles = vec![base_style.clone()];
+    styles.extend(text.character_runs.iter().map(|run| run.style.clone()));
+    let normalized_content = text.content.replace(['\n', '\r'], " ");
+    let shaped_path = path.is_some();
+
+    if shaped_path || text.character_runs.is_empty() {
+        let family = fonts.resolve_actual(&base_style.font_family);
+        let attrs = style_attrs(&base_style, &family, line_height_em, 0);
+        buffer.set_text(
+            if shaped_path {
+                normalized_content.as_str()
+            } else {
+                text.content.as_str()
+            },
+            &attrs,
+            Shaping::Advanced,
+            Some(align),
+        );
+    } else {
+        let content = text.content.as_str();
+        let total_utf16 = content.encode_utf16().count() as u32;
+        let mut boundaries = vec![0usize, content.len()];
+        for run in &text.character_runs {
+            let start = utf16_to_byte(content, run.range.start.min(total_utf16));
+            let end = utf16_to_byte(content, run.range.end().min(total_utf16));
+            if start < end {
+                boundaries.push(start);
+                boundaries.push(end);
+            }
+        }
+        boundaries.sort_unstable();
+        boundaries.dedup();
+        let mut segments: Vec<(usize, usize, usize)> = Vec::new();
+        for pair in boundaries.windows(2) {
+            let start = pair[0];
+            let end = pair[1];
+            if start >= end {
+                continue;
+            }
+            let utf16_pos = content[..start].encode_utf16().count() as u32;
+            let style_index = text
+                .character_runs
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, run)| run.range.start <= utf16_pos && utf16_pos < run.range.end())
+                .map_or(0, |(index, _)| index + 1);
+            segments.push((start, end, style_index));
+        }
+        let families: Vec<String> = styles
+            .iter()
+            .map(|style| fonts.resolve_actual(&style.font_family))
+            .collect();
+        let default_attrs = style_attrs(&styles[0], &families[0], line_height_em, 0);
+        let spans: Vec<(&str, Attrs)> = segments
+            .iter()
+            .map(|&(start, end, style_index)| {
+                (
+                    &content[start..end],
+                    style_attrs(
+                        &styles[style_index],
+                        &families[style_index],
+                        line_height_em,
+                        style_index,
+                    ),
+                )
+            })
+            .collect();
+        buffer.set_rich_text(spans, &default_attrs, Shaping::Advanced, Some(align));
+    }
     buffer.shape_until_scroll(font_system, false);
 
     if let Some(path) = path {
@@ -352,17 +528,16 @@ fn shape_text(
                 })
             })
             .collect::<Vec<_>>();
-        if shaped.is_empty() && shaped_content.chars().any(|ch| !ch.is_whitespace()) {
+        if shaped.is_empty() && normalized_content.chars().any(|ch| !ch.is_whitespace()) {
             return Err(TextError::new(
                 "shaping_failed",
-                format!("Aucun glyphe produit pour la famille « {family} »."),
+                format!(
+                    "Aucun glyphe produit pour la famille « {} ».",
+                    fonts.resolve_actual(&base_style.font_family)
+                ),
             ));
         }
-        let offset = if text.path_offset.is_finite() {
-            text.path_offset.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+        let offset = text.path_offset_clamped();
         let spacing = if text.path_spacing.is_finite() {
             text.path_spacing * font_size
         } else {
@@ -383,6 +558,9 @@ fn shape_text(
                     x: point.x,
                     y: point.y,
                     angle: tangent.y.atan2(tangent.x),
+                    horizontal_scale: horizontal_scale(text),
+                    vertical_scale: vertical_scale(text),
+                    color: text.color,
                 });
             }
             distance += advance + spacing;
@@ -393,8 +571,14 @@ fn shape_text(
         for (line_index, run) in buffer.layout_runs().enumerate() {
             let baseline = text.position.y + ascent + line_index as f32 * line_height;
             for glyph in run.glyphs {
+                let style = styles.get(glyph.metadata).unwrap_or(&styles[0]);
                 let x = text.position.x + glyph.x + glyph.x_offset * glyph.font_size;
-                let y = baseline + glyph.y - glyph.y_offset * glyph.font_size;
+                let baseline_shift = if style.baseline_shift.is_finite() {
+                    style.baseline_shift
+                } else {
+                    0.0
+                };
+                let y = baseline + glyph.y - glyph.y_offset * glyph.font_size + baseline_shift;
                 glyphs.push(PlacedGlyph {
                     font_id: glyph.font_id,
                     glyph_id: glyph.glyph_id,
@@ -403,17 +587,39 @@ fn shape_text(
                     x,
                     y,
                     angle: 0.0,
+                    horizontal_scale: positive_or_one(style.horizontal_scale),
+                    vertical_scale: positive_or_one(style.vertical_scale),
+                    color: style.color,
                 });
             }
         }
         if glyphs.is_empty() && text.content.chars().any(|ch| !ch.is_whitespace()) {
             return Err(TextError::new(
                 "shaping_failed",
-                format!("Aucun glyphe produit pour la famille « {family} »."),
+                format!(
+                    "Aucun glyphe produit pour la famille « {} ».",
+                    fonts.resolve_actual(&base_style.font_family)
+                ),
             ));
         }
         Ok(TextLayout { glyphs })
     }
+}
+
+fn positive_or_one(value: f32) -> f32 {
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        1.0
+    }
+}
+
+fn horizontal_scale(text: &TextData) -> f32 {
+    positive_or_one(text.horizontal_scale)
+}
+
+fn vertical_scale(text: &TextData) -> f32 {
+    positive_or_one(text.vertical_scale)
 }
 
 /// Métriques d'ascension/descente de la police primaire, en pixels.
@@ -619,25 +825,45 @@ fn build_geometry(
 ) -> Result<Geometry, TextError> {
     fonts.with_font_system(|font_system| {
         let layout = shape_text(text, path, fonts, font_system)?;
-        let mut vector = VectorPath::new();
         if layout.glyphs.is_empty() {
             return Ok(Geometry {
-                path: vector,
+                paths: Vec::new(),
                 bounds: None,
             });
         }
         let mut scale_context = ScaleContext::new();
+        let mut paths: Vec<ColoredPath> = Vec::new();
+        let mut bounds: Option<BoundsF> = None;
         for glyph in &layout.glyphs {
             let Some(outline) = glyph_outline(font_system, &mut scale_context, glyph) else {
                 continue;
             };
-            append_outline(&mut vector, &outline, glyph);
+            let index = paths
+                .iter()
+                .position(|colored| colored.color == glyph.color)
+                .unwrap_or_else(|| {
+                    paths.push(ColoredPath {
+                        color: glyph.color,
+                        path: VectorPath::new(),
+                    });
+                    paths.len() - 1
+                });
+            append_outline(&mut paths[index].path, &outline, glyph);
+            // Les bornes sont calculées à la fin sur l'ensemble des tracés.
         }
-        let bounds = tight_bounds(&vector);
-        Ok(Geometry {
-            path: vector,
-            bounds,
-        })
+        for colored in &paths {
+            if let Some(local) = tight_bounds(&colored.path) {
+                if let Some(existing) = bounds.as_mut() {
+                    existing.min_x = existing.min_x.min(local.min_x);
+                    existing.min_y = existing.min_y.min(local.min_y);
+                    existing.max_x = existing.max_x.max(local.max_x);
+                    existing.max_y = existing.max_y.max(local.max_y);
+                } else {
+                    bounds = Some(local);
+                }
+            }
+        }
+        Ok(Geometry { paths, bounds })
     })
 }
 
@@ -670,8 +896,8 @@ fn append_outline(out: &mut VectorPath, outline: &Outline, glyph: &PlacedGlyph) 
     let sin = glyph.angle.sin();
     let map = |p: Point| -> Vec2 {
         // `swash`/`skrifa` fournissent des coordonnées y vers le haut.
-        let local_x = p.x;
-        let local_y = -p.y;
+        let local_x = p.x * glyph.horizontal_scale;
+        let local_y = -p.y * glyph.vertical_scale;
         Vec2::new(
             glyph.x + local_x * cos - local_y * sin,
             glyph.y + local_x * sin + local_y * cos,

@@ -527,6 +527,24 @@ abstract class PixelitySession extends ChangeNotifier {
 
   void setLayerTransform(String id, LayerTransform transform);
 
+  /// Démarre le redimensionnement interactif de la boîte d'un calque texte.
+  void beginTextFrameResize(String id);
+
+  /// Met à jour la boîte texte pendant le geste de redimensionnement.
+  void updateTextFrameResize(
+    String id, {
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  });
+
+  /// Termine le redimensionnement interactif de la boîte texte.
+  void endTextFrameResize();
+
+  /// Annule le redimensionnement interactif de la boîte texte.
+  void cancelTextFrameResize();
+
   /// Démarre un déplacement interactif (un seul geste d'historique).
   void beginLayerTransform(String id);
 
@@ -1505,6 +1523,27 @@ abstract class PixelitySessionBase extends PixelitySession {
 
   @override
   void setLayerTransform(String id, LayerTransform transform) {}
+
+  @override
+  void beginTextFrameResize(String id) {}
+
+  /// Met à jour la boîte texte pendant le geste de redimensionnement.
+  @override
+  void updateTextFrameResize(
+    String id, {
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  }) {}
+
+  /// Termine le redimensionnement interactif de la boîte texte.
+  @override
+  void endTextFrameResize() {}
+
+  /// Annule le redimensionnement interactif de la boîte texte.
+  @override
+  void cancelTextFrameResize() {}
 
   /// Démarre un déplacement interactif (un seul geste d'historique).
   @override

@@ -93,12 +93,16 @@ use std::sync::Arc;
 
 use pixelity_app::archive::PersistedPreferences;
 use pixelity_app::SessionArchive;
+use pixelity_core::text::{
+    DEFAULT_TEXT_BOX_HEIGHT, DEFAULT_TEXT_BOX_WIDTH,
+};
 use pixelity_core::{
     AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, ControlStore, ControlValue, CropSpec,
     Document, DropShadow, EffectInstance, Fill, FillRule, GradientStop, Layer, LayerKind,
     LayerStyle, LineCap, LineJoin, PathNode, PathStroke, Rect, Rgba8, ShapeGeometry, ShapeKind,
-    StrokePosition, StyleStroke, Subpath, TextAlign, TextData, Tile, TileGrid, TileId, Vec2,
-    VectorData, VectorPath, TILE_BYTES,
+    StrokePosition, StyleStroke, Subpath, TextAlign, TextCharacterRun, TextCharacterStyle,
+    TextData, TextDirection, TextOrigin, TextOverflow, TextParagraphRun, TextParagraphStyle,
+    TextRange, Tile, TileGrid, TileId, Vec2, VectorData, VectorPath, TILE_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -376,6 +380,54 @@ struct LayerStyleManifest {
     fill: Option<FillManifest>,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct TextRangeManifest {
+    start: u32,
+    length: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct TextCharacterStyleManifest {
+    font_family: String,
+    font_size: f32,
+    font_weight: u32,
+    italic: bool,
+    color: RgbaManifest,
+    tracking: f32,
+    kerning: f32,
+    baseline_shift: f32,
+    horizontal_scale: f32,
+    vertical_scale: f32,
+    ligatures: bool,
+    underline: bool,
+    strikethrough: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct TextCharacterRunManifest {
+    range: TextRangeManifest,
+    style: TextCharacterStyleManifest,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct TextParagraphStyleManifest {
+    align: String,
+    line_height: f32,
+    space_before: f32,
+    space_after: f32,
+    first_line_indent: f32,
+    start_indent: f32,
+    end_indent: f32,
+    hyphenation: bool,
+    direction: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct TextParagraphRunManifest {
+    range: TextRangeManifest,
+    style: TextParagraphStyleManifest,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct TextDataManifest {
     content: String,
@@ -388,8 +440,52 @@ struct TextDataManifest {
     line_height: f32,
     ligatures: bool,
     position: Vec2Manifest,
+    /// Ancienne largeur maximale (compatibilité schéma 1.0) : reflète
+    /// `box_width` à l'écriture et sert de repli à la lecture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     max_width: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    box_width: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    box_height: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    overflow: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    italic: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kerning: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    baseline_shift: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    horizontal_scale: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vertical_scale: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    underline: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    strikethrough: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    space_before: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    space_after: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_line_indent: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    start_indent: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    end_indent: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hyphenation: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    direction: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    point_origin: Option<Vec2Manifest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    character_runs: Vec<TextCharacterRunManifest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    paragraph_runs: Vec<TextParagraphRunManifest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     path_layer_id: Option<String>,
     #[serde(default)]
@@ -949,18 +1045,106 @@ impl TryFrom<LayerStyleManifest> for LayerStyle {
 
 impl From<TextData> for TextDataManifest {
     fn from(text: TextData) -> Self {
+        let color: RgbaManifest = text.color.into();
+        let max_width = Some(text.box_width);
+        let box_width = Some(text.box_width);
+        let box_height = Some(text.box_height);
+        let overflow = Some(text.overflow.as_str().to_string());
+        let italic = Some(text.italic);
+        let kerning = Some(text.kerning);
+        let baseline_shift = Some(text.baseline_shift);
+        let horizontal_scale = Some(text.horizontal_scale);
+        let vertical_scale = Some(text.vertical_scale);
+        let underline = Some(text.underline);
+        let strikethrough = Some(text.strikethrough);
+        let space_before = Some(text.space_before);
+        let space_after = Some(text.space_after);
+        let first_line_indent = Some(text.first_line_indent);
+        let start_indent = Some(text.start_indent);
+        let end_indent = Some(text.end_indent);
+        let hyphenation = Some(text.hyphenation);
+        let direction = Some(text.direction.as_str().to_string());
+        let origin = Some(text.origin.as_str().to_string());
+        let point_origin = text.point_origin.map(Into::into);
+        let character_runs = text
+            .character_runs
+            .into_iter()
+            .map(|run| TextCharacterRunManifest {
+                range: TextRangeManifest {
+                    start: run.range.start,
+                    length: run.range.length,
+                },
+                style: TextCharacterStyleManifest {
+                    font_family: run.style.font_family,
+                    font_size: run.style.font_size,
+                    font_weight: run.style.font_weight,
+                    italic: run.style.italic,
+                    color: run.style.color.into(),
+                    tracking: run.style.tracking,
+                    kerning: run.style.kerning,
+                    baseline_shift: run.style.baseline_shift,
+                    horizontal_scale: run.style.horizontal_scale,
+                    vertical_scale: run.style.vertical_scale,
+                    ligatures: run.style.ligatures,
+                    underline: run.style.underline,
+                    strikethrough: run.style.strikethrough,
+                },
+            })
+            .collect();
+        let paragraph_runs = text
+            .paragraph_runs
+            .into_iter()
+            .map(|run| TextParagraphRunManifest {
+                range: TextRangeManifest {
+                    start: run.range.start,
+                    length: run.range.length,
+                },
+                style: TextParagraphStyleManifest {
+                    align: run.style.align.as_str().to_string(),
+                    line_height: run.style.line_height,
+                    space_before: run.style.space_before,
+                    space_after: run.style.space_after,
+                    first_line_indent: run.style.first_line_indent,
+                    start_indent: run.style.start_indent,
+                    end_indent: run.style.end_indent,
+                    hyphenation: run.style.hyphenation,
+                    direction: run.style.direction.as_str().to_string(),
+                },
+            })
+            .collect();
         Self {
             content: text.content,
             font_family: text.font_family,
             font_size: text.font_size,
             font_weight: text.font_weight,
-            color: text.color.into(),
+            color,
             align: text.align.as_str().to_string(),
             tracking: text.tracking,
             line_height: text.line_height,
             ligatures: text.ligatures,
             position: text.position.into(),
-            max_width: text.max_width,
+            max_width,
+            box_width,
+            box_height,
+            overflow,
+            italic,
+            kerning,
+            baseline_shift,
+            horizontal_scale,
+            vertical_scale,
+            underline,
+            strikethrough,
+            space_before,
+            space_after,
+            first_line_indent,
+            start_indent,
+            end_indent,
+            hyphenation,
+            direction,
+            origin,
+            point_origin,
+            character_runs,
+            paragraph_runs,
             path_layer_id: text.path_layer_id,
             path_offset: text.path_offset,
             path_flip: text.path_flip,
@@ -975,18 +1159,107 @@ impl TryFrom<TextDataManifest> for TextData {
     fn try_from(text: TextDataManifest) -> Result<Self, Self::Error> {
         let align = TextAlign::parse(&text.align)
             .ok_or_else(|| corrupt(format!("alignement de texte inconnu : {}", text.align)))?;
+        let overflow = match text.overflow.as_deref() {
+            Some(value) => TextOverflow::parse(value)
+                .ok_or_else(|| corrupt(format!("débordement de texte inconnu : {value}")))?,
+            None => TextOverflow::Clip,
+        };
+        let direction = match text.direction.as_deref() {
+            Some(value) => TextDirection::parse(value)
+                .ok_or_else(|| corrupt(format!("direction de texte inconnue : {value}")))?,
+            None => TextDirection::Ltr,
+        };
+        let legacy_max_width = text.max_width.filter(|value| value.is_finite() && *value > 0.0);
+        let origin = match text.origin.as_deref() {
+            Some(value) => TextOrigin::parse(value)
+                .ok_or_else(|| corrupt(format!("origine de texte inconnue : {value}")))?,
+            None if legacy_max_width.is_none() => TextOrigin::Point,
+            None => TextOrigin::Paragraph,
+        };
+        let box_width = text
+            .box_width
+            .or(legacy_max_width)
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .unwrap_or(DEFAULT_TEXT_BOX_WIDTH);
+        let box_height = text
+            .box_height
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .unwrap_or(DEFAULT_TEXT_BOX_HEIGHT);
+        let character_runs = text
+            .character_runs
+            .into_iter()
+            .map(|run| TextCharacterRun {
+                range: TextRange::new(run.range.start, run.range.length),
+                style: TextCharacterStyle {
+                    font_family: run.style.font_family,
+                    font_size: run.style.font_size,
+                    font_weight: run.style.font_weight,
+                    italic: run.style.italic,
+                    color: run.style.color.into(),
+                    tracking: run.style.tracking,
+                    kerning: run.style.kerning,
+                    baseline_shift: run.style.baseline_shift,
+                    horizontal_scale: run.style.horizontal_scale,
+                    vertical_scale: run.style.vertical_scale,
+                    ligatures: run.style.ligatures,
+                    underline: run.style.underline,
+                    strikethrough: run.style.strikethrough,
+                },
+            })
+            .collect::<Vec<_>>();
+        let mut paragraph_runs = Vec::with_capacity(text.paragraph_runs.len());
+        for run in text.paragraph_runs {
+            let run_align = TextAlign::parse(&run.style.align)
+                .ok_or_else(|| corrupt(format!("alignement de paragraphe inconnu : {}", run.style.align)))?;
+            let run_direction = TextDirection::parse(&run.style.direction)
+                .ok_or_else(|| corrupt(format!("direction de paragraphe inconnue : {}", run.style.direction)))?;
+            paragraph_runs.push(TextParagraphRun {
+                range: TextRange::new(run.range.start, run.range.length),
+                style: TextParagraphStyle {
+                    align: run_align,
+                    line_height: run.style.line_height,
+                    space_before: run.style.space_before,
+                    space_after: run.style.space_after,
+                    first_line_indent: run.style.first_line_indent,
+                    start_indent: run.style.start_indent,
+                    end_indent: run.style.end_indent,
+                    hyphenation: run.style.hyphenation,
+                    direction: run_direction,
+                },
+            });
+        }
         Ok(Self {
             content: text.content,
+            position: text.position.into(),
+            box_width,
+            box_height,
+            overflow,
             font_family: text.font_family,
             font_size: text.font_size,
             font_weight: text.font_weight,
+            italic: text.italic.unwrap_or(false),
             color: text.color.into(),
             align,
             tracking: text.tracking,
+            kerning: text.kerning.unwrap_or(0.0),
+            baseline_shift: text.baseline_shift.unwrap_or(0.0),
+            horizontal_scale: text.horizontal_scale.unwrap_or(1.0),
+            vertical_scale: text.vertical_scale.unwrap_or(1.0),
             line_height: text.line_height,
             ligatures: text.ligatures,
-            position: text.position.into(),
-            max_width: text.max_width,
+            underline: text.underline.unwrap_or(false),
+            strikethrough: text.strikethrough.unwrap_or(false),
+            space_before: text.space_before.unwrap_or(0.0),
+            space_after: text.space_after.unwrap_or(0.0),
+            first_line_indent: text.first_line_indent.unwrap_or(0.0),
+            start_indent: text.start_indent.unwrap_or(0.0),
+            end_indent: text.end_indent.unwrap_or(0.0),
+            hyphenation: text.hyphenation.unwrap_or(false),
+            direction,
+            origin,
+            point_origin: text.point_origin.map(Into::into),
+            character_runs,
+            paragraph_runs,
             path_layer_id: text.path_layer_id,
             path_offset: text.path_offset,
             path_flip: text.path_flip,

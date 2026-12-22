@@ -9,7 +9,8 @@ use pixelity_core::{
     AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, CropSpec, Document, DropShadow, Fill,
     FillRule, GradientStop, Layer, LayerKind, LayerStyle, LineCap, LineJoin, PathNode, PathStroke,
     Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath, TextAlign,
-    TextData, TileGrid, Vec2, VectorData, VectorPath,
+    TextCharacterRun, TextCharacterStyle, TextData, TextDirection, TextOrigin, TextOverflow,
+    TextParagraphRun, TextParagraphStyle, TextRange, TileGrid, Vec2, VectorData, VectorPath,
 };
 use pixelity_io::{
     read_archive, read_archive_file, write_archive, write_archive_file, IMGN_SCHEMA_VERSION,
@@ -531,7 +532,53 @@ fn m7_archive() -> SessionArchive {
             line_height: 1.35,
             ligatures: false,
             position: Vec2::new(42.5, 84.25),
-            max_width: Some(320.0),
+            box_width: 320.0,
+            box_height: 180.0,
+            overflow: TextOverflow::Visible,
+            italic: true,
+            kerning: 0.02,
+            baseline_shift: 1.5,
+            horizontal_scale: 1.1,
+            vertical_scale: 0.95,
+            underline: true,
+            strikethrough: true,
+            space_before: 4.0,
+            space_after: 8.0,
+            first_line_indent: 12.0,
+            start_indent: 6.0,
+            end_indent: 3.0,
+            hyphenation: true,
+            direction: TextDirection::Rtl,
+            origin: TextOrigin::Point,
+            point_origin: Some(Vec2::new(50.5, 90.25)),
+            character_runs: vec![TextCharacterRun {
+                range: TextRange::new(0, 3),
+                style: TextCharacterStyle {
+                    font_family: "Inter".to_string(),
+                    font_size: 48.0,
+                    font_weight: 600,
+                    italic: true,
+                    color: Rgba8::rgb(200, 10, 20),
+                    tracking: 0.1,
+                    underline: true,
+                    strikethrough: true,
+                    ..TextCharacterStyle::default()
+                },
+            }],
+            paragraph_runs: vec![TextParagraphRun {
+                range: TextRange::new(0, 5),
+                style: TextParagraphStyle {
+                    align: TextAlign::Right,
+                    line_height: 1.6,
+                    space_before: 2.0,
+                    space_after: 4.0,
+                    first_line_indent: 5.0,
+                    start_indent: 1.0,
+                    end_indent: 2.0,
+                    hyphenation: true,
+                    direction: TextDirection::Rtl,
+                },
+            }],
             path_layer_id: Some("l-vector".to_string()),
             path_offset: 0.125,
             path_flip: true,
@@ -633,6 +680,13 @@ fn aller_retour_vector_text_et_styles() {
     assert_eq!(layers[1]["text"]["align"], "justify");
     assert_eq!(layers[1]["text"]["path_layer_id"], "l-vector");
     assert_eq!(layers[1]["text"]["max_width"], 320.0);
+    assert_eq!(layers[1]["text"]["box_width"], 320.0);
+    assert_eq!(layers[1]["text"]["box_height"], 180.0);
+    assert_eq!(layers[1]["text"]["overflow"], "visible");
+    assert_eq!(layers[1]["text"]["origin"], "point");
+    assert_eq!(layers[1]["text"]["direction"], "rtl");
+    assert_eq!(layers[1]["text"]["character_runs"].as_array().unwrap().len(), 1);
+    assert_eq!(layers[1]["text"]["paragraph_runs"].as_array().unwrap().len(), 1);
     assert_eq!(layers[2]["styles"]["stroke"]["position"], "inside");
     assert_eq!(layers[2]["styles"]["shadows"].as_array().unwrap().len(), 2);
     assert_eq!(layers[2]["styles"]["fill"]["type"], "radial_gradient");
@@ -735,6 +789,54 @@ fn ancien_manifeste_sans_champs_m7_reste_lisible() {
         .iter()
         .all(|layer| layer.vector.is_none() && layer.text.is_none() && layer.styles.is_none()));
     assert!(decoded.content.tiles("l-style").is_some());
+}
+
+#[test]
+fn ancien_texte_max_width_devient_box_width_et_garde_origine_paragraphe() {
+    let original = m7_archive();
+    let bytes = write_archive(&original).unwrap();
+    let legacy = rewrite_manifest(&bytes, |value| {
+        let text = value["layers"][1]["text"].as_object_mut().unwrap();
+        for key in [
+            "box_width",
+            "box_height",
+            "overflow",
+            "italic",
+            "kerning",
+            "baseline_shift",
+            "horizontal_scale",
+            "vertical_scale",
+            "underline",
+            "strikethrough",
+            "space_before",
+            "space_after",
+            "first_line_indent",
+            "start_indent",
+            "end_indent",
+            "hyphenation",
+            "direction",
+            "origin",
+            "point_origin",
+            "character_runs",
+            "paragraph_runs",
+        ] {
+            text.remove(key);
+        }
+    });
+    let decoded = read_archive(&legacy).unwrap();
+    let text = decoded
+        .layers
+        .iter()
+        .find(|layer| layer.id == "l-text")
+        .and_then(|layer| layer.text.as_ref())
+        .expect("texte legacy lisible");
+    assert_eq!(text.box_width, 320.0);
+    assert_eq!(text.box_height, 160.0);
+    assert_eq!(text.overflow, TextOverflow::Clip);
+    assert_eq!(text.origin, TextOrigin::Paragraph);
+    assert_eq!(text.direction, TextDirection::Ltr);
+    assert!(text.character_runs.is_empty());
+    assert!(text.paragraph_runs.is_empty());
 }
 
 #[test]

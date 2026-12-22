@@ -259,6 +259,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SubpathDto> dco_decode_list_subpath_dto(dynamic raw);
 
   @protected
+  List<TextCharacterStyleRunDto> dco_decode_list_text_character_style_run_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<TextParagraphStyleRunDto> dco_decode_list_text_paragraph_style_run_dto(
+    dynamic raw,
+  );
+
+  @protected
   NewDocumentSpecDto dco_decode_new_document_spec_dto(dynamic raw);
 
   @protected
@@ -355,7 +365,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SubpathDto dco_decode_subpath_dto(dynamic raw);
 
   @protected
+  TextCharacterStyleDto dco_decode_text_character_style_dto(dynamic raw);
+
+  @protected
+  TextCharacterStyleRunDto dco_decode_text_character_style_run_dto(dynamic raw);
+
+  @protected
   TextDataDto dco_decode_text_data_dto(dynamic raw);
+
+  @protected
+  TextParagraphStyleDto dco_decode_text_paragraph_style_dto(dynamic raw);
+
+  @protected
+  TextParagraphStyleRunDto dco_decode_text_paragraph_style_run_dto(dynamic raw);
+
+  @protected
+  TextRangeDto dco_decode_text_range_dto(dynamic raw);
 
   @protected
   TransformDto dco_decode_transform_dto(dynamic raw);
@@ -677,6 +702,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SubpathDto> sse_decode_list_subpath_dto(SseDeserializer deserializer);
 
   @protected
+  List<TextCharacterStyleRunDto> sse_decode_list_text_character_style_run_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<TextParagraphStyleRunDto> sse_decode_list_text_paragraph_style_run_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NewDocumentSpecDto sse_decode_new_document_spec_dto(
     SseDeserializer deserializer,
   );
@@ -799,7 +834,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SubpathDto sse_decode_subpath_dto(SseDeserializer deserializer);
 
   @protected
+  TextCharacterStyleDto sse_decode_text_character_style_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TextCharacterStyleRunDto sse_decode_text_character_style_run_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   TextDataDto sse_decode_text_data_dto(SseDeserializer deserializer);
+
+  @protected
+  TextParagraphStyleDto sse_decode_text_paragraph_style_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TextParagraphStyleRunDto sse_decode_text_paragraph_style_run_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TextRangeDto sse_decode_text_range_dto(SseDeserializer deserializer);
 
   @protected
   TransformDto sse_decode_transform_dto(SseDeserializer deserializer);
@@ -1195,6 +1253,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_text_character_style_run_dto(
+    List<TextCharacterStyleRunDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_text_paragraph_style_run_dto(
+    List<TextParagraphStyleRunDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_new_document_spec_dto(
     NewDocumentSpecDto self,
     SseSerializer serializer,
@@ -1354,7 +1424,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_subpath_dto(SubpathDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_text_character_style_dto(
+    TextCharacterStyleDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_text_character_style_run_dto(
+    TextCharacterStyleRunDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_text_data_dto(TextDataDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_text_paragraph_style_dto(
+    TextParagraphStyleDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_text_paragraph_style_run_dto(
+    TextParagraphStyleRunDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_text_range_dto(TextRangeDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_transform_dto(TransformDto self, SseSerializer serializer);

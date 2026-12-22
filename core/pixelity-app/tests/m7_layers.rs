@@ -142,11 +142,13 @@ fn text_sample(content: &str) -> TextData {
         line_height: 1.4,
         ligatures: false,
         position: Vec2::new(12.0, 24.0),
-        max_width: Some(320.0),
+        box_width: 320.0,
+        box_height: 180.0,
         path_layer_id: Some("l-vector".to_string()),
         path_offset: 0.25,
         path_flip: true,
         path_spacing: 0.1,
+        ..TextData::default()
     }
 }
 
@@ -1395,4 +1397,95 @@ fn fusion_des_traces_d_un_calque_vectoriel_met_a_jour_le_trace_et_l_historique()
         .find(|l| l.id == id)
         .unwrap();
     assert!(undone.vector.unwrap().shape.is_some());
+}
+
+#[test]
+fn redimensionnement_boite_texte_une_entree_et_annulation() {
+    let mut state = SessionState::seeded();
+    apply(&mut state, SessionCommand::AddTextLayer(text_sample("Bonjour")));
+    let id = "l-1".to_string();
+    let initial = state.snapshot();
+    let initial_layer = initial
+        .layers
+        .iter()
+        .find(|layer| layer.id == id)
+        .expect("calque texte");
+    let initial_text = initial_layer.text.clone().expect("texte");
+    let initial_transform = initial_layer.transform;
+    let initial_history = initial.history.len();
+
+    // Plusieurs mises à jour pendant le geste : une seule entrée d'historique.
+    apply(
+        &mut state,
+        SessionCommand::BeginTextFrameResize { id: id.clone() },
+    );
+    apply(
+        &mut state,
+        SessionCommand::UpdateTextFrameResize {
+            id: id.clone(),
+            x: 10.0,
+            y: 20.0,
+            width: 200.0,
+            height: 90.0,
+        },
+    );
+    apply(
+        &mut state,
+        SessionCommand::UpdateTextFrameResize {
+            id: id.clone(),
+            x: 8.0,
+            y: 16.0,
+            width: 240.0,
+            height: 110.0,
+        },
+    );
+    apply(&mut state, SessionCommand::EndTextFrameResize);
+
+    let resized = state.snapshot();
+    assert_eq!(resized.history.len(), initial_history + 1);
+    assert_eq!(
+        resized.history.last().unwrap().label,
+        "Redimensionner le texte — Texte — Bonjour"
+    );
+    let layer = resized
+        .layers
+        .iter()
+        .find(|layer| layer.id == id)
+        .expect("calque texte");
+    let resized_text = layer.text.clone().expect("texte");
+    assert_eq!(resized_text.position, Vec2::new(8.0, 16.0));
+    assert_eq!(resized_text.box_width, 240.0);
+    assert_eq!(resized_text.box_height, 110.0);
+    // Redimensionner la boîte ne touche ni au corps ni à la transformation.
+    assert_eq!(resized_text.font_size, initial_text.font_size);
+    assert_eq!(resized_text.font_family, initial_text.font_family);
+    assert_eq!(layer.transform, initial_transform);
+
+    // Annuler le geste restaure la boîte d'origine sans entrée résiduelle.
+    let history_before_cancel = resized.history.len();
+    apply(
+        &mut state,
+        SessionCommand::BeginTextFrameResize { id: id.clone() },
+    );
+    apply(
+        &mut state,
+        SessionCommand::UpdateTextFrameResize {
+            id: id.clone(),
+            x: 40.0,
+            y: 50.0,
+            width: 80.0,
+            height: 60.0,
+        },
+    );
+    apply(&mut state, SessionCommand::CancelTextFrameResize);
+
+    let cancelled = state.snapshot();
+    assert_eq!(cancelled.history.len(), history_before_cancel);
+    let restored = cancelled
+        .layers
+        .iter()
+        .find(|layer| layer.id == id)
+        .expect("calque texte");
+    assert_eq!(restored.text, Some(resized_text));
+    assert_eq!(restored.transform, initial_transform);
 }

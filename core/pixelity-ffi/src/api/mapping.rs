@@ -13,7 +13,8 @@ use pixelity_core::{
     ExportSettings, Fill, FillRule, GradientStop, Histogram, HistoryEntry, Layer, LayerKind,
     LayerStyle, LineCap, LineJoin, NewDocumentSpec, PathNode, PathStroke, Preview, RecentDocument,
     Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath, TextAlign,
-    TextData, Vec2, VectorData, VectorPath, Viewport,
+    TextCharacterRun, TextCharacterStyle, TextData, TextDirection, TextOrigin, TextOverflow,
+    TextParagraphRun, TextParagraphStyle, TextRange, Vec2, VectorData, VectorPath, Viewport,
 };
 
 use super::dto::{
@@ -23,8 +24,9 @@ use super::dto::{
     LayerStyleDto, NewDocumentSpecDto, PathNodeDto, PathStrokeDto, PixelityError, PointDto,
     PreferencesDto, PreviewDto, RecentDocumentDto, RectDto, RendererDiagnosticsDto,
     SelectionInfoDto, SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, StyleStrokeDto,
-    SubpathDto, TextDataDto, TransformDto, Vec2Dto, VectorDataDto, VectorPathDto,
-    ViewportRequestDto,
+    SubpathDto, TextCharacterStyleDto, TextCharacterStyleRunDto, TextDataDto,
+    TextParagraphStyleDto, TextParagraphStyleRunDto, TextRangeDto, TransformDto, Vec2Dto,
+    VectorDataDto, VectorPathDto, ViewportRequestDto,
 };
 
 /// Construit le DTO de diagnostic renderer à partir du diagnostic vivant et de
@@ -596,7 +598,74 @@ impl From<TextData> for TextDataDto {
             ligatures: text.ligatures,
             x: text.position.x,
             y: text.position.y,
-            max_width: text.max_width,
+            box_width: text.box_width,
+            box_height: text.box_height,
+            overflow: text.overflow.as_str().to_string(),
+            italic: text.italic,
+            kerning: text.kerning,
+            baseline_shift: text.baseline_shift,
+            horizontal_scale: text.horizontal_scale,
+            vertical_scale: text.vertical_scale,
+            underline: text.underline,
+            strikethrough: text.strikethrough,
+            space_before: text.space_before,
+            space_after: text.space_after,
+            first_line_indent: text.first_line_indent,
+            start_indent: text.start_indent,
+            end_indent: text.end_indent,
+            hyphenation: text.hyphenation,
+            direction: text.direction.as_str().to_string(),
+            origin: text.origin.as_str().to_string(),
+            point_origin: text.point_origin.map(|point| Vec2Dto {
+                x: point.x,
+                y: point.y,
+            }),
+            character_runs: text
+                .character_runs
+                .into_iter()
+                .map(|run| TextCharacterStyleRunDto {
+                    range: TextRangeDto {
+                        start: run.range.start,
+                        length: run.range.length,
+                    },
+                    style: TextCharacterStyleDto {
+                        font_family: run.style.font_family,
+                        font_size: run.style.font_size,
+                        font_weight: run.style.font_weight,
+                        italic: run.style.italic,
+                        color_argb: rgba_to_argb(run.style.color),
+                        tracking: run.style.tracking,
+                        kerning: run.style.kerning,
+                        baseline_shift: run.style.baseline_shift,
+                        horizontal_scale: run.style.horizontal_scale,
+                        vertical_scale: run.style.vertical_scale,
+                        ligatures: run.style.ligatures,
+                        underline: run.style.underline,
+                        strikethrough: run.style.strikethrough,
+                    },
+                })
+                .collect(),
+            paragraph_runs: text
+                .paragraph_runs
+                .into_iter()
+                .map(|run| TextParagraphStyleRunDto {
+                    range: TextRangeDto {
+                        start: run.range.start,
+                        length: run.range.length,
+                    },
+                    style: TextParagraphStyleDto {
+                        align: run.style.align.as_str().to_string(),
+                        line_height: run.style.line_height,
+                        space_before: run.style.space_before,
+                        space_after: run.style.space_after,
+                        first_line_indent: run.style.first_line_indent,
+                        start_indent: run.style.start_indent,
+                        end_indent: run.style.end_indent,
+                        hyphenation: run.style.hyphenation,
+                        direction: run.style.direction.as_str().to_string(),
+                    },
+                })
+                .collect(),
             path_layer_id: text.path_layer_id,
             path_offset: text.path_offset,
             path_flip: text.path_flip,
@@ -606,20 +675,82 @@ impl From<TextData> for TextDataDto {
 }
 
 impl From<TextDataDto> for TextData {
-    /// Un alignement inconnu retombe sur `left` (défaut du domaine).
+    /// Un alignement, une origine ou un débordement inconnu retombe sur le
+    /// défaut du domaine.
     fn from(text: TextDataDto) -> Self {
         Self {
             content: text.content,
             font_family: text.font_family,
             font_size: finite_or(text.font_size, 48.0),
             font_weight: text.font_weight,
+            italic: text.italic,
             color: argb_to_rgba(text.color_argb),
             align: TextAlign::parse(&text.align).unwrap_or_default(),
             tracking: finite_or(text.tracking, 0.0),
+            kerning: finite_or(text.kerning, 0.0),
+            baseline_shift: finite_or(text.baseline_shift, 0.0),
+            horizontal_scale: finite_or(text.horizontal_scale, 1.0),
+            vertical_scale: finite_or(text.vertical_scale, 1.0),
             line_height: finite_or(text.line_height, 1.2),
             ligatures: text.ligatures,
+            underline: text.underline,
+            strikethrough: text.strikethrough,
             position: Vec2::new(finite_or(text.x, 0.0), finite_or(text.y, 0.0)),
-            max_width: text.max_width.map(|value| finite_or(value, 0.0)),
+            box_width: finite_or(text.box_width, pixelity_core::text::DEFAULT_TEXT_BOX_WIDTH),
+            box_height: finite_or(text.box_height, pixelity_core::text::DEFAULT_TEXT_BOX_HEIGHT),
+            overflow: TextOverflow::parse(&text.overflow).unwrap_or_default(),
+            space_before: finite_or(text.space_before, 0.0),
+            space_after: finite_or(text.space_after, 0.0),
+            first_line_indent: finite_or(text.first_line_indent, 0.0),
+            start_indent: finite_or(text.start_indent, 0.0),
+            end_indent: finite_or(text.end_indent, 0.0),
+            hyphenation: text.hyphenation,
+            direction: TextDirection::parse(&text.direction).unwrap_or_default(),
+            origin: TextOrigin::parse(&text.origin).unwrap_or_default(),
+            point_origin: text.point_origin.map(|point| {
+                Vec2::new(finite_or(point.x, 0.0), finite_or(point.y, 0.0))
+            }),
+            character_runs: text
+                .character_runs
+                .into_iter()
+                .map(|run| TextCharacterRun {
+                    range: TextRange::new(run.range.start, run.range.length),
+                    style: TextCharacterStyle {
+                        font_family: run.style.font_family,
+                        font_size: finite_or(run.style.font_size, 48.0),
+                        font_weight: run.style.font_weight,
+                        italic: run.style.italic,
+                        color: argb_to_rgba(run.style.color_argb),
+                        tracking: finite_or(run.style.tracking, 0.0),
+                        kerning: finite_or(run.style.kerning, 0.0),
+                        baseline_shift: finite_or(run.style.baseline_shift, 0.0),
+                        horizontal_scale: finite_or(run.style.horizontal_scale, 1.0),
+                        vertical_scale: finite_or(run.style.vertical_scale, 1.0),
+                        ligatures: run.style.ligatures,
+                        underline: run.style.underline,
+                        strikethrough: run.style.strikethrough,
+                    },
+                })
+                .collect(),
+            paragraph_runs: text
+                .paragraph_runs
+                .into_iter()
+                .map(|run| TextParagraphRun {
+                    range: TextRange::new(run.range.start, run.range.length),
+                    style: TextParagraphStyle {
+                        align: TextAlign::parse(&run.style.align).unwrap_or_default(),
+                        line_height: finite_or(run.style.line_height, 1.2),
+                        space_before: finite_or(run.style.space_before, 0.0),
+                        space_after: finite_or(run.style.space_after, 0.0),
+                        first_line_indent: finite_or(run.style.first_line_indent, 0.0),
+                        start_indent: finite_or(run.style.start_indent, 0.0),
+                        end_indent: finite_or(run.style.end_indent, 0.0),
+                        hyphenation: run.style.hyphenation,
+                        direction: TextDirection::parse(&run.style.direction)
+                            .unwrap_or_default(),
+                    },
+                })
+                .collect(),
             path_layer_id: text.path_layer_id,
             path_offset: finite_or(text.path_offset, 0.0),
             path_flip: text.path_flip,
@@ -1212,8 +1343,58 @@ mod tests {
             tracking: 0.05,
             line_height: 1.3,
             ligatures: false,
-            position: Vec2::new(12.5, 24.75),
-            max_width: Some(300.0),
+                position: Vec2::new(12.5, 24.75),
+            box_width: 300.0,
+            box_height: 160.0,
+            overflow: TextOverflow::Clip,
+            italic: true,
+            kerning: 0.01,
+            baseline_shift: 2.0,
+            horizontal_scale: 1.1,
+            vertical_scale: 0.9,
+            underline: true,
+            strikethrough: false,
+            space_before: 4.0,
+            space_after: 6.0,
+            first_line_indent: 8.0,
+            start_indent: 2.0,
+            end_indent: 3.0,
+            hyphenation: true,
+            direction: TextDirection::Ltr,
+            origin: TextOrigin::Point,
+            point_origin: Some(Vec2::new(14.0, 26.0)),
+            character_runs: vec![TextCharacterRun {
+                range: TextRange::new(0, 4),
+                style: TextCharacterStyle {
+                    font_family: "Inter".to_string(),
+                    font_size: 32.0,
+                    font_weight: 600,
+                    italic: false,
+                    color: Rgba8::rgb(255, 0, 0),
+                    tracking: 0.02,
+                    kerning: 0.0,
+                    baseline_shift: 0.0,
+                    horizontal_scale: 1.0,
+                    vertical_scale: 1.0,
+                    ligatures: true,
+                    underline: false,
+                    strikethrough: true,
+                },
+            }],
+            paragraph_runs: vec![TextParagraphRun {
+                range: TextRange::new(0, 4),
+                style: TextParagraphStyle {
+                    align: TextAlign::Right,
+                    line_height: 1.5,
+                    space_before: 1.0,
+                    space_after: 2.0,
+                    first_line_indent: 0.0,
+                    start_indent: 0.0,
+                    end_indent: 0.0,
+                    hyphenation: false,
+                    direction: TextDirection::Rtl,
+                },
+            }],
             path_layer_id: Some("l-vector".to_string()),
             path_offset: 0.35,
             path_flip: true,
@@ -1432,7 +1613,27 @@ mod tests {
             ligatures: true,
             x: 0.0,
             y: 0.0,
-            max_width: None,
+            box_width: 200.0,
+            box_height: 100.0,
+            overflow: "inconnu".to_string(),
+            italic: false,
+            kerning: 0.0,
+            baseline_shift: 0.0,
+            horizontal_scale: 1.0,
+            vertical_scale: 1.0,
+            underline: false,
+            strikethrough: false,
+            space_before: 0.0,
+            space_after: 0.0,
+            first_line_indent: 0.0,
+            start_indent: 0.0,
+            end_indent: 0.0,
+            hyphenation: false,
+            direction: "ltr".to_string(),
+            origin: "inconnu".to_string(),
+            point_origin: None,
+            character_runs: Vec::new(),
+            paragraph_runs: Vec::new(),
             path_layer_id: None,
             path_offset: 0.0,
             path_flip: false,
@@ -1442,5 +1643,9 @@ mod tests {
         assert_eq!(text.align, TextAlign::Left);
         assert_eq!(text.font_size, 48.0);
         assert_eq!(text.color, Rgba8::new(1, 2, 3, 255));
+        assert_eq!(text.box_width, 200.0);
+        assert_eq!(text.box_height, 100.0);
+        assert_eq!(text.overflow, TextOverflow::Clip);
+        assert_eq!(text.origin, TextOrigin::Paragraph);
     }
 }

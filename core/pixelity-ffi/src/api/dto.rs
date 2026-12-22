@@ -355,12 +355,52 @@ pub struct TextDataDto {
     pub line_height: f32,
     /// Active les ligatures typographiques.
     pub ligatures: bool,
-    /// Abscisse du bloc dans le repère du calque.
+    /// Abscisse de la boîte dans le repère du calque.
     pub x: f32,
-    /// Ordonnée du bloc dans le repère du calque.
+    /// Ordonnée de la boîte dans le repère du calque.
     pub y: f32,
-    /// Largeur maximale de retour à la ligne.
-    pub max_width: Option<f32>,
+    /// Largeur délimitée de la boîte texte.
+    pub box_width: f32,
+    /// Hauteur délimitée de la boîte texte.
+    pub box_height: f32,
+    /// Débordement vertical (`clip` ou `visible`).
+    pub overflow: String,
+    /// Italique (style de base).
+    pub italic: bool,
+    /// Crénage en em (style de base).
+    pub kerning: f32,
+    /// Décalage de ligne de base en pixels (style de base).
+    pub baseline_shift: f32,
+    /// Échelle horizontale des glyphes (style de base).
+    pub horizontal_scale: f32,
+    /// Échelle verticale des glyphes (style de base).
+    pub vertical_scale: f32,
+    /// Souligné (style de base).
+    pub underline: bool,
+    /// Barré (style de base).
+    pub strikethrough: bool,
+    /// Espace avant paragraphe en pixels.
+    pub space_before: f32,
+    /// Espace après paragraphe en pixels.
+    pub space_after: f32,
+    /// Retrait de première ligne en pixels.
+    pub first_line_indent: f32,
+    /// Retrait de début en pixels.
+    pub start_indent: f32,
+    /// Retrait de fin en pixels.
+    pub end_indent: f32,
+    /// Césure automatique (propriété PSD conservée).
+    pub hyphenation: bool,
+    /// Sens de base (`ltr` ou `rtl`).
+    pub direction: String,
+    /// Origine sémantique PSD (`point` ou `paragraph`).
+    pub origin: String,
+    /// Ancre d'origine d'un texte ponctuel converti.
+    pub point_origin: Option<Vec2Dto>,
+    /// Surcharges de style de caractère par plage UTF-16.
+    pub character_runs: Vec<TextCharacterStyleRunDto>,
+    /// Surcharges de style de paragraphe par plage UTF-16.
+    pub paragraph_runs: Vec<TextParagraphStyleRunDto>,
     /// Calque vectoriel portant le tracé (texte sur tracé).
     pub path_layer_id: Option<String>,
     /// Départ le long du tracé `[0, 1]`.
@@ -369,6 +409,87 @@ pub struct TextDataDto {
     pub path_flip: bool,
     /// Espacement supplémentaire entre glyphes sur tracé (en em).
     pub path_spacing: f32,
+}
+
+/// Plage de texte en unités UTF-16 (convention PSD).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextRangeDto {
+    /// Début de plage.
+    pub start: u32,
+    /// Longueur de plage.
+    pub length: u32,
+}
+
+/// Style de caractère d'une plage de texte.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextCharacterStyleDto {
+    /// Famille de police.
+    pub font_family: String,
+    /// Corps en pixels.
+    pub font_size: f32,
+    /// Graisse.
+    pub font_weight: u32,
+    /// Italique.
+    pub italic: bool,
+    /// Couleur ARGB.
+    pub color_argb: u32,
+    /// Interlettrage en em.
+    pub tracking: f32,
+    /// Crénage en em.
+    pub kerning: f32,
+    /// Décalage de ligne de base en pixels.
+    pub baseline_shift: f32,
+    /// Échelle horizontale.
+    pub horizontal_scale: f32,
+    /// Échelle verticale.
+    pub vertical_scale: f32,
+    /// Ligatures.
+    pub ligatures: bool,
+    /// Souligné.
+    pub underline: bool,
+    /// Barré.
+    pub strikethrough: bool,
+}
+
+/// Surcharge de style de caractère sur une plage.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextCharacterStyleRunDto {
+    /// Plage couverte.
+    pub range: TextRangeDto,
+    /// Style appliqué.
+    pub style: TextCharacterStyleDto,
+}
+
+/// Style de paragraphe d'une plage de texte.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextParagraphStyleDto {
+    /// Alignement (`left`, `center`, `right`, `justify`).
+    pub align: String,
+    /// Interligne en em.
+    pub line_height: f32,
+    /// Espace avant en pixels.
+    pub space_before: f32,
+    /// Espace après en pixels.
+    pub space_after: f32,
+    /// Retrait de première ligne en pixels.
+    pub first_line_indent: f32,
+    /// Retrait de début en pixels.
+    pub start_indent: f32,
+    /// Retrait de fin en pixels.
+    pub end_indent: f32,
+    /// Césure automatique.
+    pub hyphenation: bool,
+    /// Sens de base (`ltr` ou `rtl`).
+    pub direction: String,
+}
+
+/// Surcharge de style de paragraphe sur une plage.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextParagraphStyleRunDto {
+    /// Plage couverte.
+    pub range: TextRangeDto,
+    /// Style appliqué.
+    pub style: TextParagraphStyleDto,
 }
 
 /// Entrée de la liste des documents récents.

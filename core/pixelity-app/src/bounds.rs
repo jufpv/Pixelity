@@ -70,60 +70,16 @@ pub(crate) fn expand_source_rect(rect: Rect, margin: i32) -> Rect {
     }
 }
 
-/// Estimation déterministe de la boîte d'un bloc texte, sans dépendre du
-/// moteur de rendu (les métriques exactes restent fournies par
-/// `pixelity-render-cpu`). Un texte vide a une taille nulle.
+/// Boîte délimitée d'un calque texte dans son repère local.
+///
+/// Chaque calque texte possède désormais une zone de texte explicite ; les
+/// métriques fines des glyphes restent calculées par le moteur de rendu pour
+/// le dessin, mais les bornes documentaires sont celles de la boîte.
 pub(crate) fn text_approx_bounds(text: &TextData) -> Rect {
-    if text.content.is_empty() {
+    if text.font_size.is_finite() && text.font_size <= 0.0 {
         return Rect::empty();
     }
-    let lines: Vec<&str> = text.content.lines().collect();
-    let line_count = lines.len().max(1) as f32;
-    let max_chars = lines
-        .iter()
-        .map(|line| line.chars().count())
-        .max()
-        .unwrap_or(0)
-        .max(1) as f32;
-    let font_size = if text.font_size.is_finite() {
-        text.font_size.max(0.0)
-    } else {
-        0.0
-    };
-    if font_size <= 0.0 {
-        return Rect::empty();
-    }
-    let tracking = if text.tracking.is_finite() {
-        text.tracking
-    } else {
-        0.0
-    };
-    let line_height = if text.line_height.is_finite() {
-        text.line_height.max(0.1)
-    } else {
-        1.2
-    };
-    let estimated_width = text
-        .max_width
-        .filter(|width| width.is_finite() && *width > 0.0)
-        .unwrap_or(max_chars * font_size * 0.55 + (max_chars - 1.0) * tracking * font_size);
-    let estimated_height = line_count * font_size * line_height;
-    let x = if text.position.x.is_finite() {
-        text.position.x.floor() as i32
-    } else {
-        0
-    };
-    let y = if text.position.y.is_finite() {
-        text.position.y.floor() as i32
-    } else {
-        0
-    };
-    Rect::new(
-        x,
-        y,
-        estimated_width.ceil().max(0.0) as i32,
-        estimated_height.ceil().max(0.0) as i32,
-    )
+    text.box_rect()
 }
 
 /// Convertit une couleur ARGB numérique (`0xAARRGGBB`) en pixel domaine.

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Métadonnées d'un réglage.
 class AdjustmentInfoDto {
@@ -1675,6 +1675,121 @@ class SubpathDto {
           closed == other.closed;
 }
 
+/// Style de caractère d'une plage de texte.
+class TextCharacterStyleDto {
+  /// Famille de police.
+  final String fontFamily;
+
+  /// Corps en pixels.
+  final double fontSize;
+
+  /// Graisse.
+  final int fontWeight;
+
+  /// Italique.
+  final bool italic;
+
+  /// Couleur ARGB.
+  final int colorArgb;
+
+  /// Interlettrage en em.
+  final double tracking;
+
+  /// Crénage en em.
+  final double kerning;
+
+  /// Décalage de ligne de base en pixels.
+  final double baselineShift;
+
+  /// Échelle horizontale.
+  final double horizontalScale;
+
+  /// Échelle verticale.
+  final double verticalScale;
+
+  /// Ligatures.
+  final bool ligatures;
+
+  /// Souligné.
+  final bool underline;
+
+  /// Barré.
+  final bool strikethrough;
+
+  const TextCharacterStyleDto({
+    required this.fontFamily,
+    required this.fontSize,
+    required this.fontWeight,
+    required this.italic,
+    required this.colorArgb,
+    required this.tracking,
+    required this.kerning,
+    required this.baselineShift,
+    required this.horizontalScale,
+    required this.verticalScale,
+    required this.ligatures,
+    required this.underline,
+    required this.strikethrough,
+  });
+
+  @override
+  int get hashCode =>
+      fontFamily.hashCode ^
+      fontSize.hashCode ^
+      fontWeight.hashCode ^
+      italic.hashCode ^
+      colorArgb.hashCode ^
+      tracking.hashCode ^
+      kerning.hashCode ^
+      baselineShift.hashCode ^
+      horizontalScale.hashCode ^
+      verticalScale.hashCode ^
+      ligatures.hashCode ^
+      underline.hashCode ^
+      strikethrough.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TextCharacterStyleDto &&
+          runtimeType == other.runtimeType &&
+          fontFamily == other.fontFamily &&
+          fontSize == other.fontSize &&
+          fontWeight == other.fontWeight &&
+          italic == other.italic &&
+          colorArgb == other.colorArgb &&
+          tracking == other.tracking &&
+          kerning == other.kerning &&
+          baselineShift == other.baselineShift &&
+          horizontalScale == other.horizontalScale &&
+          verticalScale == other.verticalScale &&
+          ligatures == other.ligatures &&
+          underline == other.underline &&
+          strikethrough == other.strikethrough;
+}
+
+/// Surcharge de style de caractère sur une plage.
+class TextCharacterStyleRunDto {
+  /// Plage couverte.
+  final TextRangeDto range;
+
+  /// Style appliqué.
+  final TextCharacterStyleDto style;
+
+  const TextCharacterStyleRunDto({required this.range, required this.style});
+
+  @override
+  int get hashCode => range.hashCode ^ style.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TextCharacterStyleRunDto &&
+          runtimeType == other.runtimeType &&
+          range == other.range &&
+          style == other.style;
+}
+
 /// Paramètres d'un calque texte (M7).
 class TextDataDto {
   /// Contenu textuel.
@@ -1704,14 +1819,74 @@ class TextDataDto {
   /// Active les ligatures typographiques.
   final bool ligatures;
 
-  /// Abscisse du bloc dans le repère du calque.
+  /// Abscisse de la boîte dans le repère du calque.
   final double x;
 
-  /// Ordonnée du bloc dans le repère du calque.
+  /// Ordonnée de la boîte dans le repère du calque.
   final double y;
 
-  /// Largeur maximale de retour à la ligne.
-  final double? maxWidth;
+  /// Largeur délimitée de la boîte texte.
+  final double boxWidth;
+
+  /// Hauteur délimitée de la boîte texte.
+  final double boxHeight;
+
+  /// Débordement vertical (`clip` ou `visible`).
+  final String overflow;
+
+  /// Italique (style de base).
+  final bool italic;
+
+  /// Crénage en em (style de base).
+  final double kerning;
+
+  /// Décalage de ligne de base en pixels (style de base).
+  final double baselineShift;
+
+  /// Échelle horizontale des glyphes (style de base).
+  final double horizontalScale;
+
+  /// Échelle verticale des glyphes (style de base).
+  final double verticalScale;
+
+  /// Souligné (style de base).
+  final bool underline;
+
+  /// Barré (style de base).
+  final bool strikethrough;
+
+  /// Espace avant paragraphe en pixels.
+  final double spaceBefore;
+
+  /// Espace après paragraphe en pixels.
+  final double spaceAfter;
+
+  /// Retrait de première ligne en pixels.
+  final double firstLineIndent;
+
+  /// Retrait de début en pixels.
+  final double startIndent;
+
+  /// Retrait de fin en pixels.
+  final double endIndent;
+
+  /// Césure automatique (propriété PSD conservée).
+  final bool hyphenation;
+
+  /// Sens de base (`ltr` ou `rtl`).
+  final String direction;
+
+  /// Origine sémantique PSD (`point` ou `paragraph`).
+  final String origin;
+
+  /// Ancre d'origine d'un texte ponctuel converti.
+  final Vec2Dto? pointOrigin;
+
+  /// Surcharges de style de caractère par plage UTF-16.
+  final List<TextCharacterStyleRunDto> characterRuns;
+
+  /// Surcharges de style de paragraphe par plage UTF-16.
+  final List<TextParagraphStyleRunDto> paragraphRuns;
 
   /// Calque vectoriel portant le tracé (texte sur tracé).
   final String? pathLayerId;
@@ -1737,7 +1912,27 @@ class TextDataDto {
     required this.ligatures,
     required this.x,
     required this.y,
-    this.maxWidth,
+    required this.boxWidth,
+    required this.boxHeight,
+    required this.overflow,
+    required this.italic,
+    required this.kerning,
+    required this.baselineShift,
+    required this.horizontalScale,
+    required this.verticalScale,
+    required this.underline,
+    required this.strikethrough,
+    required this.spaceBefore,
+    required this.spaceAfter,
+    required this.firstLineIndent,
+    required this.startIndent,
+    required this.endIndent,
+    required this.hyphenation,
+    required this.direction,
+    required this.origin,
+    this.pointOrigin,
+    required this.characterRuns,
+    required this.paragraphRuns,
     this.pathLayerId,
     required this.pathOffset,
     required this.pathFlip,
@@ -1757,7 +1952,27 @@ class TextDataDto {
       ligatures.hashCode ^
       x.hashCode ^
       y.hashCode ^
-      maxWidth.hashCode ^
+      boxWidth.hashCode ^
+      boxHeight.hashCode ^
+      overflow.hashCode ^
+      italic.hashCode ^
+      kerning.hashCode ^
+      baselineShift.hashCode ^
+      horizontalScale.hashCode ^
+      verticalScale.hashCode ^
+      underline.hashCode ^
+      strikethrough.hashCode ^
+      spaceBefore.hashCode ^
+      spaceAfter.hashCode ^
+      firstLineIndent.hashCode ^
+      startIndent.hashCode ^
+      endIndent.hashCode ^
+      hyphenation.hashCode ^
+      direction.hashCode ^
+      origin.hashCode ^
+      pointOrigin.hashCode ^
+      characterRuns.hashCode ^
+      paragraphRuns.hashCode ^
       pathLayerId.hashCode ^
       pathOffset.hashCode ^
       pathFlip.hashCode ^
@@ -1779,11 +1994,144 @@ class TextDataDto {
           ligatures == other.ligatures &&
           x == other.x &&
           y == other.y &&
-          maxWidth == other.maxWidth &&
+          boxWidth == other.boxWidth &&
+          boxHeight == other.boxHeight &&
+          overflow == other.overflow &&
+          italic == other.italic &&
+          kerning == other.kerning &&
+          baselineShift == other.baselineShift &&
+          horizontalScale == other.horizontalScale &&
+          verticalScale == other.verticalScale &&
+          underline == other.underline &&
+          strikethrough == other.strikethrough &&
+          spaceBefore == other.spaceBefore &&
+          spaceAfter == other.spaceAfter &&
+          firstLineIndent == other.firstLineIndent &&
+          startIndent == other.startIndent &&
+          endIndent == other.endIndent &&
+          hyphenation == other.hyphenation &&
+          direction == other.direction &&
+          origin == other.origin &&
+          pointOrigin == other.pointOrigin &&
+          characterRuns == other.characterRuns &&
+          paragraphRuns == other.paragraphRuns &&
           pathLayerId == other.pathLayerId &&
           pathOffset == other.pathOffset &&
           pathFlip == other.pathFlip &&
           pathSpacing == other.pathSpacing;
+}
+
+/// Style de paragraphe d'une plage de texte.
+class TextParagraphStyleDto {
+  /// Alignement (`left`, `center`, `right`, `justify`).
+  final String align;
+
+  /// Interligne en em.
+  final double lineHeight;
+
+  /// Espace avant en pixels.
+  final double spaceBefore;
+
+  /// Espace après en pixels.
+  final double spaceAfter;
+
+  /// Retrait de première ligne en pixels.
+  final double firstLineIndent;
+
+  /// Retrait de début en pixels.
+  final double startIndent;
+
+  /// Retrait de fin en pixels.
+  final double endIndent;
+
+  /// Césure automatique.
+  final bool hyphenation;
+
+  /// Sens de base (`ltr` ou `rtl`).
+  final String direction;
+
+  const TextParagraphStyleDto({
+    required this.align,
+    required this.lineHeight,
+    required this.spaceBefore,
+    required this.spaceAfter,
+    required this.firstLineIndent,
+    required this.startIndent,
+    required this.endIndent,
+    required this.hyphenation,
+    required this.direction,
+  });
+
+  @override
+  int get hashCode =>
+      align.hashCode ^
+      lineHeight.hashCode ^
+      spaceBefore.hashCode ^
+      spaceAfter.hashCode ^
+      firstLineIndent.hashCode ^
+      startIndent.hashCode ^
+      endIndent.hashCode ^
+      hyphenation.hashCode ^
+      direction.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TextParagraphStyleDto &&
+          runtimeType == other.runtimeType &&
+          align == other.align &&
+          lineHeight == other.lineHeight &&
+          spaceBefore == other.spaceBefore &&
+          spaceAfter == other.spaceAfter &&
+          firstLineIndent == other.firstLineIndent &&
+          startIndent == other.startIndent &&
+          endIndent == other.endIndent &&
+          hyphenation == other.hyphenation &&
+          direction == other.direction;
+}
+
+/// Surcharge de style de paragraphe sur une plage.
+class TextParagraphStyleRunDto {
+  /// Plage couverte.
+  final TextRangeDto range;
+
+  /// Style appliqué.
+  final TextParagraphStyleDto style;
+
+  const TextParagraphStyleRunDto({required this.range, required this.style});
+
+  @override
+  int get hashCode => range.hashCode ^ style.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TextParagraphStyleRunDto &&
+          runtimeType == other.runtimeType &&
+          range == other.range &&
+          style == other.style;
+}
+
+/// Plage de texte en unités UTF-16 (convention PSD).
+class TextRangeDto {
+  /// Début de plage.
+  final int start;
+
+  /// Longueur de plage.
+  final int length;
+
+  const TextRangeDto({required this.start, required this.length});
+
+  @override
+  int get hashCode => start.hashCode ^ length.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TextRangeDto &&
+          runtimeType == other.runtimeType &&
+          start == other.start &&
+          length == other.length;
 }
 
 /// Transformation affine d'un calque.

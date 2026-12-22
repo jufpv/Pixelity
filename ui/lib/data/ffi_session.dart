@@ -116,6 +116,8 @@ class FfiSession extends PixelitySessionBase {
   /// événements pointeur pendant un déplacement de calque).
   _PendingLayerTransform? _pendingLayerTransform;
   bool _transformDrainScheduled = false;
+  _PendingTextFrameResize? _pendingTextFrameResize;
+  bool _textFrameDrainScheduled = false;
 
   /// Dernière grille de déformation en attente (latest-wins) : les événements
   /// pointeur haute fréquence ne saturent ni la file FFI ni les recalculs.
@@ -313,6 +315,7 @@ class FfiSession extends PixelitySessionBase {
     _gestureActive = false;
     _viewCache = null;
     _pendingLayerTransform = null;
+    _pendingTextFrameResize = null;
     _pendingLayerWarp = null;
     _warpGestureEpoch = null;
     _pendingNodeDrag = null;
@@ -964,6 +967,70 @@ class FfiSession extends PixelitySessionBase {
     fillRule: data.fillRule,
   );
 
+  static ffi.TextCharacterStyleDto _toTextCharacterStyleDto(
+    TextCharacterStyleData style,
+  ) => ffi.TextCharacterStyleDto(
+    fontFamily: style.fontFamily,
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    italic: style.italic,
+    colorArgb: style.colorArgb & 0xFFFFFFFF,
+    tracking: style.tracking,
+    kerning: style.kerning,
+    baselineShift: style.baselineShift,
+    horizontalScale: style.horizontalScale,
+    verticalScale: style.verticalScale,
+    ligatures: style.ligatures,
+    underline: style.underline,
+    strikethrough: style.strikethrough,
+  );
+
+  static TextCharacterStyleData _fromTextCharacterStyleDto(
+    ffi.TextCharacterStyleDto style,
+  ) => TextCharacterStyleData(
+    fontFamily: style.fontFamily,
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    italic: style.italic,
+    colorArgb: style.colorArgb,
+    tracking: style.tracking,
+    kerning: style.kerning,
+    baselineShift: style.baselineShift,
+    horizontalScale: style.horizontalScale,
+    verticalScale: style.verticalScale,
+    ligatures: style.ligatures,
+    underline: style.underline,
+    strikethrough: style.strikethrough,
+  );
+
+  static ffi.TextParagraphStyleDto _toTextParagraphStyleDto(
+    TextParagraphStyleData style,
+  ) => ffi.TextParagraphStyleDto(
+    align: style.align,
+    lineHeight: style.lineHeight,
+    spaceBefore: style.spaceBefore,
+    spaceAfter: style.spaceAfter,
+    firstLineIndent: style.firstLineIndent,
+    startIndent: style.startIndent,
+    endIndent: style.endIndent,
+    hyphenation: style.hyphenation,
+    direction: style.direction,
+  );
+
+  static TextParagraphStyleData _fromTextParagraphStyleDto(
+    ffi.TextParagraphStyleDto style,
+  ) => TextParagraphStyleData(
+    align: style.align,
+    lineHeight: style.lineHeight,
+    spaceBefore: style.spaceBefore,
+    spaceAfter: style.spaceAfter,
+    firstLineIndent: style.firstLineIndent,
+    startIndent: style.startIndent,
+    endIndent: style.endIndent,
+    hyphenation: style.hyphenation,
+    direction: style.direction,
+  );
+
   static ffi.TextDataDto _toTextDataDto(TextData data) => ffi.TextDataDto(
     content: data.content,
     fontFamily: data.fontFamily,
@@ -976,7 +1043,47 @@ class FfiSession extends PixelitySessionBase {
     ligatures: data.ligatures,
     x: data.x,
     y: data.y,
-    maxWidth: data.maxWidth,
+    boxWidth: data.boxWidth,
+    boxHeight: data.boxHeight,
+    overflow: data.overflow,
+    italic: data.italic,
+    kerning: data.kerning,
+    baselineShift: data.baselineShift,
+    horizontalScale: data.horizontalScale,
+    verticalScale: data.verticalScale,
+    underline: data.underline,
+    strikethrough: data.strikethrough,
+    spaceBefore: data.spaceBefore,
+    spaceAfter: data.spaceAfter,
+    firstLineIndent: data.firstLineIndent,
+    startIndent: data.startIndent,
+    endIndent: data.endIndent,
+    hyphenation: data.hyphenation,
+    direction: data.direction,
+    origin: data.origin,
+    pointOrigin: data.pointOrigin == null
+        ? null
+        : ffi.Vec2Dto(x: data.pointOrigin!.x, y: data.pointOrigin!.y),
+    characterRuns: [
+      for (final run in data.characterRuns)
+        ffi.TextCharacterStyleRunDto(
+          range: ffi.TextRangeDto(
+            start: run.range.start,
+            length: run.range.length,
+          ),
+          style: _toTextCharacterStyleDto(run.style),
+        ),
+    ],
+    paragraphRuns: [
+      for (final run in data.paragraphRuns)
+        ffi.TextParagraphStyleRunDto(
+          range: ffi.TextRangeDto(
+            start: run.range.start,
+            length: run.range.length,
+          ),
+          style: _toTextParagraphStyleDto(run.style),
+        ),
+    ],
     pathLayerId: data.pathLayerId,
     pathOffset: data.pathOffset,
     pathFlip: data.pathFlip,
@@ -995,7 +1102,47 @@ class FfiSession extends PixelitySessionBase {
     ligatures: data.ligatures,
     x: data.x,
     y: data.y,
-    maxWidth: data.maxWidth,
+    boxWidth: data.boxWidth,
+    boxHeight: data.boxHeight,
+    overflow: data.overflow,
+    italic: data.italic,
+    kerning: data.kerning,
+    baselineShift: data.baselineShift,
+    horizontalScale: data.horizontalScale,
+    verticalScale: data.verticalScale,
+    underline: data.underline,
+    strikethrough: data.strikethrough,
+    spaceBefore: data.spaceBefore,
+    spaceAfter: data.spaceAfter,
+    firstLineIndent: data.firstLineIndent,
+    startIndent: data.startIndent,
+    endIndent: data.endIndent,
+    hyphenation: data.hyphenation,
+    direction: data.direction,
+    origin: data.origin,
+    pointOrigin: data.pointOrigin == null
+        ? null
+        : TextPointData(data.pointOrigin!.x, data.pointOrigin!.y),
+    characterRuns: [
+      for (final run in data.characterRuns)
+        TextCharacterRunData(
+          range: TextRangeData(
+            start: run.range.start,
+            length: run.range.length,
+          ),
+          style: _fromTextCharacterStyleDto(run.style),
+        ),
+    ],
+    paragraphRuns: [
+      for (final run in data.paragraphRuns)
+        TextParagraphRunData(
+          range: TextRangeData(
+            start: run.range.start,
+            length: run.range.length,
+          ),
+          style: _fromTextParagraphStyleDto(run.style),
+        ),
+    ],
     pathLayerId: data.pathLayerId,
     pathOffset: data.pathOffset,
     pathFlip: data.pathFlip,
@@ -2126,6 +2273,69 @@ class FfiSession extends PixelitySessionBase {
   }
 
   @override
+  void beginTextFrameResize(String id) {
+    _beginGesture();
+    _pendingTextFrameResize = null;
+    unawaited(_enqueue(() => _handle.beginTextFrameResize(id: id)));
+  }
+
+  @override
+  void updateTextFrameResize(
+    String id, {
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  }) {
+    _pendingTextFrameResize = _PendingTextFrameResize(id, x, y, width, height);
+    if (_textFrameDrainScheduled) return;
+    _textFrameDrainScheduled = true;
+    unawaited(
+      _enqueue(() async {
+        try {
+          while (_pendingTextFrameResize != null && !_disposed) {
+            final pending = _pendingTextFrameResize!;
+            _pendingTextFrameResize = null;
+            await _handle.updateTextFrameResize(
+              id: pending.id,
+              x: pending.x,
+              y: pending.y,
+              width: pending.width,
+              height: pending.height,
+            );
+          }
+        } finally {
+          _textFrameDrainScheduled = false;
+        }
+      }),
+    );
+  }
+
+  @override
+  void endTextFrameResize() {
+    _enqueueGestureEnd(() async {
+      final pending = _pendingTextFrameResize;
+      _pendingTextFrameResize = null;
+      if (pending != null) {
+        await _handle.updateTextFrameResize(
+          id: pending.id,
+          x: pending.x,
+          y: pending.y,
+          width: pending.width,
+          height: pending.height,
+        );
+      }
+      await _handle.endTextFrameResize();
+    });
+  }
+
+  @override
+  void cancelTextFrameResize() {
+    _pendingTextFrameResize = null;
+    _enqueueGestureEnd(_handle.cancelTextFrameResize);
+  }
+
+  @override
   void translateLayer(String id, double dx, double dy) =>
       unawaited(_enqueue(() => _handle.translateLayer(id: id, dx: dx, dy: dy)));
 
@@ -2605,6 +2815,22 @@ class _PendingLayerTransform {
   final String id;
   final double dx;
   final double dy;
+}
+
+class _PendingTextFrameResize {
+  const _PendingTextFrameResize(
+    this.id,
+    this.x,
+    this.y,
+    this.width,
+    this.height,
+  );
+
+  final String id;
+  final double x;
+  final double y;
+  final double width;
+  final double height;
 }
 
 class _PendingLayerWarp {

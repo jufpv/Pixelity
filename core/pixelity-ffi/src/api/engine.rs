@@ -1635,6 +1635,39 @@ impl SessionHandle {
         self.dispatch(SessionCommand::TramerLayers { layer_ids })
     }
 
+    /// Démarre le redimensionnement interactif d'une boîte texte.
+    pub fn begin_text_frame_resize(&self, id: String) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::BeginTextFrameResize { id })
+    }
+
+    /// Met à jour la boîte texte pendant le geste de redimensionnement.
+    pub fn update_text_frame_resize(
+        &self,
+        id: String,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    ) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::UpdateTextFrameResize {
+            id,
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
+    /// Termine le redimensionnement interactif de la boîte texte.
+    pub fn end_text_frame_resize(&self) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::EndTextFrameResize)
+    }
+
+    /// Annule le redimensionnement interactif de la boîte texte.
+    pub fn cancel_text_frame_resize(&self) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::CancelTextFrameResize)
+    }
+
     /// Définit ou efface le style non destructif d'un calque.
     pub fn set_layer_style(
         &self,
@@ -4238,7 +4271,27 @@ mod tests {
             ligatures: false,
             x: 12.0,
             y: 24.0,
-            max_width: Some(300.0),
+            box_width: 300.0,
+            box_height: 160.0,
+            overflow: "clip".to_string(),
+            italic: false,
+            kerning: 0.0,
+            baseline_shift: 0.0,
+            horizontal_scale: 1.0,
+            vertical_scale: 1.0,
+            underline: false,
+            strikethrough: false,
+            space_before: 0.0,
+            space_after: 0.0,
+            first_line_indent: 0.0,
+            start_indent: 0.0,
+            end_indent: 0.0,
+            hyphenation: false,
+            direction: "ltr".to_string(),
+            origin: "paragraph".to_string(),
+            point_origin: None,
+            character_runs: Vec::new(),
+            paragraph_runs: Vec::new(),
             path_layer_id: Some("l-vector".to_string()),
             path_offset: 0.25,
             path_flip: true,
@@ -4393,7 +4446,7 @@ mod tests {
         updated.font_family = "Inter".to_string();
         updated.font_size = 24.0;
         updated.align = "right".to_string();
-        updated.max_width = None;
+        updated.box_width = 240.0;
         updated.path_layer_id = None;
         updated.path_flip = false;
         handle

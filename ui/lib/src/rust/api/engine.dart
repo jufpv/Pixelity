@@ -139,6 +139,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required double tiltY,
   });
 
+  /// Démarre le redimensionnement interactif d'une boîte texte.
+  Future<void> beginTextFrameResize({required String id});
+
   /// Applique une opération booléenne entre deux calques vectoriels.
   ///
   /// Le tracé résultant est calculé par `pixelity-render-cpu` puis appliqué par
@@ -169,6 +172,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Annule le trait en cours sans entrée d'historique.
   Future<void> cancelStroke();
+
+  /// Annule le redimensionnement interactif de la boîte texte.
+  Future<void> cancelTextFrameResize();
 
   /// Rétablit le canevas source entier.
   Future<void> clearCrop();
@@ -248,6 +254,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Termine le trait en cours.
   Future<void> endStroke();
+
+  /// Termine le redimensionnement interactif de la boîte texte.
+  Future<void> endTextFrameResize();
 
   /// Encode réellement le document courant dans le format demandé (M6).
   ///
@@ -694,6 +703,15 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required double pressure,
     required double tiltX,
     required double tiltY,
+  });
+
+  /// Met à jour la boîte texte pendant le geste de redimensionnement.
+  Future<void> updateTextFrameResize({
+    required String id,
+    required double x,
+    required double y,
+    required double width,
+    required double height,
   });
 
   /// Met à jour le contenu et le style d'un calque texte.

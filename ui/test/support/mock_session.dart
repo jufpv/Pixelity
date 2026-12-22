@@ -1593,6 +1593,77 @@ class MockSession extends PixelitySessionBase {
   Map<String, LayerTransform> _transformBases = const {};
   bool _transformChanged = false;
 
+  String? _textFrameLayerId;
+  TextData? _textFrameBase;
+  bool _textFrameChanged = false;
+
+  @override
+  void beginTextFrameResize(String id) {
+    final layer = _layer(id);
+    if (layer == null || layer.kind != LayerKind.text) return;
+    _textFrameLayerId = id;
+    _textFrameBase = layer.text ?? const TextData();
+    _textFrameChanged = false;
+  }
+
+  @override
+  void updateTextFrameResize(
+    String id, {
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  }) {
+    if (_textFrameLayerId != id || _textFrameBase == null) {
+      beginTextFrameResize(id);
+    }
+    final layer = _layer(id);
+    final base = _textFrameBase;
+    if (layer == null || layer.kind != LayerKind.text || base == null) return;
+    final next = base.copyWith(
+      x: x,
+      y: y,
+      boxWidth: math.max(1, width),
+      boxHeight: math.max(1, height),
+    );
+    if (layer.text == next) return;
+    layer.text = next;
+    _applyTextBounds(layer);
+    _textFrameChanged = true;
+    notifyListeners();
+  }
+
+  @override
+  void endTextFrameResize() {
+    final id = _textFrameLayerId;
+    final changed = _textFrameChanged;
+    _textFrameLayerId = null;
+    _textFrameBase = null;
+    _textFrameChanged = false;
+    if (id == null || !changed) return;
+    final layer = _layer(id);
+    if (layer != null) {
+      pushHistory('Redimensionner le texte — ${layer.name}', Icons.open_with);
+    }
+    notifyListeners();
+  }
+
+  @override
+  void cancelTextFrameResize() {
+    final id = _textFrameLayerId;
+    final base = _textFrameBase;
+    _textFrameLayerId = null;
+    _textFrameBase = null;
+    _textFrameChanged = false;
+    if (id == null || base == null) return;
+    final layer = _layer(id);
+    if (layer != null && layer.kind == LayerKind.text) {
+      layer.text = base;
+      _applyTextBounds(layer);
+      notifyListeners();
+    }
+  }
+
   @override
   void setLayerTransform(String id, LayerTransform transform) {
     final l = _layer(id);
@@ -1772,27 +1843,21 @@ class MockSession extends PixelitySessionBase {
 
   void _applyTextBounds(PixelityLayer layer) {
     final data = layer.text;
-    if (data == null || data.content.isEmpty || data.fontSize <= 0) {
+    if (data == null) {
       layer.boundsX = 0;
       layer.boundsY = 0;
       layer.width = 0;
       layer.height = 0;
       return;
     }
-    final lines = data.content.split('\n');
-    final maxChars = lines
-        .map((line) => line.runes.length)
-        .fold<int>(1, math.max)
-        .toDouble();
-    final width =
-        data.maxWidth ??
-        maxChars * data.fontSize * 0.55 +
-            (maxChars - 1) * data.tracking * data.fontSize;
-    final height = lines.length * data.fontSize * data.lineHeight;
     layer.boundsX = data.x.floor();
     layer.boundsY = data.y.floor();
-    layer.width = math.max(0, width.ceil());
-    layer.height = math.max(0, height.ceil());
+    layer.width = data.boxWidth.isFinite
+        ? math.max(1, data.boxWidth.ceil())
+        : TextData.defaultBoxWidth.ceil();
+    layer.height = data.boxHeight.isFinite
+        ? math.max(1, data.boxHeight.ceil())
+        : TextData.defaultBoxHeight.ceil();
   }
 
   @override

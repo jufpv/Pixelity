@@ -70,7 +70,10 @@ pub use render::{
     Frame, Viewport,
 };
 pub use styles::{DropShadow, LayerStyle, StrokePosition, StyleStroke};
-pub use text::{TextAlign, TextData};
+pub use text::{
+    TextAlign, TextCharacterRun, TextCharacterStyle, TextData, TextDirection, TextOrigin,
+    TextOverflow, TextParagraphRun, TextParagraphStyle, TextRange,
+};
 pub use tile::{DirtyRegion, LruCache, Tile, TileGrid, TileId, TILE_BYTES, TILE_SIZE};
 pub use tree::{ContentMap, DocModel, LayerContent, LayerNode, NodeId, NodeKind};
 pub use undo::{DocHistory, Snapshot};
