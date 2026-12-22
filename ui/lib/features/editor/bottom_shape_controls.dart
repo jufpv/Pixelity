@@ -5,17 +5,10 @@ import '../../core/floating_card.dart';
 import '../../core/floating_window.dart';
 import '../../core/pill.dart';
 import '../../core/theme.dart';
-import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
-import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
-import 'shape_fill_picker.dart';
 import 'vector_tools.dart';
-
-const String _shapeOwnerId = 'tool:shape';
-
-ControlSpec? _shapeControl(String id) => shapeControlById(id);
 
 /// Pilule « Formes » du mode Formes de la Plume : le carré, puis un bouton
 /// « … » ouvrant toutes les autres formes.
@@ -213,104 +206,6 @@ class _ShapeMoreOption extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Pilule « Couleurs » : contour puis remplissage, en pastilles d'icônes.
-class BottomShapeColorsControls extends StatelessWidget {
-  const BottomShapeColorsControls({super.key, required this.session});
-
-  final PixelitySession session;
-
-  Gradient? _gradientFor(bool stroke, PixelityLayer? layer) {
-    final isVector = layer != null && layer.kind == LayerKind.vector;
-    return shapeFillPreviewGradient(
-      stroke
-          ? (session.shapeStrokeGradient ??
-                ShapeFillGradientData.fromFill(
-                  isVector ? layer.vector?.stroke?.gradient : null,
-                ))
-          : (session.shapeFillGradient ??
-                ShapeFillGradientData.fromFill(
-                  isVector ? layer.vector?.fill : null,
-                )),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final stroke = _shapeControl('stroke');
-    final fill = _shapeControl('fill');
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        final layer = session.selectedLayer;
-        return BottomPillLayout(
-          children: [
-            if (fill != null)
-              BottomOptionColorButton(
-                session: session,
-                ownerId: _shapeOwnerId,
-                control: fill,
-                icon: Icons.format_color_fill,
-                swatchBuilder: (context, argb) => PillColorSwatch(
-                  argb: argb,
-                  gradient: _gradientFor(false, layer),
-                ),
-                onTap: (context, _) => showShapeFillPicker(
-                  context,
-                  session: session,
-                  title: fill.label,
-                ),
-              ),
-            if (stroke != null)
-              BottomOptionColorButton(
-                session: session,
-                ownerId: _shapeOwnerId,
-                control: stroke,
-                icon: Icons.border_color,
-                stroke: true,
-                swatchBuilder: (context, argb) => PillColorSwatch(
-                  argb: argb,
-                  stroke: true,
-                  gradient: _gradientFor(true, layer),
-                ),
-                onTap: (context, _) => showShapeStrokePicker(
-                  context,
-                  session: session,
-                  title: stroke.label,
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// Pilule « Valeurs » : bouton d'icône pour l'épaisseur du trait. Le curseur
-/// n'apparaît qu'après appui, dans une petite pilule flottante sous le bouton.
-class BottomShapeValuesControls extends StatelessWidget {
-  const BottomShapeValuesControls({super.key, required this.session});
-
-  final PixelitySession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return BottomOptionSliderButtons(
-      session: session,
-      ownerId: _shapeOwnerId,
-      controlIds: const ['strokeWidth'],
-      keyPrefix: 'shape',
-      previewControlId: 'strokeWidth',
-      previewKey: 'shape-stroke-width-preview',
-      previewColor: (session) => previewColorForControl(
-        session,
-        ownerId: _shapeOwnerId,
-        toolId: 'shape',
-        controlId: 'stroke',
       ),
     );
   }

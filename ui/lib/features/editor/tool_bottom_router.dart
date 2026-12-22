@@ -244,24 +244,15 @@ Widget? buildBottomToolPill(
             ],
           ),
         );
-        if (shapesMode) {
-          return zone([
-            modePill,
-            BottomPill(
-              key: const ValueKey('bottom-pill-colors'),
-              child: BottomShapeColorsControls(session: session),
-            ),
-            BottomPill(
-              key: const ValueKey('bottom-pill-values'),
-              child: BottomShapeValuesControls(session: session),
-            ),
-          ]);
-        }
         return zone([
           modePill,
           BottomPill(
             key: const ValueKey('pen-bottom-pill'),
-            child: BottomPenControls(session: session, toolId: tool.id),
+            child: BottomPenControls(
+              session: session,
+              toolId: tool.id,
+              shapesMode: shapesMode,
+            ),
           ),
           BottomPill(
             key: const ValueKey('bottom-pill-nodes'),

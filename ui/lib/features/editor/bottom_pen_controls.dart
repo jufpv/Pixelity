@@ -6,9 +6,11 @@ import '../../core/pill.dart';
 import '../../core/theme.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
+import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
+import 'shape_fill_picker.dart';
 import 'vector_tools.dart';
 
 /// État partagé de l'ébauche de Plume entre le canevas et la pilule du bas.
@@ -82,67 +84,126 @@ class BottomPenModeSwitch extends StatelessWidget {
   }
 }
 
-/// Première pilule de l'outil Plume : Remplissage, Contour puis Épaisseur.
+/// Pilule de style de l'outil Plume : Remplissage, Contour puis Épaisseur.
 ///
-/// La couleur et le contour reprennent les pastilles de l'outil. L'épaisseur
-/// reprend le système de l'outil Forme : un bouton d'icône ouvre une petite
-/// pilule de curseur flottante sous lui.
+/// En mode Formes, elle réutilise exactement les mêmes composants et la même
+/// disposition, mais lit/écrit les réglages `tool:shape` et ouvre les
+/// sélecteurs compatibles dégradé.
 class BottomPenControls extends StatelessWidget {
   const BottomPenControls({
     super.key,
     required this.session,
     required this.toolId,
+    this.shapesMode = false,
   });
 
   final PixelitySession session;
   final String toolId;
 
+  /// Vrai lorsque la Plume crée des formes paramétriques.
+  final bool shapesMode;
+
+  Gradient? _shapeGradient(bool stroke, PixelityLayer? layer) {
+    final isVector = layer != null && layer.kind == LayerKind.vector;
+    return shapeFillPreviewGradient(
+      stroke
+          ? (session.shapeStrokeGradient ??
+                ShapeFillGradientData.fromFill(
+                  isVector ? layer.vector?.stroke?.gradient : null,
+                ))
+          : (session.shapeFillGradient ??
+                ShapeFillGradientData.fromFill(
+                  isVector ? layer.vector?.fill : null,
+                )),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tool = toolById(toolId) ?? session.activeTool;
-    final controls = tool.options;
-    final fill = controlById(controls, 'fill');
-    final stroke = controlById(controls, 'stroke');
-    final strokeWidth = controlById(controls, 'strokeWidth');
-    final ownerId = 'tool:$toolId';
+    final fill = shapesMode
+        ? shapeControlById('fill')
+        : controlById(tool.options, 'fill');
+    final stroke = shapesMode
+        ? shapeControlById('stroke')
+        : controlById(tool.options, 'stroke');
+    final strokeWidth = shapesMode
+        ? shapeControlById('strokeWidth')
+        : controlById(tool.options, 'strokeWidth');
+    final ownerId = shapesMode ? 'tool:shape' : 'tool:$toolId';
+    final styleToolId = shapesMode ? 'shape' : toolId;
+    final keyPrefix = shapesMode ? 'shape' : 'pen';
+    final previewKey = shapesMode
+        ? 'shape-stroke-width-preview'
+        : 'pen-stroke-width-preview';
     return ListenableBuilder(
       listenable: session,
-      builder: (context, _) => BottomPillLayout(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (fill != null)
-            BottomOptionColorButton(
-              session: session,
-              ownerId: ownerId,
-              control: fill,
-              icon: Icons.format_color_fill,
-              forceOpaqueInitial: true,
-            ),
-          if (stroke != null)
-            BottomOptionColorButton(
-              session: session,
-              ownerId: ownerId,
-              control: stroke,
-              icon: Icons.border_color,
-              stroke: true,
-            ),
-          if (strokeWidth != null)
-            BottomOptionSliderButtons(
-              session: session,
-              ownerId: ownerId,
-              controlIds: const ['strokeWidth'],
-              keyPrefix: 'pen',
-              previewControlId: 'strokeWidth',
-              previewKey: 'pen-stroke-width-preview',
-              previewColor: (session) => previewColorForControl(
-                session,
+      builder: (context, _) {
+        final layer = session.selectedLayer;
+        return BottomPillLayout(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (fill != null)
+              BottomOptionColorButton(
+                session: session,
                 ownerId: ownerId,
-                toolId: toolId,
-                controlId: 'stroke',
+                control: fill,
+                icon: Icons.format_color_fill,
+                forceOpaqueInitial: true,
+                swatchBuilder: shapesMode
+                    ? (context, argb) => PillColorSwatch(
+                        argb: argb,
+                        gradient: _shapeGradient(false, layer),
+                      )
+                    : null,
+                onTap: shapesMode
+                    ? (context, _) => showShapeFillPicker(
+                        context,
+                        session: session,
+                        title: fill.label,
+                      )
+                    : null,
               ),
-            ),
-        ],
-      ),
+            if (stroke != null)
+              BottomOptionColorButton(
+                session: session,
+                ownerId: ownerId,
+                control: stroke,
+                icon: Icons.border_color,
+                stroke: true,
+                swatchBuilder: shapesMode
+                    ? (context, argb) => PillColorSwatch(
+                        argb: argb,
+                        stroke: true,
+                        gradient: _shapeGradient(true, layer),
+                      )
+                    : null,
+                onTap: shapesMode
+                    ? (context, _) => showShapeStrokePicker(
+                        context,
+                        session: session,
+                        title: stroke.label,
+                      )
+                    : null,
+              ),
+            if (strokeWidth != null)
+              BottomOptionSliderButtons(
+                session: session,
+                ownerId: ownerId,
+                controlIds: const ['strokeWidth'],
+                keyPrefix: keyPrefix,
+                previewControlId: 'strokeWidth',
+                previewKey: previewKey,
+                previewColor: (session) => previewColorForControl(
+                  session,
+                  ownerId: ownerId,
+                  toolId: styleToolId,
+                  controlId: 'stroke',
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

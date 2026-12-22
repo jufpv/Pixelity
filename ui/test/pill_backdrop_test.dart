@@ -242,7 +242,7 @@ void main() {
       penShapeMode.value = true;
       session.selectTool('pen');
       await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-values')));
+      expectSameBackdrop(find.byKey(const ValueKey('pen-bottom-pill')));
       await tester.tap(
         find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
       );

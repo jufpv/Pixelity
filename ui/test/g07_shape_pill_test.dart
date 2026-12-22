@@ -61,12 +61,12 @@ void main() {
     expect(session.activeToolId, 'pen');
     expect(find.byType(BottomToolPill), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(find.byType(BottomPill), findsNWidgets(3));
+    expect(find.byType(BottomPill), findsNWidgets(4));
     for (final key in const [
       'bottom-pill-pen-mode',
-      'bottom-pill-colors',
-      'bottom-pill-values',
-      'bottom-pill-shapes',
+      'pen-bottom-pill',
+      'bottom-pill-nodes',
+      'pen-validate-pill',
     ]) {
       expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
     }
@@ -158,34 +158,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shape-more-window')), findsNothing);
 
-    // Pilule 2 : trait puis remplissage, en boutons 40 × 40.
-    final colorsPill = find.byKey(const ValueKey('bottom-pill-colors'));
+    // Même pilule de style que la Plume : Remplissage, Contour, Épaisseur,
+    // dans l'ordre, en boutons 40 × 40.
+    final controlsPill = find.byKey(const ValueKey('pen-bottom-pill'));
+    expect(controlsPill, findsOneWidget);
+    final fill = find.byKey(const ValueKey('control-color-tool:shape-fill'));
     final stroke = find.byKey(
       const ValueKey('control-color-tool:shape-stroke'),
     );
-    final fill = find.byKey(const ValueKey('control-color-tool:shape-fill'));
-    expect(stroke, findsOneWidget);
-    expect(fill, findsOneWidget);
-    expect(tester.getSize(stroke), const Size(40, 40));
-    expect(tester.getSize(fill), const Size(40, 40));
-    expect(tester.getCenter(fill).dy, lessThan(tester.getCenter(stroke).dy));
-    expect(colorsPill, findsOneWidget);
-
-    // Pilule 3 : un seul bouton d'épaisseur, sans réglage d'arrondi.
-    final valuesPill = find.byKey(const ValueKey('bottom-pill-values'));
     final strokeWidth = find.byKey(
       const ValueKey('control-slider-tool:shape-strokeWidth'),
     );
-    expect(strokeWidth, findsOneWidget);
+    for (final entry in {
+      'fill': fill,
+      'stroke': stroke,
+      'strokeWidth': strokeWidth,
+    }.entries) {
+      expect(
+        find.descendant(of: controlsPill, matching: entry.value),
+        findsOneWidget,
+        reason: entry.key,
+      );
+      expect(
+        tester.getSize(entry.value),
+        const Size(40, 40),
+        reason: entry.key,
+      );
+    }
+    expect(
+      find.descendant(of: controlsPill, matching: find.byType(PillButton)),
+      findsNWidgets(3),
+    );
+    expect(tester.getCenter(fill).dy, lessThan(tester.getCenter(stroke).dy));
+    expect(
+      tester.getCenter(stroke).dy,
+      lessThan(tester.getCenter(strokeWidth).dy),
+    );
     expect(
       find.byKey(const ValueKey('control-slider-tool:shape-cornerRadius')),
       findsNothing,
     );
-    expect(
-      find.descendant(of: valuesPill, matching: find.byType(PillButton)),
-      findsOneWidget,
-    );
-    expect(tester.getSize(strokeWidth), const Size(40, 40));
     expect(
       find.descendant(
         of: strokeWidth,
@@ -194,7 +206,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: valuesPill, matching: find.byType(Slider)),
+      find.descendant(of: controlsPill, matching: find.byType(Slider)),
       findsNothing,
     );
     expect(find.byType(PillSlider), findsNothing);
@@ -393,13 +405,18 @@ void main() {
       final session = await _pumpShapeEditor(tester);
 
       // La première pilule regroupe le bouton Plume et les formes, suivie des
-      // pilules couleurs puis valeurs.
+      // mêmes pilules de style, de nœuds et de validation que la Plume.
       double y(String key) => tester.getCenter(find.byKey(ValueKey(key))).dy;
-      expect(y('bottom-pill-pen-mode'), lessThan(y('bottom-pill-colors')));
-      expect(y('bottom-pill-colors'), lessThan(y('bottom-pill-values')));
+      expect(y('bottom-pill-pen-mode'), lessThan(y('pen-bottom-pill')));
+      expect(y('pen-bottom-pill'), lessThan(y('bottom-pill-nodes')));
+      expect(y('bottom-pill-nodes'), lessThan(y('pen-validate-pill')));
       expect(
         y('control-color-tool:shape-fill'),
         lessThan(y('control-color-tool:shape-stroke')),
+      );
+      expect(
+        y('control-color-tool:shape-stroke'),
+        lessThan(y('control-slider-tool:shape-strokeWidth')),
       );
       expect(
         find.byKey(const ValueKey('control-slider-tool:shape-cornerRadius')),
@@ -474,8 +491,9 @@ void main() {
       );
       for (final key in const [
         'bottom-pill-pen-mode',
-        'bottom-pill-colors',
-        'bottom-pill-values',
+        'pen-bottom-pill',
+        'bottom-pill-nodes',
+        'pen-validate-pill',
       ]) {
         final pill = find.byKey(ValueKey(key));
         expect(pill, findsOneWidget, reason: key);
@@ -544,11 +562,12 @@ void main() {
     final mode = tester.getRect(
       find.byKey(const ValueKey('bottom-pill-pen-mode')),
     );
-    final first = tester.getRect(
-      find.byKey(const ValueKey('bottom-pill-colors')),
+    final style = tester.getRect(find.byKey(const ValueKey('pen-bottom-pill')));
+    final nodes = tester.getRect(
+      find.byKey(const ValueKey('bottom-pill-nodes')),
     );
-    final second = tester.getRect(
-      find.byKey(const ValueKey('bottom-pill-values')),
+    final validate = tester.getRect(
+      find.byKey(const ValueKey('pen-validate-pill')),
     );
     final shapes = tester.getRect(
       find.byKey(const ValueKey('bottom-pill-shapes')),
@@ -564,24 +583,28 @@ void main() {
     expect(zone.top, greaterThan(62));
     expect(zone.bottom, lessThan(900 - 8));
     expect(zone.center.dy, closeTo((62 + 900 - 8) / 2, 1));
-    expect(zone.height, closeTo(second.bottom - close.top + 56, 1));
+    expect(zone.height, closeTo(validate.bottom - close.top + 56, 1));
     // La croix de fermeture est en tête du contenu scrollable, suivie des
     // pilules d'options ; le groupe est centré verticalement dans la colonne
     // comme la colonne des outils de base.
     expect(close.bottom, lessThan(mode.top));
     expect(mode.top - close.bottom, closeTo(8, 1));
-    expect(mode.top, lessThan(first.top));
-    expect((close.top + second.bottom) / 2, closeTo(zone.center.dy, 1));
-    expect(first.top, lessThan(second.top));
-    expect(mode.center.dx, closeTo(first.center.dx, 0.5));
-    expect(first.center.dx, closeTo(second.center.dx, 0.5));
+    expect(mode.top, lessThan(style.top));
+    expect(style.top, lessThan(nodes.top));
+    expect(nodes.top, lessThan(validate.top));
+    expect((close.top + validate.bottom) / 2, closeTo(zone.center.dy, 1));
+    expect(mode.center.dx, closeTo(style.center.dx, 0.5));
+    expect(style.center.dx, closeTo(nodes.center.dx, 0.5));
+    expect(nodes.center.dx, closeTo(validate.center.dx, 0.5));
     expect(mode.width, 46);
-    expect(first.width, 46);
-    expect(second.width, 46);
-    expect(first.height, 2 * 40 + 6);
-    expect(second.height, 1 * 40 + 6);
+    expect(style.width, 46);
+    expect(nodes.width, 46);
+    expect(validate.width, 46);
+    expect(style.height, 3 * 40 + 6);
+    expect(nodes.height, 3 * 40 + 6);
+    expect(validate.height, 1 * 40 + 6);
     expect(shapes.height, 2 * 40);
-    expect(shapes.bottom, lessThanOrEqualTo(first.top + 0.5));
+    expect(shapes.bottom, lessThanOrEqualTo(style.top + 0.5));
     expect(
       find.descendant(
         of: find.byType(BottomToolPill),
