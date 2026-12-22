@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/layer_select_icon.dart';
 import '../../core/pill.dart';
 import '../../core/pen_tool_icon.dart';
-import '../../core/pointer_cursor_icon.dart';
 import '../../core/selection_frame_icon.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -13,7 +13,7 @@ import 'sidebar_fade.dart';
 
 Widget Function(Color)? _toolIconBuilder(String toolId) {
   if (toolId == catalog.layerSelectToolId) {
-    return (Color color) => PointerCursorIcon(
+    return (Color color) => LayerSelectIcon(
       key: const ValueKey('layer-select-pointer-icon'),
       size: 18,
       color: color,

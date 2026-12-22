@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/floating_card.dart';
+import 'package:pixelity/core/layer_select_icon.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
 
@@ -147,6 +148,13 @@ void main() {
       find.descendant(
         of: layerSelectButton,
         matching: find.byKey(const ValueKey('layer-select-pointer-icon')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: layerSelectButton,
+        matching: find.byType(LayerSelectIcon),
       ),
       findsOneWidget,
     );
