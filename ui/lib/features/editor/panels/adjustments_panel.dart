@@ -21,6 +21,7 @@ class AdjustmentsPanel extends StatefulWidget {
     required this.session,
     this.onClose,
     this.initialAdjustmentId,
+    this.standalone = false,
   });
 
   final PixelitySession session;
@@ -29,6 +30,10 @@ class AdjustmentsPanel extends StatefulWidget {
   /// Ouvre directement le détail de ce réglage (utilisé par les raccourcis
   /// de l'outil Photo).
   final String? initialAdjustmentId;
+
+  /// Affiche uniquement le détail du réglage dans sa propre fenêtre, sans
+  /// bibliothèque ni bouton Retour vers le panneau Réglages.
+  final bool standalone;
 
   @override
   State<AdjustmentsPanel> createState() => _AdjustmentsPanelState();
@@ -254,8 +259,13 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
     final session = widget.session;
     final open = _open;
     final applied = _findApplied(_openInstanceId);
-    final showDetail =
-        open != null && (_openInstanceId == null || applied != null);
+    final showDetail = widget.standalone
+        ? open != null
+        : open != null && (_openInstanceId == null || applied != null);
+
+    if (widget.standalone && !showDetail) {
+      return const SizedBox.shrink();
+    }
 
     if (showDetail) {
       final subtitle = applied != null
@@ -263,12 +273,13 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
           : '${open.category} · aperçu';
       final actions = [
         _PreviewBypassButton(session: session),
-        IconAction(
-          key: const ValueKey('adjustments-detail-back'),
-          icon: Icons.arrow_back,
-          tooltip: 'Retour',
-          onPressed: _closeDetail,
-        ),
+        if (!widget.standalone)
+          IconAction(
+            key: const ValueKey('adjustments-detail-back'),
+            icon: Icons.arrow_back,
+            tooltip: 'Retour',
+            onPressed: _closeDetail,
+          ),
       ];
       final content = _buildDetail(context, open, applied);
       return PanelScaffold(
@@ -276,7 +287,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
         subtitle: subtitle,
         actions: actions,
         onClose: widget.onClose,
-        panelId: 'Réglages',
+        panelId: widget.standalone ? 'Réglage:${open.id}' : 'Réglages',
         child: content,
       );
     }
@@ -543,8 +554,16 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
             showToast(context, 'Réglage réinitialisé');
           },
           onApply: () {
+            void finish() {
+              if (widget.standalone) {
+                widget.onClose?.call();
+              } else {
+                _closeDetail();
+              }
+            }
+
             if (applied != null) {
-              _closeDetail();
+              finish();
               showToast(context, 'Réglage « ${spec.name} » mis à jour');
               return;
             }
@@ -554,7 +573,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
               numbers: values.numbers,
               choices: values.choices,
             );
-            _closeDetail();
+            finish();
             showToast(context, 'Calque de réglage « ${spec.name} » ajouté');
           },
         ),

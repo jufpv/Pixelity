@@ -61,7 +61,6 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Panneau actif : tous les panneaux de l'éditeur s'ouvrent dans la même
   /// fenêtre flottante opaque.
   String? _panel = _toolPanel;
-  String? _photoAdjustmentId;
 
   /// Vrai quand les options de l'outil actif remplacent complètement la
   /// colonne d'outils à droite ; « Fermer » sélectionne la Main et réaffiche
@@ -435,9 +434,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 onEffects: () => _selectPanel('Effets'),
                 onPanel: _onRailPanel,
                 onPhotoAdjustment: _onPhotoAdjustment,
-                activePhotoAdjustmentId: _panel == 'Réglages'
-                    ? _photoAdjustmentId
-                    : null,
+                activePhotoAdjustmentId: _activePhotoAdjustmentId,
                 activePanels: _activePanels(),
                 axis: Axis.vertical,
                 header: OptionsClosePill(onTap: _closeOptions),
@@ -718,7 +715,6 @@ class _EditorScreenState extends State<EditorScreen> {
               child: EditorPanelWindow(
                 key: ValueKey('editor-panel-window-$panel'),
                 panelId: panel,
-                adjustmentId: _photoAdjustmentId,
                 session: session,
                 onClosed: _closePanel,
               ),
@@ -784,7 +780,6 @@ class _EditorScreenState extends State<EditorScreen> {
     setState(() {
       _optionsExpanded = false;
       _panel = null;
-      _photoAdjustmentId = null;
     });
   }
 
@@ -794,7 +789,6 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() {
         _panel = null;
         _optionsExpanded = false;
-        _photoAdjustmentId = null;
       });
       return;
     }
@@ -806,7 +800,6 @@ class _EditorScreenState extends State<EditorScreen> {
         setState(() {
           _panel = null;
           _optionsExpanded = false;
-          _photoAdjustmentId = null;
         });
         return;
       }
@@ -814,7 +807,6 @@ class _EditorScreenState extends State<EditorScreen> {
       session.selectTool(id);
       setState(() {
         _panel = null;
-        _photoAdjustmentId = null;
         _optionsExpanded = id != 'hand' && _toolHasOptions(id);
       });
       return;
@@ -823,51 +815,39 @@ class _EditorScreenState extends State<EditorScreen> {
     final sameTool = session.activeToolId == id;
     final showingToolPanel = _panel == _toolPanel;
     if (sameTool && showingToolPanel) {
-      setState(() {
-        _panel = null;
-        _photoAdjustmentId = null;
-      });
+      setState(() => _panel = null);
       return;
     }
     session.selectTool(id);
     setState(() {
       _panel = _toolPanel;
       _optionsExpanded = false;
-      _photoAdjustmentId = null;
     });
   }
 
   /// Bascule le panneau demandé dans la fenêtre flottante commune.
   void _selectPanel(String id) {
-    setState(() {
-      _panel = _panel == id ? null : id;
-      if (id == 'Réglages' || _panel != 'Réglages') {
-        _photoAdjustmentId = null;
-      }
-    });
+    setState(() => _panel = _panel == id ? null : id);
+  }
+
+  String? get _activePhotoAdjustmentId {
+    final panel = _panel;
+    if (panel == null || !panel.startsWith('Réglage:')) return null;
+    return panel.substring('Réglage:'.length);
   }
 
   void _onPhotoAdjustment(String id) {
-    final same = _panel == 'Réglages' && _photoAdjustmentId == id;
-    if (same) {
-      setState(() {
-        _panel = null;
-        _photoAdjustmentId = null;
-      });
+    final panelId = 'Réglage:$id';
+    if (_panel == panelId) {
+      setState(() => _panel = null);
       return;
     }
     session.resetOwner('draft:$id');
     session.resetOwner('draftLayer:$id');
-    setState(() {
-      _panel = 'Réglages';
-      _photoAdjustmentId = id;
-    });
+    setState(() => _panel = panelId);
   }
 
-  void _closePanel() => setState(() {
-    _panel = null;
-    _photoAdjustmentId = null;
-  });
+  void _closePanel() => setState(() => _panel = null);
 
   void _onMoreAction(BuildContext context, String action) {
     switch (action) {

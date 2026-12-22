@@ -18,18 +18,14 @@ class EditorPanelWindow extends StatefulWidget {
     required this.panelId,
     required this.session,
     required this.onClosed,
-    this.adjustmentId,
   });
 
   /// Identifiant du panneau : `Effets`, `Styles`, `Automatique`, `Réglages`,
-  /// `Historique` ou `Outil` (réglages de l'outil actif).
+  /// `Réglage:<id>`, `Historique` ou `Outil` (réglages de l'outil actif).
   final String panelId;
 
   final PixelitySession session;
   final VoidCallback onClosed;
-
-  /// Réglage à ouvrir directement dans le détail du panneau Réglages.
-  final String? adjustmentId;
 
   @override
   State<EditorPanelWindow> createState() => _EditorPanelWindowState();
@@ -43,15 +39,19 @@ class _EditorPanelWindowState extends State<EditorPanelWindow> {
   Widget _panel() {
     final session = widget.session;
     final onClose = _close;
+    if (widget.panelId.startsWith('Réglage:')) {
+      return AdjustmentsPanel(
+        session: session,
+        onClose: onClose,
+        initialAdjustmentId: widget.panelId.substring('Réglage:'.length),
+        standalone: true,
+      );
+    }
     return switch (widget.panelId) {
       'Effets' => EffectsPanel(session: session, onClose: onClose),
       'Styles' => StylePanel(session: session, onClose: onClose),
       'Automatique' => AutoActionsPanel(session: session, onClose: onClose),
-      'Réglages' => AdjustmentsPanel(
-        session: session,
-        onClose: onClose,
-        initialAdjustmentId: widget.adjustmentId,
-      ),
+      'Réglages' => AdjustmentsPanel(session: session, onClose: onClose),
       'Historique' => HistoryPanel(session: session, onClose: onClose),
       _ => ToolSettingsPanel(session: session, onClose: onClose),
     };

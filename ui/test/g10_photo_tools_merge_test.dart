@@ -324,15 +324,43 @@ void main() {
       await tester.tap(exposure);
       await tester.pumpAndSettle();
 
+      expect(find.byKey(const ValueKey('photo-panel-Réglages')), findsNothing);
       expect(
-        find.byKey(const ValueKey('photo-panel-Réglages')),
+        find.byKey(const ValueKey('photo-panel-sheet-Réglage:exposure')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('photo-panel-Réglage:exposure')),
         findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('adjustments-detail-back')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(tester.widget<PillButton>(exposure).active, isTrue);
+
+      // Chaque réglage dispose de sa propre fenêtre.
+      await tester.tap(
+        find.byKey(const ValueKey('photo-panel-close-Réglage:exposure')),
+      );
+      await tester.pumpAndSettle();
+      final superResolution = find.byKey(
+        const ValueKey('photo-adjustment-superResolution'),
+      );
+      await tester.ensureVisible(superResolution);
+      await tester.pumpAndSettle();
+      await tester.tap(superResolution);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('photo-panel-Réglages')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('photo-panel-sheet-Réglage:superResolution')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('photo-panel-Réglage:superResolution')),
+        findsOneWidget,
+      );
+      expect(tester.widget<PillButton>(superResolution).active, isTrue);
     },
   );
 }
