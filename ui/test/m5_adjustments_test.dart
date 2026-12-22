@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/domain/adjustment_clipboard.dart';
 import 'package:pixelity/core/choice_pill.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
 import 'package:pixelity/domain/session.dart';
@@ -82,6 +84,21 @@ void main() {
           reason: 'tuile ${adjustment.id} absente',
         );
       }
+      // Les tuiles de la bibliothèque reprennent les icônes des pilules.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('adjustment-tile-exposure')),
+          matching: find.byIcon(Icons.exposure),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('adjustment-tile-superResolution')),
+          matching: find.byIcon(Icons.zoom_in),
+        ),
+        findsOneWidget,
+      );
     },
   );
 

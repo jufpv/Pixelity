@@ -486,7 +486,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
             padding: const EdgeInsets.only(bottom: Gaps.m),
             children: [
               InfoCard(
-                icon: adjustmentCategoryIcon(spec.category),
+                icon: adjustmentIcon(spec),
                 message: spec.summary.isEmpty ? spec.name : spec.summary,
                 trailing: BadgeTag(
                   applied != null ? 'APPLIQUÉ' : 'APERÇU',
@@ -715,11 +715,7 @@ class _AdjustmentTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(Radii.s),
                 border: Border.all(color: Pal.border),
               ),
-              child: Icon(
-                adjustmentCategoryIcon(spec.category),
-                size: 15,
-                color: Pal.textDim,
-              ),
+              child: Icon(adjustmentIcon(spec), size: 15, color: Pal.textDim),
             ),
             const SizedBox(width: Gaps.m),
             Expanded(

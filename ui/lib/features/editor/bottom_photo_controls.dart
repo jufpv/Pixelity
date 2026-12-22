@@ -74,27 +74,6 @@ class BottomPhotoOptionsControls extends StatelessWidget {
   }
 }
 
-const Map<String, IconData> _photoAdjustmentIcons = {
-  'exposure': Icons.exposure,
-  'whiteBalance': Icons.thermostat,
-  'levels': Icons.bar_chart,
-  'curves': Icons.show_chart,
-  'clarity': Icons.auto_fix_high,
-  'hsl': Icons.color_lens_outlined,
-  'vibrance': Icons.palette_outlined,
-  'colorBalance': Icons.tune,
-  'channelMixer': Icons.gradient,
-  'monochrome': Icons.filter_b_and_w,
-  'colorReplace': Icons.colorize,
-  'invert': Icons.invert_colors,
-  'lut': Icons.style_outlined,
-  'sharpen': Icons.details,
-  'denoise': Icons.blur_on,
-  'deband': Icons.blur_linear,
-  'colorMatch': Icons.compare,
-  'superResolution': Icons.zoom_in,
-};
-
 /// Raccourcis des réglages (Exposition → Super résolution) directement dans
 /// les options de l'outil Photo. Chaque bouton ouvre le détail du réglage
 /// correspondant dans la fenêtre Réglages.
@@ -135,9 +114,7 @@ class BottomPhotoAdjustmentsControls extends StatelessWidget {
             width: PillButton.width,
             child: PillButton(
               key: ValueKey('photo-adjustment-${spec.id}'),
-              icon:
-                  _photoAdjustmentIcons[spec.id] ??
-                  adjustmentCategoryIcon(spec.category),
+              icon: adjustmentIcon(spec),
               tooltip: spec.name,
               active: activeAdjustmentId == spec.id,
               onTap: onAdjustment == null ? null : () => onAdjustment!(spec.id),

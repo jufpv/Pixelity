@@ -325,6 +325,14 @@ void main() {
       expect(
         tester
             .widget<PillButton>(
+              find.byKey(const ValueKey('photo-adjustment-exposure')),
+            )
+            .icon,
+        Icons.exposure,
+      );
+      expect(
+        tester
+            .widget<PillButton>(
               find.byKey(const ValueKey('photo-adjustment-superResolution')),
             )
             .tooltip,
