@@ -9,6 +9,7 @@ import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_pill_layout.dart';
+import 'canvas_zoom.dart';
 import 'panels/color_picker.dart';
 import 'vector_tools.dart';
 
@@ -167,9 +168,6 @@ class BottomOptionSliderButtons extends StatefulWidget {
     required this.controlIds,
     this.icons = const {},
     required this.keyPrefix,
-    this.previewControlId,
-    this.previewKey,
-    this.previewColor,
   });
 
   final PixelitySession session;
@@ -179,17 +177,6 @@ class BottomOptionSliderButtons extends StatefulWidget {
 
   /// Préfixe des clés de la pilule flottante (`fill`, `erase`…).
   final String keyPrefix;
-
-  /// Contrôle dont la pilule affiche un aperçu de taille de trait.
-  ///
-  /// Nul si aucun curseur n'affiche d'aperçu.
-  final String? previewControlId;
-
-  /// Clé de l'aperçu de taille de trait.
-  final String? previewKey;
-
-  /// Couleur de l'aperçu de taille de trait (blanc par défaut).
-  final Color Function(PixelitySession session)? previewColor;
 
   @override
   State<BottomOptionSliderButtons> createState() =>
@@ -264,18 +251,13 @@ class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
       return const SizedBox.shrink();
     }
     final icon = widget.icons[activeId] ?? control.icon ?? Icons.tune;
-    final previewControlId = widget.previewControlId;
-    final withSizePreview = activeId == previewControlId;
-    final previewKey = widget.previewKey ?? '';
     return Align(
       alignment: Alignment.topLeft,
       child: PillPopupFollower(
         link: link,
         triggerKey: triggerKey,
         popupWidth: PillSliderWithPreview.slotWidth,
-        popupHeight: withSizePreview
-            ? StrokeSizePreview.height + 4 + PillButton.height + 6
-            : PillButton.height + 6,
+        popupHeight: PillButton.height + 6,
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) => _close(),
@@ -302,24 +284,8 @@ class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
                       _session.setNumber(widget.ownerId, control.id, v),
                 ),
               );
-              final content = withSizePreview
-                  ? PillSliderWithPreview(
-                      preview: StrokeSizePreview(
-                        key: ValueKey(previewKey),
-                        value: value,
-                        min: control.min,
-                        max: control.max,
-                        color:
-                            widget.previewColor?.call(_session) ?? Colors.white,
-                      ),
-                      child: pill,
-                    )
-                  : pill;
               return inSharedBackdropGroup(
-                KeyedSubtree(
-                  key: ValueKey('$prefix-slider-pill'),
-                  child: content,
-                ),
+                KeyedSubtree(key: ValueKey('$prefix-slider-pill'), child: pill),
               );
             },
           ),
@@ -342,6 +308,172 @@ class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
                 _trigger(id, control),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Contrôle unique d'épaisseur de trait partagé par toutes les pilules qui
+/// définissent une taille de trait (Dessin, Plume, Formes).
+///
+/// Ouvre une pilule contenant un [CenterReturnSlider] et un aperçu circulaire
+/// fixe centré au-dessus, dont le diamètre reflète la taille réelle du trait
+/// à l'échelle du zoom courant du canevas.
+class BottomStrokeWidthControl extends StatefulWidget {
+  const BottomStrokeWidthControl({
+    super.key,
+    required this.session,
+    required this.ownerId,
+    required this.controlId,
+    required this.keyPrefix,
+    required this.previewKey,
+    this.previewColor,
+    this.zoom,
+  });
+
+  final PixelitySession session;
+  final String ownerId;
+  final String controlId;
+  final String keyPrefix;
+  final String previewKey;
+  final Color Function(PixelitySession session)? previewColor;
+  final CanvasZoom? zoom;
+
+  @override
+  State<BottomStrokeWidthControl> createState() =>
+      _BottomStrokeWidthControlState();
+}
+
+class _BottomStrokeWidthControlState extends State<BottomStrokeWidthControl>
+    with SharedBackdropGroupState<BottomStrokeWidthControl> {
+  final OverlayPortalController _portal = OverlayPortalController();
+  final LayerLink _link = LayerLink();
+  final GlobalKey _triggerKey = GlobalKey();
+  final Object _tapGroup = Object();
+  bool _open = false;
+
+  PixelitySession get _session => widget.session;
+
+  ControlSpec? get _control => _toolControl(widget.ownerId, widget.controlId);
+
+  void _toggle() {
+    if (_open && _portal.isShowing) {
+      _close();
+      return;
+    }
+    setState(() => _open = true);
+    _portal.show();
+  }
+
+  void _close() {
+    if (!_open && !_portal.isShowing) return;
+    _portal.hide();
+    if (mounted) setState(() => _open = false);
+  }
+
+  Widget _trigger(ControlSpec control) {
+    return CompositedTransformTarget(
+      key: _triggerKey,
+      link: _link,
+      child: TapRegion(
+        groupId: _tapGroup,
+        child: SizedBox(
+          width: PillButton.width,
+          child: PillButton(
+            key: ValueKey(
+              'control-slider-${widget.ownerId}-${widget.controlId}',
+            ),
+            icon: control.icon ?? Icons.line_weight,
+            tooltip: control.label,
+            active: _open,
+            onTap: _toggle,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _popup(BuildContext overlayContext) {
+    if (!_open) return const SizedBox.shrink();
+    final control = _control;
+    if (control == null) return const SizedBox.shrink();
+    final zoom = widget.zoom;
+    final listenable = zoom == null
+        ? _session
+        : Listenable.merge([_session, zoom]);
+    return Align(
+      alignment: Alignment.topLeft,
+      child: PillPopupFollower(
+        link: _link,
+        triggerKey: _triggerKey,
+        popupWidth: PillSliderWithPreview.slotWidth,
+        popupHeight: StrokeSizePreview.height + 4 + PillButton.height + 6,
+        child: TapRegion(
+          groupId: _tapGroup,
+          onTapOutside: (_) => _close(),
+          child: ListenableBuilder(
+            listenable: listenable,
+            builder: (context, _) {
+              final value = _session
+                  .numberValue(widget.ownerId, control)
+                  .toDouble();
+              final prefix = widget.keyPrefix;
+              final zoomScale = zoom?.scale ?? 1.0;
+              final displayScale = zoomScale.isFinite && zoomScale > 0
+                  ? zoomScale
+                  : 1.0;
+              final pill = Pill(
+                key: ValueKey('$prefix-value-slider-pill'),
+                child: PillSlider(
+                  key: ValueKey('$prefix-value-slider-${widget.controlId}'),
+                  icon: control.icon ?? Icons.line_weight,
+                  label: control.label,
+                  value: value,
+                  min: control.min,
+                  max: control.max,
+                  step: control.step,
+                  defaultValue: control.defaultValue,
+                  valueFormatter: control.format,
+                  centerReturn: true,
+                  onChanged: (v) =>
+                      _session.setNumber(widget.ownerId, control.id, v),
+                ),
+              );
+              final content = PillSliderWithPreview(
+                preview: StrokeSizePreview(
+                  key: ValueKey(widget.previewKey),
+                  value: value,
+                  min: control.min,
+                  max: control.max,
+                  color: widget.previewColor?.call(_session) ?? Colors.white,
+                  displayScale: displayScale,
+                  valueLabel: control.format(value),
+                ),
+                child: pill,
+              );
+              return inSharedBackdropGroup(
+                KeyedSubtree(
+                  key: ValueKey('$prefix-slider-pill'),
+                  child: content,
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final control = _control;
+    if (control == null) return const SizedBox.shrink();
+    return OverlayPortal(
+      controller: _portal,
+      overlayChildBuilder: _popup,
+      child: ListenableBuilder(
+        listenable: _session,
+        builder: (context, _) => _trigger(control),
       ),
     );
   }

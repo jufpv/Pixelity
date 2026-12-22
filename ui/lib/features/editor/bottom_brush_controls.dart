@@ -12,6 +12,7 @@ import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
+import 'canvas_zoom.dart';
 import 'brush_type_selector.dart';
 
 const String _drawOwnerId = 'tool:draw';
@@ -31,9 +32,10 @@ String _drawMode(PixelitySession session) {
 /// espacement restent stockés dans la session mais sont portés par le type
 /// de pinceau choisi et masqués ici.
 class BottomDrawControls extends StatelessWidget {
-  const BottomDrawControls({super.key, required this.session});
+  const BottomDrawControls({super.key, required this.session, this.zoom});
 
   final PixelitySession session;
+  final CanvasZoom? zoom;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +51,7 @@ class BottomDrawControls extends StatelessWidget {
               BottomDrawSlidersControls(
                 session: session,
                 controlIds: const ['size', 'opacity', 'hardness'],
+                zoom: zoom,
               ),
             ] else if (color != null)
               BottomOptionColorButton(
@@ -61,6 +64,7 @@ class BottomDrawControls extends StatelessWidget {
               BottomDrawSlidersControls(
                 session: session,
                 controlIds: const ['opacity'],
+                zoom: zoom,
               ),
             if (!fillMode && color != null)
               BottomOptionColorButton(
@@ -347,26 +351,52 @@ class BottomDrawSlidersControls extends StatelessWidget {
     super.key,
     required this.session,
     required this.controlIds,
+    this.zoom,
   });
 
   final PixelitySession session;
   final List<String> controlIds;
+  final CanvasZoom? zoom;
 
   @override
   Widget build(BuildContext context) {
-    return BottomOptionSliderButtons(
-      session: session,
-      ownerId: _drawOwnerId,
-      controlIds: controlIds,
-      keyPrefix: 'draw',
-      previewControlId: 'size',
-      previewKey: 'draw-size-preview',
-      previewColor: (session) => previewColorForControl(
-        session,
+    final hasSize = controlIds.contains('size');
+    final otherIds = [
+      for (final id in controlIds)
+        if (id != 'size') id,
+    ];
+    if (!hasSize) {
+      return BottomOptionSliderButtons(
+        session: session,
         ownerId: _drawOwnerId,
-        toolId: 'draw',
-        controlId: 'color',
-      ),
+        controlIds: otherIds,
+        keyPrefix: 'draw',
+      );
+    }
+    return BottomPillLayout(
+      children: [
+        BottomStrokeWidthControl(
+          session: session,
+          ownerId: _drawOwnerId,
+          controlId: 'size',
+          keyPrefix: 'draw',
+          previewKey: 'draw-size-preview',
+          previewColor: (session) => previewColorForControl(
+            session,
+            ownerId: _drawOwnerId,
+            toolId: 'draw',
+            controlId: 'color',
+          ),
+          zoom: zoom,
+        ),
+        if (otherIds.isNotEmpty)
+          BottomOptionSliderButtons(
+            session: session,
+            ownerId: _drawOwnerId,
+            controlIds: otherIds,
+            keyPrefix: 'draw',
+          ),
+      ],
     );
   }
 }

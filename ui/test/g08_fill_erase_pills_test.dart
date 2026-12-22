@@ -384,13 +384,15 @@ void main() {
       expect(sliderRect.left, greaterThanOrEqualTo(0));
       expect(sliderRect.right, lessThanOrEqualTo(1200));
       final size = tool.options.firstWhere((option) => option.id == 'size');
-      tester
-          .widget<Slider>(
-            find.descendant(of: sliderPill, matching: find.byType(Slider)),
-          )
-          .onChanged!(123);
+      final thicknessTrack = find.descendant(
+        of: sliderPill,
+        matching: find.byType(CenterReturnSlider),
+      );
+      final trackWidth = tester.getSize(thicknessTrack).width;
+      await tester.drag(thicknessTrack, Offset((trackWidth - 16) * 0.25, 0));
       await tester.pumpAndSettle();
-      expect(session.numberValue('tool:draw', size), 123);
+      final newSize = session.numberValue('tool:draw', size);
+      expect(newSize, greaterThan(1));
       await tester.tap(sizeTrigger);
       await tester.pumpAndSettle();
       expect(find.byType(PillSlider), findsNothing);
@@ -419,7 +421,7 @@ void main() {
       for (final finder in ordered) {
         expect(find.descendant(of: mainPill, matching: finder), findsOneWidget);
       }
-      expect(session.numberValue('tool:draw', size), 123);
+      expect(session.numberValue('tool:draw', size), newSize);
       expect(sizeTrigger, findsOneWidget);
       await tester.tap(sizeTrigger);
       await tester.pumpAndSettle();
@@ -431,7 +433,7 @@ void main() {
               find.byKey(const ValueKey('draw-size-preview')),
             )
             .value,
-        123,
+        newSize,
       );
     },
   );

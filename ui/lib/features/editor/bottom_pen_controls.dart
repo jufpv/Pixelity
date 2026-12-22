@@ -10,6 +10,7 @@ import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
+import 'canvas_zoom.dart';
 import 'shape_fill_picker.dart';
 import 'vector_tools.dart';
 
@@ -95,6 +96,7 @@ class BottomPenControls extends StatelessWidget {
     required this.session,
     required this.toolId,
     this.shapesMode = false,
+    this.zoom,
   });
 
   final PixelitySession session;
@@ -102,6 +104,9 @@ class BottomPenControls extends StatelessWidget {
 
   /// Vrai lorsque la Plume crée des formes paramétriques.
   final bool shapesMode;
+
+  /// Zoom courant du canevas pour l'aperçu à taille réelle.
+  final CanvasZoom? zoom;
 
   Gradient? _shapeGradient(bool stroke, PixelityLayer? layer) {
     final isVector = layer != null && layer.kind == LayerKind.vector;
@@ -187,12 +192,11 @@ class BottomPenControls extends StatelessWidget {
                     : null,
               ),
             if (strokeWidth != null)
-              BottomOptionSliderButtons(
+              BottomStrokeWidthControl(
                 session: session,
                 ownerId: ownerId,
-                controlIds: const ['strokeWidth'],
+                controlId: 'strokeWidth',
                 keyPrefix: keyPrefix,
-                previewControlId: 'strokeWidth',
                 previewKey: previewKey,
                 previewColor: (session) => previewColorForControl(
                   session,
@@ -200,6 +204,7 @@ class BottomPenControls extends StatelessWidget {
                   toolId: styleToolId,
                   controlId: 'stroke',
                 ),
+                zoom: zoom,
               ),
           ],
         );

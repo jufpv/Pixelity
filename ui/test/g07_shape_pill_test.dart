@@ -237,11 +237,11 @@ void main() {
     expect(popupRect.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
     final slider = find.descendant(
       of: sliderPill,
-      matching: find.byType(Slider),
+      matching: find.byType(CenterReturnSlider),
     );
     expect(slider, findsOneWidget);
 
-    // L'indicateur de tracé est placé au-dessus du curseur et suit la valeur.
+    // L'indicateur de tracé est centré au-dessus du curseur et suit la valeur.
     final preview = find.byKey(const ValueKey('shape-stroke-width-preview'));
     expect(preview, findsOneWidget);
     expect(find.descendant(of: sliderPill, matching: preview), findsNothing);
@@ -257,20 +257,26 @@ void main() {
                 .painter!
             as StrokeSizePreviewPainter;
     final painterBefore = previewPainter();
-    final centerBefore = painterBefore.centerFor(const Size(192, 64));
-    final thicknessBefore = painterBefore.diameter;
+    final centerBefore = painterBefore.centerFor(const Size(198, 72));
     expect(tester.widget<StrokeSizePreview>(preview).value, 0);
+    expect(centerBefore, const Offset(99, 36));
 
-    tester.widget<Slider>(slider).onChanged!(4);
+    final width = tester.getSize(slider).width;
+    final dx = (width - 16) * 0.1;
+    final gesture = await tester.startGesture(tester.getCenter(slider));
+    await gesture.moveBy(Offset(dx, 0));
+    await tester.pump();
+    await gesture.up();
     await tester.pumpAndSettle();
     expect(session.numberValue('tool:shape', strokeWidthSpec), 4);
     final painterAfter = previewPainter();
     expect(tester.widget<StrokeSizePreview>(preview).value, 4);
+    expect(find.text('4 px'), findsOneWidget);
+    expect(painterAfter.centerFor(const Size(198, 72)), centerBefore);
     expect(
-      painterAfter.centerFor(const Size(192, 64)).dx,
-      greaterThan(centerBefore.dx),
+      painterAfter.diameter,
+      closeTo((4 * painterAfter.displayScale).clamp(4.0, 64.0), 0.01),
     );
-    expect(painterAfter.diameter, greaterThan(thicknessBefore));
 
     // Second appui : la pilule de curseur se referme.
     await tester.tap(strokeWidth);
@@ -526,16 +532,16 @@ void main() {
       expect(sliderPill, findsOneWidget);
       final slider = find.descendant(
         of: sliderPill,
-        matching: find.byType(Slider),
+        matching: find.byType(CenterReturnSlider),
       );
-      expect(slider, findsOneWidget);
+      final trackWidth = tester.getSize(slider).width;
+      await tester.drag(slider, Offset((trackWidth - 16) * 0.2, 0));
+      await tester.pumpAndSettle();
       final popupRect = tester.getRect(sliderPill);
       expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
       expect(popupRect.right, lessThanOrEqualTo(390 - 8 + 0.5));
       expect(popupRect.top, greaterThanOrEqualTo(8 - 0.5));
       expect(popupRect.bottom, lessThanOrEqualTo(screenHeight - 8 + 0.5));
-      await tester.drag(slider, const Offset(30, 0));
-      await tester.pumpAndSettle();
       expect(
         session.numberValue(
           'tool:shape',

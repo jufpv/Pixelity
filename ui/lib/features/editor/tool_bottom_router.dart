@@ -18,6 +18,7 @@ import 'bottom_tool_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'bottom_wand_controls.dart';
 import 'bottom_warp_controls.dart';
+import 'canvas_zoom.dart';
 import 'vector_tools.dart';
 import 'warp_tool_controller.dart';
 
@@ -70,6 +71,7 @@ Widget? buildBottomToolPill(
   Set<String> activePanels = const {},
   Axis axis = Axis.horizontal,
   Widget? header,
+  CanvasZoom? zoom,
 }) {
   final tool = session.activeTool;
   if (!usesBottomToolPill(tool.id, migrated: migrated)) return null;
@@ -177,7 +179,7 @@ Widget? buildBottomToolPill(
       ),
       BottomPill(
         key: const ValueKey('bottom-pill-draw'),
-        child: BottomDrawControls(session: session),
+        child: BottomDrawControls(session: session, zoom: zoom),
       ),
     ]);
   }
@@ -249,6 +251,7 @@ Widget? buildBottomToolPill(
               session: session,
               toolId: tool.id,
               shapesMode: shapesMode,
+              zoom: zoom,
             ),
           ),
           BottomPill(

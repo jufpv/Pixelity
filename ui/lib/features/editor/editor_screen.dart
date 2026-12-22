@@ -436,6 +436,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 activePanels: _activePanels(),
                 axis: Axis.vertical,
                 header: OptionsClosePill(onTap: _closeOptions),
+                zoom: _zoom,
               );
               return pill ?? const SizedBox.shrink();
             },

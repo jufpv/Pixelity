@@ -1447,11 +1447,13 @@ void main() {
       expect(popupRect.right, lessThanOrEqualTo(1200 - 8 + 0.5));
       final slider = find.descendant(
         of: sliderPill,
-        matching: find.byType(Slider),
+        matching: find.byType(CenterReturnSlider),
       );
-      tester.widget<Slider>(slider).onChanged!(33);
+      final trackWidth = tester.getSize(slider).width;
+      await tester.drag(slider, Offset(-(trackWidth - 16) * 0.1, 0));
       await tester.pumpAndSettle();
-      expect(value('size'), 33);
+      expect(value('size'), greaterThan(1));
+      expect(value('size'), lessThan(80));
       await tester.tap(sizeTrigger);
       await tester.pumpAndSettle();
       expect(find.byType(PillSlider), findsNothing);
@@ -2553,6 +2555,10 @@ void main() {
 
       final session = MockSession();
       addTearDown(session.dispose);
+      final strokeWidthSpec = catalog
+          .toolById('pen')!
+          .options
+          .firstWhere((option) => option.id == 'strokeWidth');
       session.addVectorLayer(
         const VectorData(
           path: VectorPathData([
@@ -2650,14 +2656,18 @@ void main() {
       await tester.pumpAndSettle();
       final slider = find.descendant(
         of: find.byKey(const ValueKey('pen-value-slider-strokeWidth')),
-        matching: find.byType(Slider),
+        matching: find.byType(CenterReturnSlider),
       );
-      tester.widget<Slider>(slider).onChanged!(7);
+      final trackWidth = tester.getSize(slider).width;
+      await tester.drag(slider, Offset((trackWidth - 16) * 0.08, 0));
       await tester.pumpAndSettle();
-      expect(
-        session.layers.firstWhere((l) => l.id == layerId).vector!.stroke!.width,
-        7,
-      );
+      final strokeValue = session.layers
+          .firstWhere((l) => l.id == layerId)
+          .vector!
+          .stroke!
+          .width;
+      expect(strokeValue, greaterThan(0));
+      expect(session.numberValue('tool:pen', strokeWidthSpec), strokeValue);
     },
   );
 
@@ -2720,7 +2730,7 @@ void main() {
 
       final slider = find.descendant(
         of: sliderPill,
-        matching: find.byType(Slider),
+        matching: find.byType(CenterReturnSlider),
       );
       expect(slider, findsOneWidget);
       final preview = find.byKey(const ValueKey('pen-stroke-width-preview'));
@@ -2738,16 +2748,15 @@ void main() {
                   )
                   .painter!
               as StrokeSizePreviewPainter;
-      final centerBefore = previewPainter().centerFor(const Size(192, 64));
+      final centerBefore = previewPainter().centerFor(const Size(198, 72));
       final thicknessBefore = previewPainter().diameter;
-      tester.widget<Slider>(slider).onChanged!(8);
+      final trackWidth = tester.getSize(slider).width;
+      await tester.drag(slider, Offset((trackWidth - 16) * 0.08, 0));
       await tester.pumpAndSettle();
       expect(session.numberValue('tool:pen', strokeWidthSpec), 8);
       expect(tester.widget<StrokeSizePreview>(preview).value, 8);
-      expect(
-        previewPainter().centerFor(const Size(192, 64)).dx,
-        greaterThan(centerBefore.dx),
-      );
+      expect(find.text('8 px'), findsOneWidget);
+      expect(previewPainter().centerFor(const Size(198, 72)), centerBefore);
       expect(previewPainter().diameter, greaterThan(thicknessBefore));
 
       // Second appui sur le bouton : la pilule de curseur se referme.

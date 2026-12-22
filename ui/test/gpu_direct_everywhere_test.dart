@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
 
 import 'support/mock_session.dart';
@@ -984,10 +985,12 @@ void main() {
       expect(sliderPill, findsOneWidget);
       final slider = find.descendant(
         of: sliderPill,
-        matching: find.byType(Slider),
+        matching: find.byType(CenterReturnSlider),
       );
       expect(slider, findsOneWidget);
-      tester.widget<Slider>(slider).onChanged!(140);
+      final trackWidth = tester.getSize(slider).width;
+      await tester.drag(slider, Offset((trackWidth - 16) * (85 / 499), 0));
+      await _pumpDirect(tester);
       await _expectDirectProgress(
         tester,
         session,
