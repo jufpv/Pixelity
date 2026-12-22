@@ -194,6 +194,7 @@ class ToolRail extends StatelessWidget {
           key: ValueKey('rail-tool-${tool.id}'),
           icon: tool.icon,
           iconBuilder: _railIconBuilder(tool, enabled: enabled),
+          sideLabel: tool.name,
           tooltip: tool.shortcut == null
               ? tool.name
               : '${tool.name}  ·  ${tool.shortcut}',
@@ -433,6 +434,7 @@ class PrimaryToolsPill extends StatelessWidget {
                   key: ValueKey('rail-tool-${tool.id}'),
                   icon: tool.icon,
                   iconBuilder: _railIconBuilder(tool, enabled: enabled),
+                  sideLabel: tool.name,
                   tooltip: tooltipFor(tool),
                   active: enabled && session.activeToolId == tool.id,
                   onTap: enabled ? () => selectTool(tool.id) : null,

@@ -69,6 +69,7 @@ class PillButton extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.iconBuilder,
+    this.sideLabel,
   });
 
   final IconData icon;
@@ -77,6 +78,9 @@ class PillButton extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final Widget Function(Color color)? iconBuilder;
+
+  /// Texte du libellé latéral ; par défaut l'infobulle complète.
+  final String? sideLabel;
 
   static const double height = 40;
   static const double width = 40;
@@ -113,7 +117,7 @@ class PillButton extends StatelessWidget {
       ),
     );
     if (PillLabelScope.enabledOf(context)) {
-      button = PillSideLabelWrapper(label: tooltip, child: button);
+      button = PillSideLabelWrapper(label: sideLabel ?? tooltip, child: button);
     }
     return Semantics(
       container: true,

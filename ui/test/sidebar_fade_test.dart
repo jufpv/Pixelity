@@ -316,15 +316,12 @@ void main() {
       expect(labelRect.right, lessThanOrEqualTo(buttonRect.left));
       expect((labelRect.center.dy - buttonRect.center.dy).abs(), lessThan(2));
 
-      // Pastille sombre à contraste élevé autour du texte blanc : lisible sur
-      // un fond blanc.
-      final chip = tester.widget<DecoratedBox>(
-        find.ancestor(of: label, matching: find.byType(DecoratedBox)).first,
-      );
-      final decoration = chip.decoration as BoxDecoration;
-      expect(decoration.color, isNotNull);
-      expect(decoration.color!.computeLuminance(), lessThan(0.2));
-      expect(tester.widget<Text>(label).style?.color, Colors.white);
+      // Texte blanc sans étiquette de fond, détouré d'une ombre sombre pour
+      // rester lisible sur un fond blanc.
+      final style = tester.widget<Text>(label).style!;
+      expect(style.color, Colors.white);
+      expect(style.backgroundColor, isNull);
+      expect(style.shadows, isNotEmpty);
 
       // Le libellé est IgnorePointer : le geste traverse jusqu'au fond et ne
       // sélectionne pas l'outil.
