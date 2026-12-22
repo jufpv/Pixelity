@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
@@ -35,6 +37,18 @@ Future<MockSession> _pumpTool(WidgetTester tester, String toolId) async {
   return session;
 }
 
+Future<void> _selectDrawMode(WidgetTester tester, String mode) async {
+  if (const {'Peinture', 'Estompe', 'Remplissage', 'Gomme'}.contains(mode) ==
+      false) {
+    await tester.tap(find.byKey(const ValueKey('draw-more-button')));
+    await tester.pumpAndSettle();
+  }
+  final option = find.byKey(ValueKey('draw-mode-$mode'));
+  expect(option, findsOneWidget, reason: mode);
+  await tester.tap(option);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   test('Saturer, Clonage et Réparation vivent dans Dessin', () {
     expect(usesBottomToolPill('lightBrush'), isFalse);
@@ -47,8 +61,7 @@ void main() {
     tester,
   ) async {
     final session = await _pumpTool(tester, 'draw');
-    await tester.tap(find.byKey(const ValueKey('draw-mode-Saturer')));
-    await tester.pumpAndSettle();
+    await _selectDrawMode(tester, 'Saturer');
 
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
@@ -140,8 +153,7 @@ void main() {
       ];
 
       for (final mode in const ['Clonage', 'Réparation']) {
-        await tester.tap(find.byKey(ValueKey('draw-mode-$mode')));
-        await tester.pumpAndSettle();
+        await _selectDrawMode(tester, mode);
 
         expect(session.choiceValue('tool:draw', modeSpec), mode);
         expect(find.byType(ToolSettingsPanel), findsNothing);

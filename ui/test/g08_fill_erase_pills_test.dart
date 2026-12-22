@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
@@ -33,6 +36,18 @@ Future<MockSession> _pumpTool(WidgetTester tester, String toolId) async {
   await tester.tap(find.byKey(ValueKey('rail-tool-$toolId')));
   await tester.pumpAndSettle();
   return session;
+}
+
+Future<void> _selectDrawMode(WidgetTester tester, String mode) async {
+  if (const {'Peinture', 'Estompe', 'Remplissage', 'Gomme'}.contains(mode) ==
+      false) {
+    await tester.tap(find.byKey(const ValueKey('draw-more-button')));
+    await tester.pumpAndSettle();
+  }
+  final option = find.byKey(ValueKey('draw-mode-$mode'));
+  expect(option, findsOneWidget, reason: mode);
+  await tester.tap(option);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -187,41 +202,43 @@ void main() {
         ),
         findsNothing,
       );
-      const modes = [
-        'Peinture',
-        'Estompe',
+      const visibleModes = ['Peinture', 'Estompe', 'Remplissage', 'Gomme'];
+      const hiddenModes = [
         'Netteté',
         'Adoucir',
         'Exposition',
         'Saturer',
         'Clonage',
         'Réparation',
-        'Remplissage',
-        'Gomme',
       ];
       final modeTops = <double>[];
-      for (final mode in modes) {
+      for (final mode in visibleModes) {
         final option = find.byKey(ValueKey('draw-mode-$mode'));
         expect(option, findsOneWidget, reason: mode);
         expect(tester.getSize(option), const Size(40, 40), reason: mode);
         modeTops.add(tester.getTopLeft(option).dy);
       }
+      final moreButton = find.byKey(const ValueKey('draw-more-button'));
+      expect(moreButton, findsOneWidget);
+      expect(tester.getSize(moreButton), const Size(40, 40));
+      modeTops.add(tester.getTopLeft(moreButton).dy);
       for (var i = 1; i < modeTops.length; i++) {
         expect(
           modeTops[i - 1],
           lessThan(modeTops[i]),
-          reason: 'ordre des modes du switch',
+          reason: 'ordre des modes du switch puis bouton Plus de modes',
         );
       }
-      // Chaque mode de retouche du Dessin reprend son icône historique.
+      for (final mode in hiddenModes) {
+        expect(
+          find.byKey(ValueKey('draw-mode-$mode')),
+          findsNothing,
+          reason: mode,
+        );
+      }
+      // Chaque mode principal reprend son icône historique.
       for (final (mode, icon) in const [
         ('Peinture', Icons.brush),
-        ('Netteté', Icons.details),
-        ('Adoucir', Icons.blur_circular),
-        ('Exposition', Icons.brightness_high),
-        ('Saturer', Icons.palette),
-        ('Clonage', Icons.content_copy),
-        ('Réparation', Icons.healing),
         ('Remplissage', Icons.format_color_fill),
       ]) {
         expect(
@@ -233,6 +250,34 @@ void main() {
           reason: mode,
         );
       }
+      // Le bouton « … » ouvre une fenêtre flottante avec les autres modes.
+      await tester.tap(moreButton);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('draw-more-window')), findsOneWidget);
+      for (final mode in hiddenModes) {
+        final option = find.byKey(ValueKey('draw-mode-$mode'));
+        expect(option, findsOneWidget, reason: mode);
+      }
+      for (final (mode, icon) in const [
+        ('Netteté', Icons.details),
+        ('Adoucir', Icons.blur_circular),
+        ('Exposition', Icons.brightness_high),
+        ('Saturer', Icons.palette),
+        ('Clonage', Icons.content_copy),
+        ('Réparation', Icons.healing),
+      ]) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('draw-mode-$mode')),
+            matching: find.byIcon(icon),
+          ),
+          findsOneWidget,
+          reason: mode,
+        );
+      }
+      await tester.tap(find.byKey(const ValueKey('draw-more-window-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('draw-more-window')), findsNothing);
 
       // Réglages regroupés dans l'ordre : type, taille, opacité, dureté, couleur.
       final mainPill = find.byKey(const ValueKey('bottom-pill-draw'));
@@ -410,9 +455,17 @@ void main() {
         'Exposition',
         'Saturer',
       ]) {
-        await tester.tap(find.byKey(ValueKey('draw-mode-$mode')));
-        await tester.pumpAndSettle();
+        await _selectDrawMode(tester, mode);
         expect(session.choiceValue('tool:draw', modeSpec), mode);
+        expect(
+          tester
+              .widget<PillButton>(
+                find.byKey(const ValueKey('draw-more-button')),
+              )
+              .active,
+          isTrue,
+          reason: mode,
+        );
         expect(find.byType(BottomPill), findsNWidgets(2));
         expect(
           find.byKey(const ValueKey('bottom-pill-draw-options')),

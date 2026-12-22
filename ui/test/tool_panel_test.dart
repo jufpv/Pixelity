@@ -1265,16 +1265,21 @@ void main() {
       for (final mode in const [
         'Peinture',
         'Estompe',
+        'Remplissage',
+        'Gomme',
+      ]) {
+        expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('draw-more-button')), findsOneWidget);
+      for (final mode in const [
         'Netteté',
         'Adoucir',
         'Exposition',
         'Saturer',
         'Clonage',
         'Réparation',
-        'Remplissage',
-        'Gomme',
       ]) {
-        expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);
+        expect(find.byKey(ValueKey('draw-mode-$mode')), findsNothing);
       }
       final mainPill = find.byKey(const ValueKey('bottom-pill-draw'));
       final orderedMain = [
