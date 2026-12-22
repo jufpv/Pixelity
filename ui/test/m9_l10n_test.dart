@@ -74,46 +74,47 @@ void main() {
     expect(find.byTooltip('Preferences'), findsOneWidget);
   });
 
-  testWidgets('l’éditeur et son menu Plus suivent la langue de la session', (
-    tester,
-  ) async {
-    _useSurface(tester, const Size(1200, 900));
-    final session = MockSession();
-    addTearDown(session.dispose);
-    session.selectTool('draw');
-    session.selectLayer('l-bg');
-    session.setLanguage('English');
+  testWidgets(
+    'l’éditeur et son menu Document suivent la langue de la session',
+    (tester) async {
+      _useSurface(tester, const Size(1200, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectTool('draw');
+      session.selectLayer('l-bg');
+      session.setLanguage('English');
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: EditorScreen(session: session),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.byTooltip('Back to documents'), findsOneWidget);
-    expect(find.byTooltip('Undo · long press: history'), findsOneWidget);
-    expect(find.byTooltip('More'), findsOneWidget);
-    expect(find.byTooltip('Photo'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Effects'), findsOneWidget);
+      expect(find.byTooltip('Back to documents'), findsOneWidget);
+      expect(find.byTooltip('Undo · long press: history'), findsOneWidget);
+      expect(find.byTooltip('Document'), findsOneWidget);
+      expect(find.byTooltip('Photo'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Effects'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+      await tester.pumpAndSettle();
 
-    expect(find.text('More'), findsWidgets);
-    expect(find.text('Export document'), findsOneWidget);
-    expect(find.text('Rulers'), findsOneWidget);
-    expect(find.text('Close document'), findsNothing);
+      expect(find.text('Document'), findsWidgets);
+      expect(find.text('Export document'), findsOneWidget);
+      expect(find.text('Rulers'), findsOneWidget);
+      expect(find.text('Close document'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Close'), findsWidgets);
-  });
+      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Close'), findsWidgets);
+    },
+  );
 
   testWidgets('le français reste la langue par défaut sans régression', (
     tester,
@@ -133,7 +134,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Retour aux documents'), findsOneWidget);
-    expect(find.byTooltip('Plus'), findsOneWidget);
+    expect(find.byTooltip('Document'), findsOneWidget);
     expect(find.byTooltip('Photo'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
     await tester.pumpAndSettle();

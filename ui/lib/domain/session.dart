@@ -516,6 +516,10 @@ abstract class PixelitySession extends ChangeNotifier {
 
   void clearCrop();
 
+  /// Redimensionne le canevas du document courant sans mettre à l'échelle les
+  /// calques.
+  void resizeCanvas({required int width, required int height});
+
   /// Rogne le calque sélectionné via un masque rectangulaire, sans modifier
   /// les dimensions du document.
   void cropLayers({
@@ -1509,6 +1513,11 @@ abstract class PixelitySessionBase extends PixelitySession {
 
   @override
   void clearCrop() {}
+
+  /// Redimensionne le canevas du document courant sans mettre à l'échelle les
+  /// calques.
+  @override
+  void resizeCanvas({required int width, required int height}) {}
 
   /// Rogne le calque sélectionné via un masque rectangulaire, sans modifier
   /// les dimensions du document.

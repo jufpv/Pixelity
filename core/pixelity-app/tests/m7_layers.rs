@@ -1494,7 +1494,7 @@ fn redimensionnement_boite_texte_une_entree_et_annulation() {
 fn rognage_ignore_les_calques_texte_et_leur_masque() {
     let mut state = SessionState::seeded();
     apply(&mut state, SessionCommand::AddTextLayer(text_sample("Texte")));
-    let id = "l-1".to_string();
+    let id = state.snapshot().selected_layer.expect("calque texte");
     let before = state.snapshot();
     let before_text = before
         .layers
@@ -1559,4 +1559,63 @@ fn redimensionnement_texte_ignore_et_preserve_un_masque_existant() {
     let mask_after = state.document_model().find(&id).unwrap().mask.clone().expect("masque conservé");
     assert!(Arc::ptr_eq(&mask_before, &mask_after));
     assert!(Arc::ptr_eq(&mask_snapshot, &mask_after));
+}
+
+#[test]
+fn redimensionnement_canvas_conserve_les_calques_et_s_annule() {
+    let mut state = SessionState::seeded();
+    apply(
+        &mut state,
+        SessionCommand::CreateDocument(NewDocumentSpec {
+            name: "Canvas".to_string(),
+            width: 200,
+            height: 160,
+            resolution: 72.0,
+            color_space: "sRGB".to_string(),
+            bit_depth: 8,
+            background: "Transparent".to_string(),
+        }),
+    );
+    apply(&mut state, SessionCommand::AddTextLayer(text_sample("Texte")));
+    let id = state.snapshot().selected_layer.expect("calque texte");
+    let before = state.snapshot();
+    let before_text = before
+        .layers
+        .iter()
+        .find(|layer| layer.id == id)
+        .and_then(|layer| layer.text.clone());
+
+    apply(
+        &mut state,
+        SessionCommand::ResizeCanvas {
+            width: 640,
+            height: 480,
+        },
+    );
+    let resized = state.snapshot();
+    let document = resized.document.expect("document");
+    assert_eq!((document.width, document.height), (640, 480));
+    assert_eq!(
+        resized.history.last().unwrap().label,
+        "Redimensionner le canvas — 640 × 480"
+    );
+    let layer = resized.layers.iter().find(|layer| layer.id == id).unwrap();
+    assert_eq!(layer.text, before_text);
+    assert_eq!(layer.bounds, Rect::new(12, 24, 320, 180));
+
+    apply(&mut state, SessionCommand::Undo);
+    let undone = state.snapshot();
+    let document = undone.document.expect("document restauré");
+    assert_eq!((document.width, document.height), (200, 160));
+    let layer = undone.layers.iter().find(|layer| layer.id == id).unwrap();
+    assert_eq!(layer.text, before_text);
+
+    // Dimensions invalides refusées avec une erreur typée.
+    let error = state
+        .apply(SessionCommand::ResizeCanvas {
+            width: 0,
+            height: 10,
+        })
+        .expect_err("largeur nulle refusée");
+    assert_eq!(error.code, "invalid_canvas_size");
 }

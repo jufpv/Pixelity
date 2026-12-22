@@ -633,4 +633,79 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'le magnétisme aimante le déplacement du calque près des bords et du centre',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 400);
+      addTearDown(tester.view.reset);
+      final session = _InteractiveMockSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Aimant', width: 100, height: 100),
+      );
+      session.addVectorLayer(
+        const VectorData(
+          path: VectorPathData([
+            SubpathData(
+              nodes: [
+                PathNodeData(point: VectorPointData(10, 10)),
+                PathNodeData(point: VectorPointData(30, 10)),
+                PathNodeData(point: VectorPointData(30, 30)),
+                PathNodeData(point: VectorPointData(10, 30)),
+              ],
+              closed: true,
+            ),
+          ]),
+          fill: FillData.solid(0xFFDC281E),
+        ),
+        name: 'Carre',
+      );
+      session.selectTool('arrange');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(session.snapEnabled, isTrue);
+
+      Offset screenOf(Offset doc) {
+        final origin = tester.getTopLeft(find.byType(CanvasPane));
+        return origin + Offset(28 + doc.dx * 3.44, 28 + doc.dy * 3.44);
+      }
+
+      // Déplacement de -9 px document : le bord gauche à 1 px est aimanté à 0.
+      final start = screenOf(const Offset(20, 20));
+      final gesture = await tester.startGesture(start);
+      await gesture.moveTo(screenOf(const Offset(11, 20)));
+      await tester.pump();
+      final overlay = tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('canvas-overlay')),
+      );
+      final painter = overlay.painter as dynamic;
+      expect(painter.snapGuideX, closeTo(0, 1e-6));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      var layer = session.selectedLayer!;
+      expect(layer.transform.e, closeTo(-10, 0.2));
+      expect(layer.transform.f, closeTo(0, 0.2));
+
+      // Magnétisme désactivé : le déplacement n'est plus aimanté.
+      session.toggleSnap();
+      await tester.pump();
+      final start2 = screenOf(const Offset(10, 20));
+      final gesture2 = await tester.startGesture(start2);
+      await gesture2.moveTo(screenOf(const Offset(21, 20)));
+      await tester.pump();
+      await gesture2.up();
+      await tester.pumpAndSettle();
+      layer = session.selectedLayer!;
+      expect(layer.transform.e, closeTo(1, 0.2));
+    },
+  );
 }

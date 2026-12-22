@@ -1192,6 +1192,12 @@ impl SessionHandle {
         Ok(())
     }
 
+    /// Redimensionne le canevas du document courant sans mettre à l'échelle
+    /// les calques.
+    pub fn resize_canvas(&self, width: u32, height: u32) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::ResizeCanvas { width, height })
+    }
+
     /// Ouvre un document récent.
     pub fn open_recent(&self, recent: RecentDocumentDto) -> Result<(), PixelityError> {
         self.dispatch(SessionCommand::OpenRecent(recent.into()))?;

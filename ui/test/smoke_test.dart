@@ -80,7 +80,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
-    expect(find.text('Plus'), findsWidgets);
+    expect(find.text('Document'), findsWidgets);
     expect(find.text('Exporter le document'), findsOneWidget);
     expect(find.text('Règles'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));

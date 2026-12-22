@@ -844,6 +844,9 @@ class _EditorScreenState extends State<EditorScreen> {
       case 'Propriétés':
         _closePanel();
         _showProperties(context);
+      case 'Redimensionner le canvas':
+        _closePanel();
+        unawaited(_showResizeCanvasDialog(context));
       case 'Règles':
         session.toggleRulers();
       case 'Grille':
@@ -921,6 +924,22 @@ class _EditorScreenState extends State<EditorScreen> {
         showToast(context, l10n.format('shareError', {'error': '$error'}));
       }
     }
+  }
+
+  Future<void> _showResizeCanvasDialog(BuildContext context) async {
+    final doc = session.document;
+    if (doc == null) return;
+    final strings = AppStrings.of(context);
+    final size = await showDialog<({int width, int height})>(
+      context: context,
+      builder: (_) => _ResizeCanvasDialog(
+        initialWidth: doc.width,
+        initialHeight: doc.height,
+        strings: strings,
+      ),
+    );
+    if (size == null) return;
+    session.resizeCanvas(width: size.width, height: size.height);
   }
 
   void _showProperties(BuildContext context) {
@@ -1265,6 +1284,114 @@ class _ZoomChip extends StatelessWidget {
 // Inspecteur (large) et barre inférieure (téléphone)
 // ---------------------------------------------------------------------------
 
+class _ResizeCanvasDialog extends StatefulWidget {
+  const _ResizeCanvasDialog({
+    required this.initialWidth,
+    required this.initialHeight,
+    required this.strings,
+  });
+
+  final int initialWidth;
+  final int initialHeight;
+  final AppStrings strings;
+
+  @override
+  State<_ResizeCanvasDialog> createState() => _ResizeCanvasDialogState();
+}
+
+class _ResizeCanvasDialogState extends State<_ResizeCanvasDialog> {
+  late final TextEditingController _width = TextEditingController(
+    text: '${widget.initialWidth}',
+  );
+  late final TextEditingController _height = TextEditingController(
+    text: '${widget.initialHeight}',
+  );
+
+  @override
+  void dispose() {
+    _width.dispose();
+    _height.dispose();
+    super.dispose();
+  }
+
+  int? get _parsedWidth {
+    final value = int.tryParse(_width.text.trim());
+    return value != null && value >= 1 && value <= 30000 ? value : null;
+  }
+
+  int? get _parsedHeight {
+    final value = int.tryParse(_height.text.trim());
+    return value != null && value >= 1 && value <= 30000 ? value : null;
+  }
+
+  void _apply() {
+    final width = _parsedWidth;
+    final height = _parsedHeight;
+    if (width == null || height == null) return;
+    Navigator.pop(context, (width: width, height: height));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canApply = _parsedWidth != null && _parsedHeight != null;
+    return AlertDialog(
+      title: Text(widget.strings.t('moreResizeCanvas')),
+      content: SizedBox(
+        width: 300,
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey('canvas-resize-width'),
+                controller: _width,
+                keyboardType: TextInputType.number,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _apply(),
+                decoration: InputDecoration(
+                  labelText: widget.strings.t('newDocWidth'),
+                  suffixText: 'px',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: Gaps.s),
+              child: Text('×'),
+            ),
+            Expanded(
+              child: TextField(
+                key: const ValueKey('canvas-resize-height'),
+                controller: _height,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _apply(),
+                decoration: InputDecoration(
+                  labelText: widget.strings.t('newDocHeight'),
+                  suffixText: 'px',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('canvas-resize-cancel'),
+          onPressed: () => Navigator.pop(context),
+          child: Text(widget.strings.t('cancel')),
+        ),
+        FilledButton(
+          key: const ValueKey('canvas-resize-apply'),
+          onPressed: canApply ? _apply : null,
+          child: Text(widget.strings.t('apply')),
+        ),
+      ],
+    );
+  }
+}
+
 class _MorePanel extends StatelessWidget {
   const _MorePanel({
     required this.session,
@@ -1286,6 +1413,12 @@ class _MorePanel extends StatelessWidget {
           label: strings.t('moreProperties'),
           icon: Icons.info_outline,
           onTap: () => onSelect('Propriétés'),
+        ),
+        ActionRow(
+          key: const ValueKey('document-resize-canvas'),
+          label: strings.t('moreResizeCanvas'),
+          icon: Icons.aspect_ratio,
+          onTap: () => onSelect('Redimensionner le canvas'),
         ),
         const Divider(height: 1),
         ActionRow(

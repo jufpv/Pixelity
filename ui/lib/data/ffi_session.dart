@@ -2172,6 +2172,11 @@ class FfiSession extends PixelitySessionBase {
   void clearCrop() => unawaited(_enqueue(_handle.clearCrop));
 
   @override
+  void resizeCanvas({required int width, required int height}) => unawaited(
+    _enqueue(() => _handle.resizeCanvas(width: width, height: height)),
+  );
+
+  @override
   void cropLayers({
     required double x,
     required double y,

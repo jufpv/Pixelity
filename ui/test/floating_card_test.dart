@@ -56,7 +56,7 @@ void main() {
   );
 
   testWidgets(
-    'le menu Plus utilise FloatingCard grise avec en-tête simplifié',
+    'le menu Document utilise FloatingCard grise avec en-tête simplifié',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(900, 1200);
@@ -80,7 +80,7 @@ void main() {
       expect(find.byType(FloatingCard), findsOneWidget);
       final card = find.byType(FloatingCard);
       expect(
-        find.descendant(of: card, matching: find.text('Plus')),
+        find.descendant(of: card, matching: find.text('Document')),
         findsOneWidget,
       );
       expect(
@@ -107,7 +107,11 @@ void main() {
       // Ordre demandé : propriétés, puis options d'affichage, puis
       // sauvegarde/export.
       double topOf(String label) => tester.getTopLeft(find.text(label)).dy;
-      expect(topOf('Propriétés du document'), lessThan(topOf('Règles')));
+      expect(
+        topOf('Propriétés du document'),
+        lessThan(topOf('Redimensionner le canvas')),
+      );
+      expect(topOf('Redimensionner le canvas'), lessThan(topOf('Règles')));
       expect(topOf('Règles'), lessThan(topOf('Grille')));
       expect(topOf('Grille'), lessThan(topOf('Repères')));
       expect(topOf('Repères'), lessThan(topOf('Magnétisme')));
@@ -124,4 +128,48 @@ void main() {
       expect(find.byType(FloatingWindow), findsNothing);
     },
   );
+
+  testWidgets('Document : Redimensionner le canvas modifie les dimensions', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 1200);
+    addTearDown(tester.view.reset);
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.selectTool('hand');
+    session.selectLayer('l-bg');
+    final before = session.document!;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: EditorScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('document-resize-canvas')));
+    await tester.pumpAndSettle();
+
+    final widthField = find.byKey(const ValueKey('canvas-resize-width'));
+    final heightField = find.byKey(const ValueKey('canvas-resize-height'));
+    expect(widthField, findsOneWidget);
+    expect(heightField, findsOneWidget);
+    await tester.enterText(widthField, '640');
+    await tester.enterText(heightField, '480');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('canvas-resize-apply')));
+    await tester.pumpAndSettle();
+
+    final resized = session.document!;
+    expect(resized.width, 640);
+    expect(resized.height, 480);
+    expect(resized.seed, before.seed);
+    expect(session.history.last.label, 'Redimensionner le canvas — 640 × 480');
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
 }

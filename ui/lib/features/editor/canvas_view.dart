@@ -282,6 +282,9 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset _arrangeDelta = Offset.zero;
   _ArrangeHandle? _arrangeHandle;
   Rect? _arrangeStartBounds;
+  Rect? _arrangeSnapBounds;
+  double? _snapGuideX;
+  double? _snapGuideY;
   Rect? _textFramePreview;
   LayerTransform _arrangeStartTransform = LayerTransform.identity;
   LayerTransform? _arrangePreviewTransform;
@@ -2694,6 +2697,204 @@ class _CanvasPaneState extends State<CanvasPane> {
         f: left.b * right.e + left.d * right.f + left.f,
       );
 
+  ({double delta, double? guide}) _snapEdgeToTargets(
+    double edge,
+    Iterable<double> targets,
+    double threshold,
+  ) {
+    var bestDistance = threshold + 1;
+    var bestDelta = 0.0;
+    double? guide;
+    for (final target in targets) {
+      if (!target.isFinite) continue;
+      final delta = target - edge;
+      final distance = delta.abs();
+      if (distance <= threshold && distance < bestDistance) {
+        bestDistance = distance;
+        bestDelta = delta;
+        guide = target;
+      }
+    }
+    return (delta: bestDelta, guide: guide);
+  }
+
+  ({Set<double> xs, Set<double> ys}) _snapTargets(
+    PixelitySession session,
+    Set<String> excludedIds,
+  ) {
+    final doc = session.document;
+    if (doc == null) return (xs: <double>{}, ys: <double>{});
+    final width = doc.width.toDouble();
+    final height = doc.height.toDouble();
+    final xs = <double>{0, width / 2, width / 3, width * 2 / 3, width};
+    final ys = <double>{0, height / 2, height / 3, height * 2 / 3, height};
+    for (final layer in session.layers) {
+      if (excludedIds.contains(layer.id) || !layer.visible) continue;
+      final bounds = _layerDocumentBounds(session, layer);
+      if (bounds == null || bounds.isEmpty) continue;
+      xs.addAll([bounds.left, bounds.center.dx, bounds.right]);
+      ys.addAll([bounds.top, bounds.center.dy, bounds.bottom]);
+    }
+    return (xs: xs, ys: ys);
+  }
+
+  Rect? _boundsUnionForIds(PixelitySession session, Iterable<String> ids) {
+    Rect? union;
+    for (final layer in session.layers) {
+      if (!ids.contains(layer.id)) continue;
+      final bounds = _layerDocumentBounds(session, layer);
+      if (bounds == null || bounds.isEmpty) continue;
+      union = union == null
+          ? bounds
+          : Rect.fromLTRB(
+              math.min(union.left, bounds.left),
+              math.min(union.top, bounds.top),
+              math.max(union.right, bounds.right),
+              math.max(union.bottom, bounds.bottom),
+            );
+    }
+    return union;
+  }
+
+  ({Offset delta, double? guideX, double? guideY}) _snapMoveDelta(
+    PixelitySession session,
+    Rect startBounds,
+    Offset delta,
+    Set<String> excludedIds,
+  ) {
+    if (!session.snapEnabled || session.document == null) {
+      return (delta: delta, guideX: null, guideY: null);
+    }
+    final threshold = 9 / _safeDisplayScale;
+    final targets = _snapTargets(session, excludedIds);
+    var dx = delta.dx;
+    var dy = delta.dy;
+    double? guideX;
+    double? guideY;
+    final xEdges = [
+      startBounds.left + delta.dx,
+      startBounds.center.dx + delta.dx,
+      startBounds.right + delta.dx,
+    ];
+    var bestX = threshold + 1;
+    for (final edge in xEdges) {
+      final snapped = _snapEdgeToTargets(edge, targets.xs, threshold);
+      if (snapped.guide != null) {
+        final distance = snapped.delta.abs();
+        if (distance < bestX) {
+          bestX = distance;
+          dx = delta.dx + snapped.delta;
+          guideX = snapped.guide;
+        }
+      }
+    }
+    final yEdges = [
+      startBounds.top + delta.dy,
+      startBounds.center.dy + delta.dy,
+      startBounds.bottom + delta.dy,
+    ];
+    var bestY = threshold + 1;
+    for (final edge in yEdges) {
+      final snapped = _snapEdgeToTargets(edge, targets.ys, threshold);
+      if (snapped.guide != null) {
+        final distance = snapped.delta.abs();
+        if (distance < bestY) {
+          bestY = distance;
+          dy = delta.dy + snapped.delta;
+          guideY = snapped.guide;
+        }
+      }
+    }
+    return (delta: Offset(dx, dy), guideX: guideX, guideY: guideY);
+  }
+
+  ({Rect rect, double? guideX, double? guideY}) _snapTextFrameRect(
+    PixelitySession session,
+    Rect localRect,
+    LayerTransform transform,
+    _ArrangeHandle? handle,
+  ) {
+    final doc = session.document;
+    if (!session.snapEnabled ||
+        doc == null ||
+        handle == null ||
+        handle == _ArrangeHandle.move ||
+        handle == _ArrangeHandle.rotate ||
+        transform.b.abs() > 1e-6 ||
+        transform.c.abs() > 1e-6 ||
+        (transform.a - 1).abs() > 1e-6 ||
+        (transform.d - 1).abs() > 1e-6) {
+      return (rect: localRect, guideX: null, guideY: null);
+    }
+    final threshold = 9 / _safeDisplayScale;
+    final targets = _snapTargets(session, {?_textFrameResizeId});
+    final offset = Offset(transform.e, transform.f);
+    var left = localRect.left + offset.dx;
+    var top = localRect.top + offset.dy;
+    var right = localRect.right + offset.dx;
+    var bottom = localRect.bottom + offset.dy;
+    double? guideX;
+    double? guideY;
+    final movesLeft =
+        handle == _ArrangeHandle.left ||
+        handle == _ArrangeHandle.topLeft ||
+        handle == _ArrangeHandle.bottomLeft;
+    final movesRight =
+        handle == _ArrangeHandle.right ||
+        handle == _ArrangeHandle.topRight ||
+        handle == _ArrangeHandle.bottomRight;
+    final movesTop =
+        handle == _ArrangeHandle.top ||
+        handle == _ArrangeHandle.topLeft ||
+        handle == _ArrangeHandle.topRight;
+    final movesBottom =
+        handle == _ArrangeHandle.bottom ||
+        handle == _ArrangeHandle.bottomLeft ||
+        handle == _ArrangeHandle.bottomRight;
+    if (movesLeft) {
+      final snapped = _snapEdgeToTargets(left, targets.xs, threshold);
+      if (snapped.guide != null) {
+        left += snapped.delta;
+        guideX = snapped.guide;
+      }
+    } else if (movesRight) {
+      final snapped = _snapEdgeToTargets(right, targets.xs, threshold);
+      if (snapped.guide != null) {
+        right += snapped.delta;
+        guideX = snapped.guide;
+      }
+    }
+    if (movesTop) {
+      final snapped = _snapEdgeToTargets(top, targets.ys, threshold);
+      if (snapped.guide != null) {
+        top += snapped.delta;
+        guideY = snapped.guide;
+      }
+    } else if (movesBottom) {
+      final snapped = _snapEdgeToTargets(bottom, targets.ys, threshold);
+      if (snapped.guide != null) {
+        bottom += snapped.delta;
+        guideY = snapped.guide;
+      }
+    }
+    final snappedRect = Rect.fromLTRB(
+      left - offset.dx,
+      top - offset.dy,
+      right - offset.dx,
+      bottom - offset.dy,
+    );
+    return (
+      rect: Rect.fromLTWH(
+        snappedRect.left,
+        snappedRect.top,
+        math.max(1.0, snappedRect.width),
+        math.max(1.0, snappedRect.height),
+      ),
+      guideX: guideX,
+      guideY: guideY,
+    );
+  }
+
   ({double scaleX, double scaleY, Offset anchorLocal})? _arrangeScaleForPoint(
     Offset point, {
     bool uniformCorners = true,
@@ -2847,7 +3048,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   /// Redimensionnement d'une boîte texte : modifie la zone (largeur, hauteur
   /// et coin haut-gauche) dans le repère local, sans toucher à la
   /// transformation ni à la taille des glyphes.
-  Rect? _arrangeTextFrameForPoint(Offset point) {
+  Rect? _arrangeTextFrameForPoint(PixelitySession session, Offset point) {
     final bounds = _arrangeStartBounds;
     if (bounds == null || bounds.isEmpty) return null;
     // Les coins d'une boîte texte redimensionnent largeur et hauteur librement.
@@ -2858,7 +3059,16 @@ class _CanvasPaneState extends State<CanvasPane> {
     final top = anchor.dy + (bounds.top - anchor.dy) * scaled.scaleY;
     final width = (bounds.width * scaled.scaleX).clamp(1.0, 100000.0);
     final height = (bounds.height * scaled.scaleY).clamp(1.0, 100000.0);
-    return Rect.fromLTWH(left, top, width.toDouble(), height.toDouble());
+    final raw = Rect.fromLTWH(left, top, width.toDouble(), height.toDouble());
+    final snapped = _snapTextFrameRect(
+      session,
+      raw,
+      _arrangeStartTransform,
+      _arrangeHandle,
+    );
+    _snapGuideX = snapped.guideX;
+    _snapGuideY = snapped.guideY;
+    return snapped.rect;
   }
 
   double get _safeDisplayScale => math.max(_displayScale, 1e-6);
@@ -3494,6 +3704,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                   docHeight: doc.height.toDouble(),
                   handles: handles,
                   showRotateHandle: session.activeToolId != 'text',
+                  snapGuideX: _snapGuideX,
+                  snapGuideY: _snapGuideY,
                   handleBounds: selectedBounds,
                   handleTransform:
                       session.activeToolId == 'arrange' &&
@@ -3628,6 +3840,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     _arrangeDelta = Offset.zero;
     _arrangeHandle = null;
     _arrangeStartBounds = null;
+    _arrangeSnapBounds = null;
+    _snapGuideX = null;
+    _snapGuideY = null;
     _arrangeStartTransform = LayerTransform.identity;
     _arrangePreviewTransform = null;
   }
@@ -3902,6 +4117,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         _arrangeHandle = _ArrangeHandle.move;
         _arrangeStartBounds = anchorBounds;
         _arrangeStartTransform = anchor.transform;
+        _arrangeSnapBounds = _boundsUnionForIds(session, movableIds);
         _arrangePreviewTransform = null;
         session.beginLayersTransform(movableIds);
         if (mounted) setState(() {});
@@ -3918,6 +4134,9 @@ class _CanvasPaneState extends State<CanvasPane> {
         _arrangeHandle = handle;
         _arrangeStartBounds = selectedBounds;
         _arrangeStartTransform = selected.transform;
+        _arrangeSnapBounds = _layerDocumentBounds(session, selected);
+        _snapGuideX = null;
+        _snapGuideY = null;
         _arrangePreviewTransform = null;
         if (selected.kind == LayerKind.text &&
             handle != _ArrangeHandle.move &&
@@ -3949,6 +4168,9 @@ class _CanvasPaneState extends State<CanvasPane> {
           _arrangeHandle = _ArrangeHandle.move;
           _arrangeStartBounds = selectedBounds;
           _arrangeStartTransform = selected.transform;
+          _arrangeSnapBounds = _layerDocumentBounds(session, selected);
+          _snapGuideX = null;
+          _snapGuideY = null;
           _arrangePreviewTransform = null;
           session.beginLayerTransform(selected.id);
           if (mounted) setState(() {});
@@ -4038,6 +4260,9 @@ class _CanvasPaneState extends State<CanvasPane> {
           _arrangeHandle = handle;
           _arrangeStartBounds = selectedBounds;
           _arrangeStartTransform = selected.transform;
+          _arrangeSnapBounds = _layerDocumentBounds(session, selected);
+          _snapGuideX = null;
+          _snapGuideY = null;
           _arrangePreviewTransform = null;
           _textFrameResizeId = selected.id;
           _textFramePreview = selectedBounds;
@@ -4307,7 +4532,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (_pointerTool == 'arrange') {
       final textFrameId = _textFrameResizeId;
       if (textFrameId != null) {
-        final next = _arrangeTextFrameForPoint(point);
+        final next = _arrangeTextFrameForPoint(session, point);
         if (next != null) {
           // Aperçu local immédiat du cadre et des poignées : le geste reste
           // fluide même si le rendu du texte dans le cœur arrive avec un
@@ -4326,7 +4551,25 @@ class _CanvasPaneState extends State<CanvasPane> {
       final handle = _arrangeHandle;
       if (handle == null || handle == _ArrangeHandle.move) {
         final start = _arrangeStart ?? point;
-        final next = point - start;
+        var next = point - start;
+        final snapBounds = _arrangeSnapBounds ?? _arrangeStartBounds;
+        if (session.snapEnabled && snapBounds != null && !snapBounds.isEmpty) {
+          final selectedIds = session.selectedLayerIds.isEmpty
+              ? {?_arrangeLayerId}
+              : session.selectedLayerIds;
+          final snapped = _snapMoveDelta(
+            session,
+            snapBounds,
+            next,
+            selectedIds,
+          );
+          next = snapped.delta;
+          _snapGuideX = snapped.guideX;
+          _snapGuideY = snapped.guideY;
+        } else {
+          _snapGuideX = null;
+          _snapGuideY = null;
+        }
         // Mise à jour locale immédiate du cadre et des poignées : le geste
         // reste réactif même si la frame du cœur (GPU, ou repli CPU hors mode
         // strict) arrive avec un cycle de retard. La transformation est publiée
@@ -5118,6 +5361,8 @@ class _OverlayPainter extends CustomPainter {
     required this.docHeight,
     required this.handles,
     this.showRotateHandle = true,
+    this.snapGuideX,
+    this.snapGuideY,
     required this.handleTransform,
     this.handleBounds,
     required this.accent,
@@ -5146,6 +5391,8 @@ class _OverlayPainter extends CustomPainter {
   final double docHeight;
   final bool handles;
   final bool showRotateHandle;
+  final double? snapGuideX;
+  final double? snapGuideY;
   final LayerTransform handleTransform;
   final Rect? handleBounds;
   final Color accent;
@@ -5200,6 +5447,19 @@ class _OverlayPainter extends CustomPainter {
       canvas.drawLine(Offset(w / 3, 0), Offset(w / 3, h), guide);
       canvas.drawLine(Offset(w * 2 / 3, 0), Offset(w * 2 / 3, h), guide);
       canvas.drawLine(Offset(0, h / 2), Offset(w, h / 2), guide);
+    }
+    final snapPaint = Paint()
+      ..color = accent.withValues(alpha: 0.9)
+      ..strokeWidth = 1.2;
+    final snapX = snapGuideX;
+    if (snapX != null && docWidth > 0) {
+      final x = (snapX / docWidth) * w;
+      canvas.drawLine(Offset(x, 0), Offset(x, h), snapPaint);
+    }
+    final snapY = snapGuideY;
+    if (snapY != null && docHeight > 0) {
+      final y = (snapY / docHeight) * h;
+      canvas.drawLine(Offset(0, y), Offset(w, y), snapPaint);
     }
 
     final summary = selection;
@@ -5863,6 +6123,8 @@ class _OverlayPainter extends CustomPainter {
       old.brushRadiusDoc != brushRadiusDoc ||
       old.handles != handles ||
       old.showRotateHandle != showRotateHandle ||
+      old.snapGuideX != snapGuideX ||
+      old.snapGuideY != snapGuideY ||
       !_sameTransform(old.handleTransform, handleTransform) ||
       old.handleBounds != handleBounds ||
       old.shapeDraft != shapeDraft ||

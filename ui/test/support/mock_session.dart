@@ -3068,6 +3068,36 @@ class MockSession extends PixelitySessionBase {
   }
 
   @override
+  void resizeCanvas({required int width, required int height}) {
+    final doc = _document;
+    if (doc == null) return;
+    if (width <= 0 || height <= 0 || width > 30000 || height > 30000) {
+      return;
+    }
+    if (_crop == null && doc.width == width && doc.height == height) return;
+    final oldSubtitle = '${doc.width} × ${doc.height} px';
+    final newSubtitle = '$width × $height px';
+    _document = PixelityDocument(
+      name: doc.name,
+      width: width,
+      height: height,
+      resolution: doc.resolution,
+      colorSpace: doc.colorSpace,
+      bitDepth: doc.bitDepth,
+      dirty: true,
+      seed: doc.seed,
+    );
+    _crop = null;
+    for (final layer in _layers) {
+      if (layer.kind == LayerKind.raster && layer.subtitle == oldSubtitle) {
+        layer.subtitle = newSubtitle;
+      }
+    }
+    pushHistory('Redimensionner le canvas — $width × $height', Icons.crop);
+    notifyListeners();
+  }
+
+  @override
   void cropLayers({
     required double x,
     required double y,

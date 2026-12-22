@@ -1019,6 +1019,10 @@ impl SessionState {
                 self.track_current_recent_archive(&name);
                 Ok(EventKind::Document)
             }
+            C::ResizeCanvas { width, height } => {
+                self.resize_canvas(width, height)?;
+                Ok(EventKind::Document)
+            }
             C::OpenRecent(recent) => {
                 self.open_recent(recent);
                 Ok(EventKind::Document)
@@ -5311,6 +5315,59 @@ impl SessionState {
             "à l'instant",
             4,
         ));
+    }
+
+    /// Redimensionne le canevas du document courant.
+    ///
+    /// Les calques ne sont ni mis à l'échelle ni déplacés : leur contenu reste
+    /// ancré en haut à gauche. Un canevas agrandi révèle l'espace autour du
+    /// contenu existant, un canevas réduit masque simplement le débordement
+    /// (réversible par annulation/agrandissement).
+    fn resize_canvas(&mut self, width: u32, height: u32) -> Result<(), SessionError> {
+        if self.document.is_none() {
+            return Err(CoreError::NoDocument.into());
+        }
+        if width == 0 || height == 0 || width > 30_000 || height > 30_000 {
+            return Err(SessionError::new(
+                "invalid_canvas_size",
+                "Les dimensions du canevas doivent être comprises entre 1 et 30000 pixels.",
+            ));
+        }
+        let old_subtitle = format!("{} × {} px", self.source_width, self.source_height);
+        let new_subtitle = format!("{width} × {height} px");
+        if self.crop.is_none()
+            && self.source_width == width
+            && self.source_height == height
+        {
+            return Ok(());
+        }
+        for layer in &mut self.layers {
+            if layer.kind == LayerKind::Raster
+                && layer.subtitle.as_deref() == Some(old_subtitle.as_str())
+            {
+                layer.subtitle = Some(new_subtitle.clone());
+            }
+        }
+        // Le recadrage non destructif s'applique à l'ancien espace source :
+        // le redimensionnement de canevas repart d'un espace source neuf.
+        self.crop = None;
+        self.selection = None;
+        self.source_width = width;
+        self.source_height = height;
+        self.active_stroke = None;
+        self.active_fill = None;
+        self.active_color_selection = None;
+        self.active_transform = None;
+        self.active_text_frame_resize = None;
+        self.active_node_edit = None;
+        self.active_warp = None;
+        self.retouch_clone_deltas.clear();
+        self.sync_document_size();
+        self.push_history(
+            format!("Redimensionner le canvas — {width} × {height}"),
+            "crop",
+        );
+        Ok(())
     }
 
     /// Enregistre un projet en tête des récents (dédoublonné, limité à 20).

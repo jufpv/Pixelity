@@ -93,6 +93,14 @@ pub enum NodePart {
 pub enum SessionCommand {
     /// Crée un document.
     CreateDocument(NewDocumentSpec),
+    /// Redimensionne le canevas du document courant sans mettre à l'échelle
+    /// les calques (contenu conservé à ses coordonnées).
+    ResizeCanvas {
+        /// Nouvelle largeur du canevas en pixels.
+        width: u32,
+        /// Nouvelle hauteur du canevas en pixels.
+        height: u32,
+    },
     /// Ouvre un document récent.
     OpenRecent(RecentDocument),
     /// Ouvre une archive documentaire complète (`.imgn`, WAL, import, M6).

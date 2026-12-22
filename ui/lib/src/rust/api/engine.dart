@@ -456,6 +456,10 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Réinitialise les contrôles d'un propriétaire.
   Future<void> resetOwner({required String ownerId});
 
+  /// Redimensionne le canevas du document courant sans mettre à l'échelle
+  /// les calques.
+  Future<void> resizeCanvas({required int width, required int height});
+
   /// Reconfigure la surface attachée (rotation, redimensionnement physique).
   ///
   /// Retourne `Ok(false)` si aucune surface n'est attachée ou si la
