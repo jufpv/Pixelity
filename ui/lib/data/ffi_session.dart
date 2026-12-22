@@ -791,6 +791,10 @@ class FfiSession extends PixelitySessionBase {
       unawaited(_enqueue(() => _handle.convertTextToVector(id: id)));
 
   @override
+  void tramerLayers(Iterable<String> ids) =>
+      unawaited(_enqueue(() => _handle.tramerLayers(layerIds: ids.toList())));
+
+  @override
   void setLayerStyle(String id, LayerStyleData? style) => unawaited(
     _enqueue(
       () => _handle.setLayerStyle(

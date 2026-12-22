@@ -4,6 +4,7 @@ import '../../core/pill.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
+import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
@@ -114,14 +115,24 @@ class BottomLayerSelectControls extends StatelessWidget {
   }
 }
 
-/// Actions Masquer / Grouper de l'outil Sélection de calque.
+/// Actions Masquer / Grouper / Dupliquer / Supprimer de l'outil Sélection de
+/// calque, regroupées dans une même pilule.
 ///
-/// Deuxième pilule du bas : boutons standard 40 × 40, icônes seules, valables
-/// pour un calque unique comme pour une sélection multiple.
+/// Boutons standard 40 × 40, icônes seules, valables pour un calque unique
+/// comme pour une sélection multiple.
 class BottomLayerSelectActions extends StatelessWidget {
   const BottomLayerSelectActions({super.key, required this.session});
 
   final PixelitySession session;
+
+  bool _wouldRemoveAllLayers(Set<String> selectedIds) {
+    if (selectedIds.isEmpty) return false;
+    final covered = <String>{...selectedIds};
+    for (final id in selectedIds) {
+      covered.addAll(session.descendantLayerIds(id, includeGroups: true));
+    }
+    return session.layers.every((layer) => covered.contains(layer.id));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -135,6 +146,9 @@ class BottomLayerSelectActions extends StatelessWidget {
         ];
         final canHide = selected.any((layer) => layer.visible);
         final canGroup = selected.isNotEmpty;
+        final canDuplicate = selectedIds.isNotEmpty;
+        final canDelete =
+            selectedIds.isNotEmpty && !_wouldRemoveAllLayers(selectedIds);
         return BottomPillLayout(
           children: [
             SizedBox(
@@ -159,42 +173,6 @@ class BottomLayerSelectActions extends StatelessWidget {
                 onTap: canGroup ? () => session.groupLayers(selectedIds) : null,
               ),
             ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// Actions Dupliquer / Supprimer de l'outil Sélection de calque.
-///
-/// Troisième pilule du bas : boutons standard 40 × 40, icônes seules,
-/// valables pour un calque unique comme pour une sélection multiple.
-class BottomLayerSelectEditControls extends StatelessWidget {
-  const BottomLayerSelectEditControls({super.key, required this.session});
-
-  final PixelitySession session;
-
-  bool _wouldRemoveAllLayers(Set<String> selectedIds) {
-    if (selectedIds.isEmpty) return false;
-    final covered = <String>{...selectedIds};
-    for (final id in selectedIds) {
-      covered.addAll(session.descendantLayerIds(id, includeGroups: true));
-    }
-    return session.layers.every((layer) => covered.contains(layer.id));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        final selectedIds = session.selectedLayerIds;
-        final canDuplicate = selectedIds.isNotEmpty;
-        final canDelete =
-            selectedIds.isNotEmpty && !_wouldRemoveAllLayers(selectedIds);
-        return BottomPillLayout(
-          children: [
             SizedBox(
               width: PillButton.width,
               child: PillButton(
@@ -217,6 +195,83 @@ class BottomLayerSelectEditControls extends StatelessWidget {
                 onTap: canDelete
                     ? () => session.deleteLayers(selectedIds)
                     : null,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Actions de conversion de l'outil Sélection de calque, dans la dernière
+/// pilule : « Convertir en contour » (calques texte uniquement) puis
+/// « Tramer » (tout calque non Pixel vers Pixel).
+class BottomLayerSelectConvertControls extends StatelessWidget {
+  const BottomLayerSelectConvertControls({super.key, required this.session});
+
+  final PixelitySession session;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final selectedIds = session.selectedLayerIds;
+        final selected = [
+          for (final layer in session.layers)
+            if (selectedIds.contains(layer.id)) layer,
+        ];
+        final textLayers = [
+          for (final layer in selected)
+            if (layer.kind == LayerKind.text) layer,
+        ];
+        final canConvertOutline =
+            selected.isNotEmpty && textLayers.length == selected.length;
+        final tramerIds = [
+          for (final layer in selected)
+            if (layer.kind != LayerKind.raster) layer.id,
+        ];
+        return BottomPillLayout(
+          children: [
+            SizedBox(
+              width: PillButton.width,
+              child: PillButton(
+                key: const ValueKey('text-convert-outline'),
+                icon: Icons.gesture,
+                tooltip: 'Convertir en contour',
+                active: false,
+                onTap: canConvertOutline
+                    ? () {
+                        for (final layer in textLayers) {
+                          session.convertTextToVector(layer.id);
+                        }
+                        showToast(
+                          context,
+                          'Texte converti en contour vectoriel',
+                        );
+                      }
+                    : null,
+              ),
+            ),
+            SizedBox(
+              width: PillButton.width,
+              child: PillButton(
+                key: const ValueKey('layer-tramer'),
+                icon: Icons.grid_on,
+                tooltip: 'Tramer',
+                active: false,
+                onTap: tramerIds.isEmpty
+                    ? null
+                    : () {
+                        session.tramerLayers(tramerIds);
+                        showToast(
+                          context,
+                          tramerIds.length == 1
+                              ? 'Calque tramé en pixels'
+                              : 'Calques tramés en pixels',
+                        );
+                      },
               ),
             ),
           ],

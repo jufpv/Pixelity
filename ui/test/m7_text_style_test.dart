@@ -98,16 +98,15 @@ void main() {
     expect(find.byKey(const ValueKey('text-weight-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('text-ligatures')), findsOneWidget);
-    expect(find.byKey(const ValueKey('text-convert-outline')), findsOneWidget);
+    expect(find.byKey(const ValueKey('text-convert-outline')), findsNothing);
   });
 
   testWidgets(
-    'pilule Texte : ligatures et conversion en contour, sans slider de position',
+    'pilule Texte : ligatures, sans slider de position ni conversion en contour',
     (tester) async {
       final session = MockSession();
       addTearDown(session.dispose);
       session.addTextLayer(const TextData(content: 'Bonjour', ligatures: true));
-      final textId = session.selectedLayer!.id;
 
       await _pumpEditor(tester, session);
       await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
@@ -125,15 +124,8 @@ void main() {
       await _tapVisible(tester, ligatures);
       expect(session.selectedLayer!.text!.ligatures, isTrue);
 
-      // Convertir en contour : action dans la pilule.
-      await _tapVisible(
-        tester,
-        find.byKey(const ValueKey('text-convert-outline')),
-      );
-      final converted = session.layers.firstWhere((l) => l.id == textId);
-      expect(converted.kind, LayerKind.vector);
-      expect(converted.vector, isNotNull);
-      expect(find.text('Texte converti en contour vectoriel'), findsOneWidget);
+      // Convertir en contour vit dans Sélection de calque, plus dans Texte.
+      expect(find.byKey(const ValueKey('text-convert-outline')), findsNothing);
     },
   );
 

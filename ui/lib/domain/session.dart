@@ -674,6 +674,9 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Convertit un calque texte en calque vectoriel (contour des glyphes).
   void convertTextToVector(String id);
 
+  /// Convertit des calques non Pixel en calques Pixel (« Tramer »).
+  void tramerLayers(Iterable<String> ids);
+
   /// Définit ou efface le style non destructif d'un calque.
   void setLayerStyle(String id, LayerStyleData? style);
 
@@ -1771,6 +1774,10 @@ abstract class PixelitySessionBase extends PixelitySession {
   /// Convertit un calque texte en calque vectoriel (contour des glyphes).
   @override
   void convertTextToVector(String id) {}
+
+  /// Convertit des calques non Pixel en calques Pixel (« Tramer »).
+  @override
+  void tramerLayers(Iterable<String> ids) {}
 
   /// Définit ou efface le style non destructif d'un calque.
   @override

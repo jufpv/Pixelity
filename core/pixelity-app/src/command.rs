@@ -542,6 +542,11 @@ pub enum SessionCommand {
         /// Identifiant du calque texte.
         id: String,
     },
+    /// Convertit des calques non Pixel en calques Pixel (« Tramer »).
+    TramerLayers {
+        /// Identifiants des calques à convertir.
+        layer_ids: Vec<String>,
+    },
     /// Définit ou efface le style non destructif d'un calque.
     SetLayerStyle {
         /// Identifiant du calque.

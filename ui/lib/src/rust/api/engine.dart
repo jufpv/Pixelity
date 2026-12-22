@@ -644,6 +644,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Active ou désactive le magnétisme.
   Future<void> toggleSnap();
 
+  /// Convertit des calques non Pixel en calques Pixel (« Tramer »).
+  Future<void> tramerLayers({required List<String> layerIds});
+
   /// Translate un calque.
   Future<void> translateLayer({
     required String id,

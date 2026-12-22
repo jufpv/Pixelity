@@ -229,6 +229,14 @@ impl GeometryKernel for RenderCpuGeometryKernel {
             data, width, height,
         ))
     }
+
+    fn render_model(
+        &self,
+        model: &DocModel,
+    ) -> pixelity_app::ports::PortResult<pixelity_app::ports::Frame> {
+        let mut renderer = pixelity_render_cpu::CpuRenderer::new();
+        renderer.render_document(model)
+    }
 }
 
 /// Crée une session Rust à l'état de démonstration de M1.
@@ -1620,6 +1628,11 @@ impl SessionHandle {
     /// `font_not_found`…).
     pub fn convert_text_to_vector(&self, id: String) -> Result<(), PixelityError> {
         self.dispatch(SessionCommand::ConvertTextToVector { id })
+    }
+
+    /// Convertit des calques non Pixel en calques Pixel (« Tramer »).
+    pub fn tramer_layers(&self, layer_ids: Vec<String>) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::TramerLayers { layer_ids })
     }
 
     /// Définit ou efface le style non destructif d'un calque.
@@ -4930,6 +4943,89 @@ mod tests {
         let frame = handle.request_viewport(viewport_full(64)).expect("frame");
         assert_eq!(rgba_at(&frame, 64, 8, 8), [255, 0, 0, 255]);
         assert_eq!(rgba_at(&frame, 64, 48, 48), [20, 80, 240, 255]);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn tramer_convertit_vecteur_puis_groupe_en_pixel() {
+        let handle = create_cpu_session().expect("session CPU");
+        small_document(&handle, "Tramer", 64, 64);
+        let mut rect = m7_vector_dto();
+        rect.shape = Some(ShapeGeometryDto {
+            kind: "rectangle".to_string(),
+            x: 4.0,
+            y: 4.0,
+            width: 24.0,
+            height: 24.0,
+            corner_radius: 0.0,
+            sides: 5,
+            inner_ratio: 0.5,
+        });
+        rect.path = VectorPathDto {
+            subpaths: Vec::new(),
+        };
+        rect.fill = Some(FillDto {
+            kind: "solid".to_string(),
+            color_argb: Some(0xFFFF0000),
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        });
+        rect.stroke = None;
+        handle
+            .add_vector_layer(rect.clone(), Some("Rouge".to_string()))
+            .expect("vecteur");
+        let vector_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .tramer_layers(vec![vector_id.clone()])
+            .expect("tramer vecteur");
+        let snapshot = handle.snapshot();
+        let layer = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.id == vector_id)
+            .expect("calque vecteur tramé");
+        assert_eq!(layer.kind, LayerKindDto::Raster);
+        assert!(layer.vector.is_none());
+        assert_eq!(snapshot.history.last().unwrap().label, "Tramer — Rouge");
+        assert_eq!(snapshot.history.last().unwrap().icon, "photo_outlined");
+        let frame = handle.request_viewport(viewport_full(64)).expect("frame");
+        assert_eq!(rgba_at(&frame, 64, 12, 12), [255, 0, 0, 255]);
+        assert_eq!(rgba_at(&frame, 64, 48, 48)[3], 0);
+
+        // Un groupe est composé puis remplacé par un unique calque Pixel.
+        handle
+            .add_vector_layer(rect, Some("Dans groupe".to_string()))
+            .expect("vecteur 2");
+        let child_id = handle.snapshot().selected_layer.unwrap();
+        handle
+            .group_layers(vec![child_id.clone()])
+            .expect("grouper");
+        let group_id = handle
+            .snapshot()
+            .layers
+            .iter()
+            .find(|layer| layer.kind == LayerKindDto::Group)
+            .expect("groupe")
+            .id
+            .clone();
+        handle
+            .tramer_layers(vec![group_id.clone()])
+            .expect("tramer groupe");
+        let snapshot = handle.snapshot();
+        assert!(
+            snapshot.layers.iter().all(|layer| layer.id != child_id),
+            "les enfants fusionnés sont retirés"
+        );
+        let group = snapshot
+            .layers
+            .iter()
+            .find(|layer| layer.id == group_id)
+            .expect("groupe tramé");
+        assert_eq!(group.kind, LayerKindDto::Raster);
+        assert_eq!(snapshot.history.last().unwrap().label, "Tramer — Groupe");
         handle.shutdown();
     }
 

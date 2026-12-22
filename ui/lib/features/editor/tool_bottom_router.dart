@@ -91,15 +91,12 @@ Widget? buildBottomToolPill(
         ),
       ),
       BottomPill(
-        key: const ValueKey('bottom-pill-layer-select-edit'),
-        child: KeyedSubtree(
-          key: const ValueKey('bottom-pill-layer-edit'),
-          child: BottomLayerSelectEditControls(session: session),
-        ),
-      ),
-      BottomPill(
         key: const ValueKey('bottom-pill-booleans'),
         child: BottomShapeBooleanControls(session: session),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-layer-convert'),
+        child: BottomLayerSelectConvertControls(session: session),
       ),
     ]);
   }

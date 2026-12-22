@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
@@ -297,7 +299,7 @@ void main() {
   });
 
   testWidgets(
-    'Sélection de calque ajoute Masquer/Grouper et Dupliquer/Supprimer en pilules séparées',
+    'Sélection de calque regroupe Masquer/Grouper/Dupliquer/Supprimer et ajoute la conversion tout en bas',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -321,28 +323,43 @@ void main() {
       final actions = find.byKey(
         const ValueKey('bottom-pill-layer-select-actions'),
       );
-      final edit = find.byKey(const ValueKey('bottom-pill-layer-select-edit'));
+      final booleans = find.byKey(const ValueKey('bottom-pill-booleans'));
+      final convert = find.byKey(const ValueKey('bottom-pill-layer-convert'));
       expect(modes, findsOneWidget);
       expect(actions, findsOneWidget);
-      expect(edit, findsOneWidget);
+      expect(booleans, findsOneWidget);
+      expect(convert, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-layer-select-edit')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('bottom-pill-layer-edit')),
+        findsNothing,
+      );
       expect(
         find.byKey(const ValueKey('bottom-pill-layer-actions')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('bottom-pill-layer-edit')),
-        findsOneWidget,
-      );
 
-      // Ordre vertical des trois pilules : modes, actions, édition.
+      // Ordre vertical des pilules : modes, actions fusionnées, booléens,
+      // conversion tout en bas.
       final modesY = tester.getCenter(modes).dy;
       final actionsY = tester.getCenter(actions).dy;
-      final editY = tester.getCenter(edit).dy;
+      final booleansY = tester.getCenter(booleans).dy;
+      final convertY = tester.getCenter(convert).dy;
       expect(modesY, lessThan(actionsY));
-      expect(actionsY, lessThan(editY));
+      expect(actionsY, lessThan(booleansY));
+      expect(booleansY, lessThan(convertY));
 
-      // La deuxième pilule contient Masquer puis Grouper.
-      for (final label in const ['Masquer', 'Grouper']) {
+      // La pilule fusionnée contient Masquer, Grouper puis Dupliquer,
+      // Supprimer.
+      for (final label in const [
+        'Masquer',
+        'Grouper',
+        'Dupliquer',
+        'Supprimer',
+      ]) {
         final button = find.descendant(
           of: actions,
           matching: find.byTooltip(label),
@@ -360,34 +377,154 @@ void main() {
           findsNothing,
         );
       }
+      final actionTops = [
+        for (final label in const [
+          'Masquer',
+          'Grouper',
+          'Dupliquer',
+          'Supprimer',
+        ])
+          tester.getTopLeft(find.byTooltip(label)).dy,
+      ];
+      for (var i = 1; i < actionTops.length; i++) {
+        expect(actionTops[i - 1], lessThan(actionTops[i]));
+      }
+
+      // La dernière pilule expose Convertir en contour puis Tramer dessous.
+      final convertButton = find.byKey(const ValueKey('text-convert-outline'));
+      final tramerButton = find.byKey(const ValueKey('layer-tramer'));
       expect(
-        tester.getTopLeft(find.byTooltip('Masquer')).dy,
-        lessThan(tester.getTopLeft(find.byTooltip('Grouper')).dy),
+        find.descendant(of: convert, matching: convertButton),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: convert, matching: tramerButton),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Convertir en contour'), findsOneWidget);
+      expect(find.byTooltip('Tramer'), findsOneWidget);
+      expect(
+        tester.getTopLeft(convertButton).dy,
+        lessThan(tester.getTopLeft(tramerButton).dy),
+      );
+    },
+  );
+
+  testWidgets(
+    'Convertir en contour vit dans Sélection de calque et n\'est actif que pour les calques texte',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-title');
+      session.selectTool('layerSelect');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+      await tester.pumpAndSettle();
+
+      final convertButton = find.byKey(const ValueKey('text-convert-outline'));
+      expect(tester.widget<PillButton>(convertButton).onTap, isNotNull);
+
+      // Un calque non texte désactive la conversion en contour.
+      session.selectLayer('l-bg');
+      await tester.pump();
+      expect(tester.widget<PillButton>(convertButton).onTap, isNull);
+
+      // Sur un calque texte, la conversion crée bien un contour vectoriel.
+      session.selectLayer('l-title');
+      await tester.pump();
+      expect(tester.widget<PillButton>(convertButton).onTap, isNotNull);
+      await tester.tap(convertButton);
+      await tester.pumpAndSettle();
+      final converted = session.layers.firstWhere((l) => l.id == 'l-title');
+      expect(converted.kind, LayerKind.vector);
+      expect(converted.vector, isNotNull);
+      expect(find.text('Texte converti en contour vectoriel'), findsOneWidget);
+      expect(tester.widget<PillButton>(convertButton).onTap, isNull);
+    },
+  );
+
+  testWidgets(
+    'Tramer convertit en Pixel tout calque non Pixel et reste inactif pour un Pixel',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+      session.selectTool('layerSelect');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
+      await tester.pumpAndSettle();
+
+      final tramerButton = find.byKey(const ValueKey('layer-tramer'));
+      // Pixel : bouton inactif.
+      expect(tester.widget<PillButton>(tramerButton).onTap, isNull);
+
+      // Texte -> Pixel.
+      session.selectLayer('l-title');
+      await tester.pump();
+      expect(tester.widget<PillButton>(tramerButton).onTap, isNotNull);
+      await tester.tap(tramerButton);
+      await tester.pumpAndSettle();
+      expect(
+        session.layers.firstWhere((l) => l.id == 'l-title').kind,
+        LayerKind.raster,
+      );
+      expect(tester.widget<PillButton>(tramerButton).onTap, isNull);
+
+      // Réglage -> Pixel.
+      session.selectLayer('l-adjust');
+      await tester.pump();
+      expect(tester.widget<PillButton>(tramerButton).onTap, isNotNull);
+      await tester.tap(tramerButton);
+      await tester.pumpAndSettle();
+      expect(
+        session.layers.firstWhere((l) => l.id == 'l-adjust').kind,
+        LayerKind.raster,
       );
 
-      // La troisième pilule contient Dupliquer puis Supprimer.
-      for (final label in const ['Dupliquer', 'Supprimer']) {
-        final button = find.descendant(
-          of: edit,
-          matching: find.byTooltip(label),
-        );
-        expect(button, findsOneWidget, reason: label);
-        expect(
-          tester.getSize(
-            find.ancestor(of: button, matching: find.byType(PillButton)),
-          ),
-          const Size(40, 40),
-          reason: '$label doit être un bouton standard 40 × 40',
-        );
-        expect(
-          find.descendant(of: edit, matching: find.text(label)),
-          findsNothing,
-        );
-      }
+      // Groupe -> Pixel, ses enfants sont fusionnés dans le calque Pixel.
+      session.selectLayer('l-group');
+      await tester.pump();
+      expect(tester.widget<PillButton>(tramerButton).onTap, isNotNull);
+      await tester.tap(tramerButton);
+      await tester.pumpAndSettle();
       expect(
-        tester.getTopLeft(find.byTooltip('Dupliquer')).dy,
-        lessThan(tester.getTopLeft(find.byTooltip('Supprimer')).dy),
+        session.layers.firstWhere((l) => l.id == 'l-group').kind,
+        LayerKind.raster,
       );
+      expect(session.layers.any((l) => l.id == 'l-cutout'), isFalse);
+
+      // Vecteur -> Pixel.
+      session.addVectorLayer(const VectorData(), name: 'Vecteur');
+      final vectorId = session.selectedLayer!.id;
+      await tester.pump();
+      expect(tester.widget<PillButton>(tramerButton).onTap, isNotNull);
+      await tester.tap(tramerButton);
+      await tester.pumpAndSettle();
+      expect(
+        session.layers.firstWhere((l) => l.id == vectorId).kind,
+        LayerKind.raster,
+      );
+      expect(tester.widget<PillButton>(tramerButton).onTap, isNull);
     },
   );
 

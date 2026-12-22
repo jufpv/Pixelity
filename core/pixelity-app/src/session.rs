@@ -1338,6 +1338,10 @@ impl SessionState {
                 self.convert_text_to_vector(&id)?;
                 Ok(EventKind::Layers)
             }
+            C::TramerLayers { layer_ids } => {
+                self.tramer_layers(&layer_ids)?;
+                Ok(EventKind::Layers)
+            }
             C::SetLayerStyle { id, style } => {
                 self.set_layer_style(&id, style);
                 Ok(EventKind::Layers)
@@ -6388,6 +6392,192 @@ impl SessionState {
             region,
         );
         Ok(())
+    }
+
+    /// Convertit des calques non Pixel en calques Pixel (« Tramer »).
+    ///
+    /// Chaque calque conserve son identité, son ordre, sa transformation et
+    /// ses propriétés de rendu (opacité, fusion, masque, style, effets) ; seul
+    /// son contenu est aplati dans une grille pixel locale. Un groupe est
+    /// rendu avec ses descendants puis ces derniers sont retirés, car leur
+    /// composition vit désormais dans la grille du groupe.
+    fn tramer_layers(&mut self, layer_ids: &[String]) -> Result<(), SessionError> {
+        if self.document.is_none() {
+            return Err(SessionError::new("no_document", "Aucun document ouvert."));
+        }
+        let requested: BTreeSet<String> = layer_ids.iter().cloned().collect();
+        if requested.is_empty() {
+            return Ok(());
+        }
+        let mut old_region = Rect::empty();
+        for layer in &self.layers {
+            if requested.contains(&layer.id) && layer.kind != LayerKind::Raster {
+                old_region = old_region.union(&self.layer_world_bounds(&layer.id));
+            }
+        }
+        let mut converted_names = Vec::new();
+        let mut converted_ids = Vec::new();
+        let mut cursor = 0usize;
+        while cursor < self.layers.len() {
+            let id = self.layers[cursor].id.clone();
+            let kind = self.layers[cursor].kind;
+            if requested.contains(&id) && kind != LayerKind::Raster {
+                self.tramer_layer_in_place(cursor)?;
+                converted_names.push(self.layers[cursor].name.clone());
+                converted_ids.push(id);
+            }
+            cursor += 1;
+        }
+        if converted_ids.is_empty() {
+            return Ok(());
+        }
+        if let Some(selected) = self.selected_layer.clone() {
+            if !self.layers.iter().any(|layer| layer.id == selected) {
+                self.selected_layer = Some(converted_ids[0].clone());
+            }
+        }
+        let mut new_region = Rect::empty();
+        for id in &converted_ids {
+            new_region = new_region.union(&self.layer_world_bounds(id));
+        }
+        let region = old_region.union(&new_region);
+        let region = if region.is_empty() {
+            self.full_source_bounds()
+        } else {
+            region
+        };
+        let label = if converted_names.len() == 1 {
+            format!("Tramer — {}", converted_names[0])
+        } else {
+            format!("Tramer — {} calques", converted_names.len())
+        };
+        self.push_history_region(label, "photo_outlined", region);
+        Ok(())
+    }
+
+    fn tramer_layer_in_place(&mut self, index: usize) -> Result<(), SessionError> {
+        let kind = self.layers[index].kind;
+        let grid = match kind {
+            LayerKind::Raster => return Ok(()),
+            LayerKind::Vector => {
+                let data = self.layers[index].vector.clone().unwrap_or_default();
+                self.geometry
+                    .0
+                    .rasterize_vector(&data, self.source_width, self.source_height)?
+            }
+            LayerKind::Text => {
+                let text = self.layers[index].text.clone().unwrap_or_default();
+                let target_path = text
+                    .path_layer_id
+                    .as_deref()
+                    .and_then(|path_id| {
+                        self.layers.iter().find(|layer| {
+                            layer.id == path_id
+                                && layer.kind == LayerKind::Vector
+                                && layer.vector.is_some()
+                        })
+                    })
+                    .and_then(|layer| layer.vector.as_ref())
+                    .map(|vector| vector.resolved_path());
+                let path = self.geometry.0.text_to_path(&text, target_path.as_ref())?;
+                let vector = VectorData {
+                    shape: None,
+                    path,
+                    fill: Some(Fill::Solid(text.color)),
+                    stroke: None,
+                    fill_rule: FillRule::NonZero,
+                };
+                self.geometry
+                    .0
+                    .rasterize_vector(&vector, self.source_width, self.source_height)?
+            }
+            LayerKind::Group => {
+                let model = self.isolated_group_model(index);
+                let frame = self.geometry.0.render_model(&model)?;
+                let core_frame = pixelity_core::Frame {
+                    width: frame.width,
+                    height: frame.height,
+                    pixels: frame.pixels,
+                    revision: frame.revision,
+                };
+                PixelResolver::grid_from_frame(&core_frame)
+            }
+            LayerKind::Adjustment => {
+                // Un calque de réglage ne porte pas de pixels propres : sa
+                // conversion produit un calque Pixel vide, sans son réglage.
+                TileGrid::new(self.source_width, self.source_height)
+            }
+        };
+        let group_id = self.layers[index].id.clone();
+        if kind == LayerKind::Group {
+            let depth = self.layers[index].depth;
+            let mut end = index + 1;
+            while end < self.layers.len() && self.layers[end].depth > depth {
+                end += 1;
+            }
+            let removed: Vec<String> = self.layers[index + 1..end]
+                .iter()
+                .map(|layer| layer.id.clone())
+                .collect();
+            self.layers.drain(index + 1..end);
+            for removed_id in removed {
+                self.content.clear_layer(&removed_id);
+                self.mask_clips.remove(&removed_id);
+                self.retouch_clone_deltas.remove(&removed_id);
+            }
+        }
+        {
+            let layer = &mut self.layers[index];
+            layer.kind = LayerKind::Raster;
+            layer.vector = None;
+            layer.text = None;
+            layer.adjustment_instance = None;
+            layer.subtitle = Some(format!("{} × {} px", self.source_width, self.source_height));
+        }
+        self.content.set_raster(group_id.clone(), Arc::new(grid));
+        self.mask_clips.remove(&group_id);
+        Ok(())
+    }
+
+    /// Modèle isolé d'un groupe dans son repère local (transformation du
+    /// groupe neutralisée pour être conservée sur le calque Pixel final).
+    fn isolated_group_model(&self, index: usize) -> DocModel {
+        let depth = self.layers[index].depth;
+        let mut end = index + 1;
+        while end < self.layers.len() && self.layers[end].depth > depth {
+            end += 1;
+        }
+        let mut filtered = self.layers[index..end].to_vec();
+        let group = &mut filtered[0];
+        let group_id = group.id.clone();
+        group.transform = Affine::IDENTITY;
+        group.opacity = 1.0;
+        group.blend = "Normal".to_string();
+        group.visible = true;
+        group.locked = false;
+        group.styles = None;
+        group.effects.clear();
+        group.has_mask = false;
+        let mut content = self.content.clone();
+        content.clear_layer(&group_id);
+        let profile = self
+            .document
+            .as_ref()
+            .map(|doc| ColorProfile::parse_label(&doc.color_space).unwrap_or_default())
+            .unwrap_or_default();
+        DocModel::from_layers_with_render(
+            self.source_width,
+            self.source_height,
+            self.source_width,
+            self.source_height,
+            Affine::IDENTITY,
+            profile,
+            &filtered,
+            &content,
+            &self.resolved_adjustments(),
+            self.render_revision,
+        )
+        .with_effect_controls(self.controls.clone())
     }
 
     fn set_layer_style(&mut self, id: &str, style: Option<LayerStyle>) {

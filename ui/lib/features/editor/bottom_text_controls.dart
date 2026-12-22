@@ -172,8 +172,8 @@ String _currentTextAlign(PixelitySession session) {
 }
 
 /// Pilule unique de l'outil Texte : couleur, police, graisse, alignement,
-/// réglages typographiques rapides (corps, interlettrage, interligne),
-/// ligatures et conversion en contour.
+/// réglages typographiques rapides (corps, interlettrage, interligne) et
+/// ligatures.
 class BottomTextControls extends StatefulWidget {
   const BottomTextControls({super.key, required this.session});
 
@@ -295,24 +295,6 @@ class _BottomTextControlsState extends State<BottomTextControls> {
                   tooltip: 'Ligatures',
                   active: layer?.text?.ligatures ?? true,
                   onTap: () => _toggleTextLigatures(session),
-                ),
-              ),
-              SizedBox(
-                width: PillButton.width,
-                child: PillButton(
-                  key: const ValueKey('text-convert-outline'),
-                  icon: Icons.gesture,
-                  tooltip: 'Convertir en contour',
-                  active: false,
-                  onTap: layer == null
-                      ? null
-                      : () {
-                          session.convertTextToVector(layer.id);
-                          showToast(
-                            context,
-                            'Texte converti en contour vectoriel',
-                          );
-                        },
                 ),
               ),
             ],

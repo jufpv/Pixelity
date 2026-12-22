@@ -124,10 +124,7 @@ void main() {
       expect(find.byKey(const ValueKey('text-edit-button')), findsNothing);
       expect(find.byTooltip('Plus d\'options'), findsNothing);
       expect(find.byKey(const ValueKey('text-ligatures')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('text-convert-outline')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('text-convert-outline')), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
     },
   );
@@ -160,17 +157,18 @@ void main() {
     await tester.pumpAndSettle();
 
     // Une seule pilule regroupe couleur, police, graisse, alignement,
-    // réglages typographiques, ligatures et conversion en contour ; les 4
-    // options d'alignement ne s'affichent qu'après appui sur le bouton dédié.
+    // réglages typographiques et ligatures ; les 4 options d'alignement ne
+    // s'affichent qu'après appui sur le bouton dédié. La conversion en contour
+    // vit dans Sélection de calque.
     expect(find.byType(BottomPill), findsOneWidget);
     final textPill = find.byKey(const ValueKey('bottom-pill-text'));
     expect(textPill, findsOneWidget);
     expect(tester.getSize(textPill).width, 46);
-    expect(tester.getSize(textPill).height, 9 * 40 + 6);
+    expect(tester.getSize(textPill).height, 8 * 40 + 6);
     expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('text-edit-button')), findsNothing);
     expect(find.byKey(const ValueKey('text-ligatures')), findsOneWidget);
-    expect(find.byKey(const ValueKey('text-convert-outline')), findsOneWidget);
+    expect(find.byKey(const ValueKey('text-convert-outline')), findsNothing);
     for (final key in const [
       'text-align-left',
       'text-align-center',
@@ -178,25 +176,6 @@ void main() {
       'text-align-justify',
     ]) {
       expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
-    }
-    final convertCenter = tester.getCenter(
-      find.byKey(const ValueKey('text-convert-outline')),
-    );
-    for (final key in const [
-      'control-color-tool:text-color',
-      'text-font-button',
-      'text-weight-button',
-      'text-align-button',
-      'control-slider-tool:text-size',
-      'control-slider-tool:text-tracking',
-      'control-slider-tool:text-lineHeight',
-      'text-ligatures',
-    ]) {
-      expect(
-        convertCenter.dy,
-        greaterThan(tester.getCenter(find.byKey(ValueKey(key))).dy),
-        reason: 'Convertir en contour doit être sous $key',
-      );
     }
 
     final sizeTrigger = find.byKey(

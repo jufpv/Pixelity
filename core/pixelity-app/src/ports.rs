@@ -266,6 +266,17 @@ pub trait GeometryKernel: Send + Sync {
             "Rastérisation vectorielle indisponible sans adaptateur géométrique.",
         ))
     }
+
+    /// Compose un modèle isolé (calque ou groupe) en RGBA8 non prémultiplié.
+    ///
+    /// Utilisé par « Tramer » pour convertir en pixels les calques vectoriels,
+    /// texte, groupes ou réglages sans dupliquer le moteur de rendu.
+    fn render_model(&self, _model: &DocModel) -> PortResult<Frame> {
+        Err(SessionError::new(
+            "render_unavailable",
+            "Rendu d'un calque isolé indisponible sans adaptateur de rendu.",
+        ))
+    }
 }
 
 /// Implémentation par défaut : aucune opération géométrique avancée.

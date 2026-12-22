@@ -2496,6 +2496,73 @@ class MockSession extends PixelitySessionBase {
   }
 
   @override
+  void tramerLayers(Iterable<String> ids) {
+    final requested = ids.toSet();
+    if (requested.isEmpty) return;
+    final convertedIds = <String>[];
+    final convertedNames = <String>[];
+    var index = 0;
+    while (index < _layers.length) {
+      final layer = _layers[index];
+      if (!requested.contains(layer.id) || layer.kind == LayerKind.raster) {
+        index++;
+        continue;
+      }
+      if (layer.kind == LayerKind.group) {
+        final depth = layer.depth;
+        var end = index + 1;
+        while (end < _layers.length && _layers[end].depth > depth) {
+          end++;
+        }
+        _layers.removeRange(index + 1, end);
+      }
+      final width = layer.width > 0 ? layer.width : (_document?.width ?? 0);
+      final height = layer.height > 0 ? layer.height : (_document?.height ?? 0);
+      final converted = PixelityLayer(
+        id: layer.id,
+        name: layer.name,
+        kind: LayerKind.raster,
+        opacity: layer.opacity,
+        blend: layer.blend,
+        visible: layer.visible,
+        locked: layer.locked,
+        hasMask: layer.hasMask,
+        depth: layer.depth,
+        subtitle: '$width × $height px',
+        expanded: layer.expanded,
+        transform: layer.transform,
+        styles: layer.styles,
+        effects: [
+          for (final fx in layer.effects)
+            EffectInstance(
+              id: fx.id,
+              effectId: fx.effectId,
+              enabled: fx.enabled,
+            ),
+        ],
+        boundsX: layer.boundsX,
+        boundsY: layer.boundsY,
+        width: width,
+        height: height,
+      );
+      _layers[index] = converted;
+      convertedIds.add(converted.id);
+      convertedNames.add(converted.name);
+      index++;
+    }
+    if (convertedIds.isEmpty) return;
+    if (_selectedLayerId != null &&
+        !_layers.any((layer) => layer.id == _selectedLayerId)) {
+      _selectedLayerId = convertedIds.first;
+    }
+    final label = convertedNames.length == 1
+        ? 'Tramer — ${convertedNames.first}'
+        : 'Tramer — ${convertedNames.length} calques';
+    pushHistory(label, Icons.photo_outlined);
+    notifyListeners();
+  }
+
+  @override
   void setLayerStyle(String id, LayerStyleData? style) {
     final l = _layer(id);
     if (l == null) return;
