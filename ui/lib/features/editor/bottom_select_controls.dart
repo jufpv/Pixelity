@@ -11,9 +11,27 @@ import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
 import 'tool_choice_switch.dart';
 
+Map<String, Widget Function(Color)> _blenderSelectModeIconBuilders() => {
+  'Nouveau': (color) => BlenderSelectIcon(
+    kind: BlenderSelectIconKind.selectSet,
+    size: 18,
+    color: color,
+  ),
+  'Ajouter': (color) => BlenderSelectIcon(
+    kind: BlenderSelectIconKind.selectExtend,
+    size: 18,
+    color: color,
+  ),
+  'Soustraire': (color) => BlenderSelectIcon(
+    kind: BlenderSelectIconKind.selectSubtract,
+    size: 18,
+    color: color,
+  ),
+};
+
 /// Interrupteur segmenté en tête de l'outil Sélection : forme de sélection
 /// Rectangle ou Couleur. La forme Couleur partage ensuite exactement les
-/// contrôles de mode (=, +, -) et les actions de la sélection.
+/// contrôles de mode et les actions de la sélection.
 class BottomSelectShapeSwitch extends StatelessWidget {
   const BottomSelectShapeSwitch({super.key, required this.session});
 
@@ -36,8 +54,9 @@ class BottomSelectShapeSwitch extends StatelessWidget {
   }
 }
 
-/// Contrôles de l'outil Sélection dans la pilule du bas : modes (=, +, -) et
-/// actions contextuelles en boutons standard de pilule, icônes seules.
+/// Contrôles de l'outil Sélection dans la pilule du bas : modes Blender
+/// (select_set, select_extend, select_subtract) et actions contextuelles en
+/// boutons standard de pilule, icônes seules.
 class BottomSelectControls extends StatelessWidget {
   const BottomSelectControls({super.key, required this.session});
 
@@ -69,6 +88,7 @@ class BottomSelectControls extends StatelessWidget {
                 ownerId: _ownerId,
                 control: mode,
                 icons: const {},
+                iconBuilders: _blenderSelectModeIconBuilders(),
               ),
             for (final spec in actions)
               SizedBox(
@@ -113,23 +133,7 @@ class BottomLayerSelectControls extends StatelessWidget {
       ownerId: 'tool:$layerSelectToolId',
       control: mode,
       icons: const {},
-      iconBuilders: {
-        'Nouveau': (color) => BlenderSelectIcon(
-          kind: BlenderSelectIconKind.selectSet,
-          size: 18,
-          color: color,
-        ),
-        'Ajouter': (color) => BlenderSelectIcon(
-          kind: BlenderSelectIconKind.selectExtend,
-          size: 18,
-          color: color,
-        ),
-        'Soustraire': (color) => BlenderSelectIcon(
-          kind: BlenderSelectIconKind.selectSubtract,
-          size: 18,
-          color: color,
-        ),
-      },
+      iconBuilders: _blenderSelectModeIconBuilders(),
     );
   }
 }

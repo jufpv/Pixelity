@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/blender_select_icons.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
 
@@ -252,10 +253,19 @@ void main() {
         const ValueKey('control-choice-tool:select-mode'),
       );
       expect(modeChoice, findsOneWidget);
-      for (final icon in const [Icons.drag_handle, Icons.add, Icons.remove]) {
+      final modeIcons = find.descendant(
+        of: modeChoice,
+        matching: find.byType(BlenderSelectIcon),
+      );
+      expect(modeIcons, findsNWidgets(3));
+      for (final (index, kind) in const [
+        BlenderSelectIconKind.selectSet,
+        BlenderSelectIconKind.selectExtend,
+        BlenderSelectIconKind.selectSubtract,
+      ].indexed) {
         expect(
-          find.descendant(of: modeChoice, matching: find.byIcon(icon)),
-          findsOneWidget,
+          tester.widget<BlenderSelectIcon>(modeIcons.at(index)).kind,
+          kind,
         );
       }
       expect(

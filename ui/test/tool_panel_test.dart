@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/blender_select_icons.dart';
 import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/layer_select_icon.dart';
 import 'package:pixelity/core/theme.dart';
@@ -702,6 +703,13 @@ void main() {
     await tester.pumpAndSettle();
     final selectRailButton = find.byKey(const ValueKey('rail-tool-select'));
     expect(selectRailButton, findsOneWidget);
+    final selectToolIcon = tester.widget<BlenderSelectIcon>(
+      find.descendant(
+        of: selectRailButton,
+        matching: find.byType(BlenderSelectIcon),
+      ),
+    );
+    expect(selectToolIcon.kind, BlenderSelectIconKind.selectSet);
     for (final legacy in ['selectRect', 'selectEllipse', 'lasso', 'polygon']) {
       expect(find.byKey(ValueKey('rail-tool-$legacy')), findsNothing);
     }
@@ -758,16 +766,19 @@ void main() {
     );
     expect(modeChoice, findsOneWidget);
     expect(find.text('Mode'), findsNothing);
-    for (final icon in const [Icons.drag_handle, Icons.add, Icons.remove]) {
-      expect(
-        find.descendant(of: modeChoice, matching: find.byIcon(icon)),
-        findsOneWidget,
-      );
-    }
-    final addMode = find.descendant(
+    final modeIcons = find.descendant(
       of: modeChoice,
-      matching: find.byIcon(Icons.add),
+      matching: find.byType(BlenderSelectIcon),
     );
+    expect(modeIcons, findsNWidgets(3));
+    for (final (index, kind) in const [
+      BlenderSelectIconKind.selectSet,
+      BlenderSelectIconKind.selectExtend,
+      BlenderSelectIconKind.selectSubtract,
+    ].indexed) {
+      expect(tester.widget<BlenderSelectIcon>(modeIcons.at(index)).kind, kind);
+    }
+    final addMode = modeIcons.at(1);
     await tester.ensureVisible(addMode);
     await tester.pumpAndSettle();
     await tester.tap(addMode);

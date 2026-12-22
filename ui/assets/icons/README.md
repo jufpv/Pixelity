@@ -26,5 +26,7 @@
   `4a01b11e06460c9c1c2e1e0e1f92e2f2fe4a6cba`) :
   https://projects.blender.org/blender/blender/src/branch/main/release/datafiles/icons_svg
 - Licence : GNU GPL (Blender, voir `COPYING` du dépôt source).
-- Utilisées dans l'outil **Sélection de calque** pour les modes Nouveau
-  (`select_set`), Ajouter (`select_extend`) et Soustraire (`select_subtract`).
+- Utilisées dans l'outil **Sélection de calque** et dans les modes de
+  **Sélection de pixels** : Nouveau (`select_set`), Ajouter (`select_extend`) et
+  Soustraire (`select_subtract`). `select_set` sert aussi d'icône à l'outil
+  **Sélection**.

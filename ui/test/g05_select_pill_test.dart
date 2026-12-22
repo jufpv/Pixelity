@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/blender_select_icons.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
 import 'package:pixelity/domain/session.dart';
@@ -62,7 +65,7 @@ void main() {
 
   group('BottomSelectControls', () {
     testWidgets(
-      'n\'affiche que le mode en icônes (=, +, -) et les actions restantes',
+      'n\'affiche que le mode en icônes Blender et les actions restantes',
       (tester) async {
         _useSurface(tester, const Size(2200, 1000));
         final session = MockSession();
@@ -92,36 +95,41 @@ void main() {
           expect(find.byTooltip(hidden), findsOneWidget);
         }
         final modeIcons = {
-          'Nouveau': Icons.drag_handle,
-          'Ajouter': Icons.add,
-          'Soustraire': Icons.remove,
+          'Nouveau': BlenderSelectIconKind.selectSet,
+          'Ajouter': BlenderSelectIconKind.selectExtend,
+          'Soustraire': BlenderSelectIconKind.selectSubtract,
         };
         for (final entry in modeIcons.entries) {
-          expect(
-            find.descendant(
-              of: modeControl,
-              matching: find.byIcon(entry.value),
-            ),
-            findsOneWidget,
-            reason: 'Icône du mode ${entry.key}',
+          final icon = tester.widget<BlenderSelectIcon>(
+            find
+                .descendant(
+                  of: modeControl,
+                  matching: find.byType(BlenderSelectIcon),
+                )
+                .at(modeIcons.keys.toList().indexOf(entry.key)),
           );
+          expect(icon.kind, entry.value, reason: 'Icône du mode ${entry.key}');
         }
         final modeSpec = spec('mode');
         expect(modeSpec.options, ['Nouveau', 'Ajouter', 'Soustraire']);
         expect(session.choiceValue('tool:select', modeSpec), 'Nouveau');
-        final addIcon = find.descendant(
-          of: modeControl,
-          matching: find.byIcon(Icons.add),
-        );
+        final addIcon = find
+            .descendant(
+              of: modeControl,
+              matching: find.byType(BlenderSelectIcon),
+            )
+            .at(1);
         await tester.ensureVisible(addIcon);
         await tester.pumpAndSettle();
         await tester.tap(addIcon);
         await tester.pumpAndSettle();
         expect(session.choiceValue('tool:select', modeSpec), 'Ajouter');
-        final removeIcon = find.descendant(
-          of: modeControl,
-          matching: find.byIcon(Icons.remove),
-        );
+        final removeIcon = find
+            .descendant(
+              of: modeControl,
+              matching: find.byType(BlenderSelectIcon),
+            )
+            .at(2);
         await tester.tap(removeIcon);
         await tester.pumpAndSettle();
         expect(session.choiceValue('tool:select', modeSpec), 'Soustraire');
