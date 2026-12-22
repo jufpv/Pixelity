@@ -279,7 +279,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('draw-more-window')), findsNothing);
 
-      // Réglages regroupés dans l'ordre : type, taille, opacité, dureté, couleur.
+      // Réglages regroupés dans l'ordre : type, taille, couleur, opacité, dureté.
       final mainPill = find.byKey(const ValueKey('bottom-pill-draw'));
       final typeSelector = find.byKey(const ValueKey('brush-type-selector'));
       final sizeTrigger = find.byKey(
@@ -297,9 +297,9 @@ void main() {
       final ordered = [
         typeSelector,
         sizeTrigger,
+        colorTrigger,
         opacityTrigger,
         hardnessTrigger,
-        colorTrigger,
       ];
       for (final finder in ordered) {
         expect(

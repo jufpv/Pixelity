@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'pointer_cursor_icon.dart';
 
-/// Icône de l'outil Sélection de calque : tracé de calques en haut à gauche,
-/// flèche actuelle légèrement plus petite calée en bas à droite, en
-/// superposition des calques.
+/// Icône de l'outil Sélection de calque : tracé de calques agrandi en haut à
+/// gauche, flèche actuelle agrandie calée en bas à droite, les deux se
+/// superposant davantage.
 class LayerSelectIcon extends StatelessWidget {
   const LayerSelectIcon({super.key, required this.size, required this.color});
 
@@ -32,33 +32,35 @@ class _LayerSelectPainter extends CustomPainter {
     canvas.save();
     canvas.scale(scale, scale);
 
-    // Calques : losange supérieur et deux chevrons empilés, en haut à gauche.
+    // Calques : losange supérieur et deux chevrons empilés, agrandis en haut
+    // à gauche pour occuper davantage l'icône.
     final layers = Path()
-      ..moveTo(8.2, 2.2)
-      ..lineTo(14.8, 5.5)
-      ..lineTo(8.2, 8.8)
-      ..lineTo(1.6, 5.5)
+      ..moveTo(8.6, 1.2)
+      ..lineTo(16.0, 5.0)
+      ..lineTo(8.6, 8.8)
+      ..lineTo(1.2, 5.0)
       ..close()
-      ..moveTo(2.0, 8.4)
-      ..lineTo(8.2, 11.5)
-      ..lineTo(14.4, 8.4)
-      ..moveTo(2.0, 11.2)
-      ..lineTo(8.2, 14.3)
-      ..lineTo(14.4, 11.2);
+      ..moveTo(1.6, 8.5)
+      ..lineTo(8.6, 12.1)
+      ..lineTo(15.6, 8.5)
+      ..moveTo(1.6, 11.6)
+      ..lineTo(8.6, 15.2)
+      ..lineTo(15.6, 11.6);
     canvas.drawPath(
       layers,
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.55
+        ..strokeWidth = 1.65
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
 
-    // Flèche actuelle intacte, réduite et superposée en bas à droite.
-    final arrowScale = 11.8 / 329.458;
+    // Flèche actuelle intacte, agrandie et superposée davantage en bas à
+    // droite.
+    final arrowScale = 12.8 / 329.458;
     canvas.save();
-    canvas.translate(11.54, 11.06);
+    canvas.translate(10.2, 9.8);
     canvas.scale(arrowScale, arrowScale);
     canvas.drawPath(pointerCursorPath(), Paint()..color = color);
     canvas.restore();

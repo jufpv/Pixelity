@@ -299,6 +299,9 @@ void main() {
       _useSurface(tester, const Size(1200, 900));
       final session = MockSession();
       addTearDown(session.dispose);
+      // Le rognage ne gère pas les calques texte : on sélectionne ici le
+      // calque raster pour valider un rognage réel.
+      session.selectLayer('l-bg');
 
       await tester.pumpWidget(
         MaterialApp(

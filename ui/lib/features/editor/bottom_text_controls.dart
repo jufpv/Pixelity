@@ -231,6 +231,13 @@ class _BottomTextControlsState extends State<BottomTextControls> {
                     },
                   ),
                 ),
+              _BottomTextSliderButtons(
+                session: session,
+                ownerId: _textOwnerId,
+                controlIds: const ['size'],
+                icons: const {'size': Icons.format_size},
+                keyPrefix: 'text',
+              ),
               SizedBox(
                 width: PillButton.width,
                 child: PillButton(
@@ -255,9 +262,8 @@ class _BottomTextControlsState extends State<BottomTextControls> {
               _BottomTextSliderButtons(
                 session: session,
                 ownerId: _textOwnerId,
-                controlIds: const ['size', 'tracking', 'lineHeight'],
+                controlIds: const ['tracking', 'lineHeight'],
                 icons: const {
-                  'size': Icons.format_size,
                   'tracking': Icons.space_bar,
                   'lineHeight': Icons.format_line_spacing,
                 },

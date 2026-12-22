@@ -2634,7 +2634,11 @@ class _CanvasPaneState extends State<CanvasPane> {
     return null;
   }
 
-  _ArrangeHandle? _hitTestArrangeHandle(PixelitySession session, Offset point) {
+  _ArrangeHandle? _hitTestArrangeHandle(
+    PixelitySession session,
+    Offset point, {
+    bool includeRotate = true,
+  }) {
     final layer = session.selectedLayer;
     if (layer == null || layer.isGroup || layer.locked || !layer.visible) {
       return null;
@@ -2655,7 +2659,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     final rotationHandle = outward.distance > 0
         ? topMid + outward / outward.distance * (18 / scale)
         : topMid + Offset(0, -18 / scale);
-    if ((point - rotationHandle).distance <= rotationTolerance) {
+    if (includeRotate &&
+        (point - rotationHandle).distance <= rotationTolerance) {
       return _ArrangeHandle.rotate;
     }
     final corners = <(_ArrangeHandle, Offset)>[
@@ -3406,10 +3411,16 @@ class _CanvasPaneState extends State<CanvasPane> {
         origin.dy + canvasSize.height >= viewport.height + shadowMargin;
     final draftRect = _draftRect();
     final layerBandRect = _layerBandRect();
+    final textToolHandles =
+        session.activeToolId == 'text' &&
+        selectedLayer?.kind == LayerKind.text &&
+        session.selectedLayerIds.length <= 1 &&
+        selectedLayer!.visible &&
+        !selectedLayer.locked;
     final selectedLayerOutlines = <Rect>[];
     if (session.activeToolId == catalog.layerSelectToolId ||
         session.activeToolId == 'hand' ||
-        session.activeToolId == 'text' ||
+        (session.activeToolId == 'text' && !textToolHandles) ||
         session.activeToolId == 'draw' ||
         session.selectedLayerIds.length > 1) {
       for (final layer in session.layers) {
@@ -3431,8 +3442,8 @@ class _CanvasPaneState extends State<CanvasPane> {
         ? _hoverDoc
         : null;
     final handles =
-        session.activeToolId == 'arrange' &&
-        !_isWarpMode(session) &&
+        ((session.activeToolId == 'arrange' && !_isWarpMode(session)) ||
+            textToolHandles) &&
         session.selectedLayerIds.length <= 1 &&
         selectedLayer != null &&
         !selectedLayer.locked &&
@@ -3482,6 +3493,7 @@ class _CanvasPaneState extends State<CanvasPane> {
                   docWidth: doc.width.toDouble(),
                   docHeight: doc.height.toDouble(),
                   handles: handles,
+                  showRotateHandle: session.activeToolId != 'text',
                   handleBounds: selectedBounds,
                   handleTransform:
                       session.activeToolId == 'arrange' &&
@@ -3997,6 +4009,43 @@ class _CanvasPaneState extends State<CanvasPane> {
       return;
     }
     if (tool == 'text') {
+      final selected = session.selectedLayer;
+      final selectedBounds = _layerContentBounds(session, selected);
+      if (selected != null &&
+          selected.kind == LayerKind.text &&
+          selected.visible &&
+          !selected.locked &&
+          session.selectedLayerIds.length <= 1 &&
+          selectedBounds != null) {
+        // Un appui à l'intérieur de la zone continue d'éditer le texte ; les
+        // poignées ne prennent la main que sur le cadre ou à l'extérieur.
+        final interiorPadding = 8 / _safeDisplayScale;
+        final local = selected.transform.inversePoint(point);
+        final insideText =
+            local != null &&
+            selectedBounds.width > interiorPadding * 2 &&
+            selectedBounds.height > interiorPadding * 2 &&
+            selectedBounds.deflate(interiorPadding).contains(local);
+        final handle = insideText
+            ? null
+            : _hitTestArrangeHandle(session, point, includeRotate: false);
+        if (handle != null && handle != _ArrangeHandle.move) {
+          _endInlineTextEdit();
+          _pointerTool = 'arrange';
+          _arrangeStart = point;
+          _arrangeDelta = Offset.zero;
+          _arrangeLayerId = selected.id;
+          _arrangeHandle = handle;
+          _arrangeStartBounds = selectedBounds;
+          _arrangeStartTransform = selected.transform;
+          _arrangePreviewTransform = null;
+          _textFrameResizeId = selected.id;
+          _textFramePreview = selectedBounds;
+          session.beginTextFrameResize(selected.id);
+          if (mounted) setState(() {});
+          return;
+        }
+      }
       _pointerTool = tool;
       return;
     }
@@ -5068,6 +5117,7 @@ class _OverlayPainter extends CustomPainter {
     required this.docWidth,
     required this.docHeight,
     required this.handles,
+    this.showRotateHandle = true,
     required this.handleTransform,
     this.handleBounds,
     required this.accent,
@@ -5095,6 +5145,7 @@ class _OverlayPainter extends CustomPainter {
   final double docWidth;
   final double docHeight;
   final bool handles;
+  final bool showRotateHandle;
   final LayerTransform handleTransform;
   final Rect? handleBounds;
   final Color accent;
@@ -5688,12 +5739,16 @@ class _OverlayPainter extends CustomPainter {
         ..strokeWidth = 1.2;
       final topMid = (corners[0] + corners[1]) / 2;
       final center = (corners[0] + corners[2]) / 2;
-      final outward = topMid - center;
-      final length = outward.distance;
-      final rot = length > 0
-          ? topMid + outward / length * 18
-          : Offset(topMid.dx, topMid.dy - 18);
-      canvas.drawLine(topMid, rot, border);
+      if (showRotateHandle) {
+        final outward = topMid - center;
+        final length = outward.distance;
+        final rot = length > 0
+            ? topMid + outward / length * 18
+            : Offset(topMid.dx, topMid.dy - 18);
+        canvas.drawLine(topMid, rot, border);
+        canvas.drawCircle(rot, 4.5, handle);
+        canvas.drawCircle(rot, 4.5, handleBorder);
+      }
       final points = <Offset>[
         ...corners,
         (corners[0] + corners[1]) / 2,
@@ -5706,8 +5761,6 @@ class _OverlayPainter extends CustomPainter {
         canvas.drawRect(r, handle);
         canvas.drawRect(r, handleBorder);
       }
-      canvas.drawCircle(rot, 4.5, handle);
-      canvas.drawCircle(rot, 4.5, handleBorder);
     }
   }
 
@@ -5809,6 +5862,7 @@ class _OverlayPainter extends CustomPainter {
       old.brushCursor != brushCursor ||
       old.brushRadiusDoc != brushRadiusDoc ||
       old.handles != handles ||
+      old.showRotateHandle != showRotateHandle ||
       !_sameTransform(old.handleTransform, handleTransform) ||
       old.handleBounds != handleBounds ||
       old.shapeDraft != shapeDraft ||

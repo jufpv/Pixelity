@@ -28,7 +28,7 @@ String _drawMode(PixelitySession session) {
 }
 
 /// Pilule des réglages principaux de l'outil Dessin, dans l'ordre : type de
-/// pinceau, taille, opacité, dureté puis couleur. Flux, stabilisation et
+/// pinceau, taille, couleur, opacité puis dureté. Flux, stabilisation et
 /// espacement restent stockés dans la session mais sont portés par le type
 /// de pinceau choisi et masqués ici.
 class BottomDrawControls extends StatelessWidget {
@@ -50,7 +50,19 @@ class BottomDrawControls extends StatelessWidget {
               BrushTypeSelector(session: session),
               BottomDrawSlidersControls(
                 session: session,
-                controlIds: const ['size', 'opacity', 'hardness'],
+                controlIds: const ['size'],
+                zoom: zoom,
+              ),
+              if (color != null)
+                BottomOptionColorButton(
+                  session: session,
+                  ownerId: _drawOwnerId,
+                  control: color,
+                  icon: Icons.brush,
+                ),
+              BottomDrawSlidersControls(
+                session: session,
+                controlIds: const ['opacity', 'hardness'],
                 zoom: zoom,
               ),
             ] else if (color != null)
@@ -65,13 +77,6 @@ class BottomDrawControls extends StatelessWidget {
                 session: session,
                 controlIds: const ['opacity'],
                 zoom: zoom,
-              ),
-            if (!fillMode && color != null)
-              BottomOptionColorButton(
-                session: session,
-                ownerId: _drawOwnerId,
-                control: color,
-                icon: Icons.brush,
               ),
           ],
         );

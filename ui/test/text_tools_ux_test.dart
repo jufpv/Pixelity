@@ -178,8 +178,23 @@ void main() {
       expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
     }
 
+    // Corps est placé juste sous la couleur, avant police/graisse.
+    final colorButton = find.byKey(
+      const ValueKey('control-color-tool:text-color'),
+    );
     final sizeTrigger = find.byKey(
       const ValueKey('control-slider-tool:text-size'),
+    );
+    final fontButton = find.byKey(const ValueKey('text-font-button'));
+    expect(colorButton, findsOneWidget);
+    expect(sizeTrigger, findsOneWidget);
+    expect(
+      tester.getCenter(colorButton).dy,
+      lessThan(tester.getCenter(sizeTrigger).dy),
+    );
+    expect(
+      tester.getCenter(sizeTrigger).dy,
+      lessThan(tester.getCenter(fontButton).dy),
     );
     await tester.tap(sizeTrigger);
     await tester.pumpAndSettle();

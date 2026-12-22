@@ -567,4 +567,70 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'l’outil Texte affiche le cadre de redimensionnement et permet de modifier la zone',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 400);
+      addTearDown(tester.view.reset);
+      final session = _InteractiveMockSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Texte', width: 100, height: 100),
+      );
+      session.addTextLayer(
+        const TextData(
+          content: 'Bonjour',
+          fontFamily: 'Inter',
+          fontSize: 18,
+          x: 10,
+          y: 10,
+          boxWidth: 40,
+          boxHeight: 30,
+        ),
+      );
+      session.selectTool('text');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Offset screenOf(Offset doc) {
+        final origin = tester.getTopLeft(find.byType(CanvasPane));
+        return origin + Offset(28 + doc.dx * 3.44, 28 + doc.dy * 3.44);
+      }
+
+      final overlay = tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('canvas-overlay')),
+      );
+      final painter = overlay.painter as dynamic;
+      expect(painter.handles, isTrue);
+      expect(painter.showRotateHandle, isFalse);
+      expect(painter.selectedLayerOutlines, isEmpty);
+      final bounds = painter.handleBounds as Rect?;
+      expect(bounds, isNotNull);
+      expect(bounds!.width, 40);
+
+      final handle = screenOf(const Offset(50, 25));
+      final target = screenOf(const Offset(80, 25));
+      await tester.dragFrom(handle, target - handle);
+      await tester.pumpAndSettle();
+
+      final layer = session.selectedLayer!;
+      expect(layer.text!.boxWidth, closeTo(70, 1));
+      expect(layer.text!.boxHeight, closeTo(30, 1));
+      expect(layer.transform, LayerTransform.identity);
+      expect(find.byKey(const ValueKey('text-inline-field')), findsNothing);
+      expect(
+        session.history.last.label,
+        startsWith('Redimensionner le texte —'),
+      );
+    },
+  );
 }

@@ -1268,7 +1268,7 @@ void main() {
 
       // Contrôles présents dans les pilules du bas : le switch est seul dans
       // sa pilule, les réglages principaux sont regroupés dans l'ordre
-      // type de pinceau / taille / opacité / dureté / couleur.
+      // type de pinceau / taille / couleur / opacité / dureté.
       expect(find.byKey(const ValueKey('draw-mode-switch')), findsOneWidget);
       for (final mode in const [
         'Peinture',
@@ -1293,9 +1293,9 @@ void main() {
       final orderedMain = [
         find.byKey(const ValueKey('brush-type-selector')),
         find.byKey(const ValueKey('control-slider-tool:draw-size')),
+        find.byKey(const ValueKey('control-color-tool:draw-color')),
         find.byKey(const ValueKey('control-slider-tool:draw-opacity')),
         find.byKey(const ValueKey('control-slider-tool:draw-hardness')),
-        find.byKey(const ValueKey('control-color-tool:draw-color')),
       ];
       for (final finder in orderedMain) {
         expect(
