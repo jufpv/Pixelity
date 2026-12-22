@@ -126,18 +126,47 @@ Widget? buildBottomToolPill(
   if (tool.id == 'photo') {
     return zone([
       BottomPill(
-        key: const ValueKey('bottom-pill-photo'),
-        child: BottomPhotoOptionsControls(
-          onEffects: onEffects,
-          onPanel: onPanel,
-          activePanels: activePanels,
+        key: const ValueKey('bottom-pill-photo-effects'),
+        child: BottomPhotoPanelButton(
+          controlId: 'effects',
+          panelId: 'Effets',
+          icon: Icons.auto_awesome,
+          tooltipKey: 'effects',
+          active: activePanels.contains('Effets'),
+          onTap: onEffects,
+        ),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-photo-styles'),
+        child: BottomPhotoPanelButton(
+          controlId: 'styles',
+          panelId: 'Styles',
+          icon: Icons.style_outlined,
+          tooltipKey: 'moreStyles',
+          active: activePanels.contains('Styles'),
+          onTap: onPanel == null ? null : () => onPanel('Styles'),
+        ),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-photo-automatic'),
+        child: BottomPhotoPanelButton(
+          controlId: 'automatic',
+          panelId: 'Automatique',
+          icon: Icons.auto_fix_high,
+          tooltipKey: 'moreAuto',
+          active: activePanels.contains('Automatique'),
+          onTap: onPanel == null ? null : () => onPanel('Automatique'),
         ),
       ),
       BottomPill(
         key: const ValueKey('bottom-pill-photo-settings'),
-        child: BottomPhotoSettingsControls(
-          onPanel: onPanel,
-          activePanels: activePanels,
+        child: BottomPhotoPanelButton(
+          controlId: 'settings',
+          panelId: 'Réglages',
+          icon: Icons.tune,
+          tooltipKey: 'settings',
+          active: activePanels.contains('Réglages'),
+          onTap: onPanel == null ? null : () => onPanel('Réglages'),
         ),
       ),
     ]);

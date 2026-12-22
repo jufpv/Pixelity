@@ -474,7 +474,7 @@ const List<ToolSpec> tools = [
         id: 'styles',
         label: 'Styles',
         kind: ControlKind.action,
-        icon: Icons.auto_awesome,
+        icon: Icons.style_outlined,
         iconOnly: true,
       ),
       ControlSpec(

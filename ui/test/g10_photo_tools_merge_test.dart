@@ -149,29 +149,41 @@ void main() {
       );
     }
 
-    // Le bouton Photo ouvre ses options (Effets, Styles, Automatique) dans
-    // la première pilule, puis Réglages seul dans la pilule inférieure.
+    // Le bouton Photo éclate ses 4 options en 4 pilules d'un bouton chacune.
     await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
     await tester.pumpAndSettle();
-    final photoOptions = find.byKey(const ValueKey('bottom-pill-photo'));
-    expect(photoOptions, findsOneWidget);
-    for (final panelId in const ['Effets', 'Styles', 'Automatique']) {
+    const photoPills = {
+      'bottom-pill-photo-effects': 'Effets',
+      'bottom-pill-photo-styles': 'Styles',
+      'bottom-pill-photo-automatic': 'Automatique',
+      'bottom-pill-photo-settings': 'Réglages',
+    };
+    for (final entry in photoPills.entries) {
+      final pill = find.byKey(ValueKey(entry.key));
+      expect(pill, findsOneWidget, reason: entry.key);
       expect(
         find.descendant(
-          of: photoOptions,
-          matching: find.byKey(ValueKey('rail-panel-$panelId')),
+          of: pill,
+          matching: find.byKey(ValueKey('rail-panel-${entry.value}')),
         ),
         findsOneWidget,
-        reason: panelId,
+        reason: entry.value,
+      );
+      expect(
+        find.descendant(of: pill, matching: find.byType(PillButton)),
+        findsOneWidget,
+        reason: entry.value,
       );
     }
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('bottom-pill-photo-settings')),
-        matching: find.byKey(const ValueKey('rail-panel-Réglages')),
-      ),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('bottom-pill-photo')), findsNothing);
+    final effectsIcon = tester
+        .widget<PillButton>(find.byKey(const ValueKey('rail-panel-Effets')))
+        .icon;
+    final stylesIcon = tester
+        .widget<PillButton>(find.byKey(const ValueKey('rail-panel-Styles')))
+        .icon;
+    expect(stylesIcon, Icons.style_outlined);
+    expect(stylesIcon, isNot(effectsIcon));
 
     // Fermer les options réaffiche le rail d'outils.
     await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
@@ -280,6 +292,14 @@ void main() {
       double y(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
       expect(y('rail-panel-Effets'), lessThan(y('rail-panel-Styles')));
       expect(y('rail-panel-Styles'), lessThan(y('rail-panel-Automatique')));
+      for (final pillKey in const [
+        'bottom-pill-photo-effects',
+        'bottom-pill-photo-styles',
+        'bottom-pill-photo-automatic',
+        'bottom-pill-photo-settings',
+      ]) {
+        expect(find.byKey(ValueKey(pillKey)), findsOneWidget, reason: pillKey);
+      }
 
       final settingsPill = find.byKey(
         const ValueKey('bottom-pill-photo-settings'),
