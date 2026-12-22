@@ -17,8 +17,8 @@ const String _shapeOwnerId = 'tool:shape';
 
 ControlSpec? _shapeControl(String id) => shapeControlById(id);
 
-/// Pilule « Formes » du mode Formes de la Plume : les quatre formes
-/// principales, puis un bouton « … » ouvrant les autres formes.
+/// Pilule « Formes » du mode Formes de la Plume : le carré, puis un bouton
+/// « … » ouvrant toutes les autres formes.
 class BottomShapeShapesControls extends StatelessWidget {
   const BottomShapeShapesControls({super.key});
 

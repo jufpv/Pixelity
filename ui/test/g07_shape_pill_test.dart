@@ -82,10 +82,10 @@ void main() {
       findsNothing,
     );
 
-    // Par défaut : Ligne, Carré, Rond, Triangle puis le bouton « … ».
-    // Les autres formes ne sont pas affichées directement.
+    // Par défaut : uniquement le Carré puis le bouton « … ».
+    // Toutes les autres formes sont dans la fenêtre « Plus de formes ».
     expect(vectorShapeLibrary, hasLength(8));
-    expect(primaryShapeLibrary, hasLength(4));
+    expect(primaryShapeLibrary, hasLength(1));
     expect(
       find.byKey(const ValueKey('shape-chip-roundedRectangle')),
       findsNothing,
@@ -115,7 +115,7 @@ void main() {
               .isNotEmpty)
             spec.kind,
       ],
-      ['line', 'rectangle', 'ellipse', 'triangle'],
+      ['rectangle'],
     );
     for (final spec in primaryShapeLibrary) {
       final button = find.descendant(
@@ -127,7 +127,7 @@ void main() {
       expect(find.byTooltip(spec.label), findsOneWidget);
     }
     expect(find.byTooltip('Carré'), findsOneWidget);
-    expect(find.byTooltip('Rond'), findsOneWidget);
+    expect(find.byTooltip('Rond'), findsNothing);
     expect(find.byTooltip('Plus de formes'), findsOneWidget);
     for (final spec in moreShapeLibrary) {
       expect(
@@ -136,6 +136,27 @@ void main() {
         reason: spec.kind,
       );
     }
+
+    // Le bouton « … » ouvre la fenêtre avec toutes les autres formes.
+    final moreButton = find.byKey(const ValueKey('shape-more-button'));
+    final moreRect = tester.getRect(moreButton);
+    final squareRect = tester.getRect(
+      find.byKey(const ValueKey('shape-chip-rectangle')),
+    );
+    expect(moreRect.top, greaterThanOrEqualTo(squareRect.bottom));
+    await tester.tap(moreButton);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shape-more-window')), findsOneWidget);
+    for (final spec in moreShapeLibrary) {
+      expect(
+        find.byKey(ValueKey('shape-chip-${spec.kind}')),
+        findsOneWidget,
+        reason: spec.kind,
+      );
+    }
+    await tester.tap(find.byKey(const ValueKey('shape-more-window-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shape-more-window')), findsNothing);
 
     // Pilule 2 : trait puis remplissage, en boutons 40 × 40.
     final colorsPill = find.byKey(const ValueKey('bottom-pill-colors'));
@@ -417,9 +438,10 @@ void main() {
   testWidgets(
     'la colonne d\'actions défile verticalement avec des pilules verticales',
     (tester) async {
+      const screenHeight = 360.0;
       final session = await _pumpShapeEditor(
         tester,
-        size: const Size(390, 480),
+        size: const Size(390, screenHeight),
       );
 
       expect(find.byType(BottomToolPill), findsOneWidget);
@@ -442,7 +464,7 @@ void main() {
       expect(viewport.right, closeTo(390 - 8, 1));
       expect(viewport.left, closeTo(390 - 8 - 46, 1));
       expect(viewport.top, closeTo(62, 1));
-      expect(viewport.bottom, closeTo(480 - 8, 1));
+      expect(viewport.bottom, closeTo(screenHeight - 8, 1));
       expect(
         find.descendant(
           of: scroll,
@@ -470,7 +492,7 @@ void main() {
         find.descendant(of: shapes, matching: find.byType(Scrollable)),
         findsNothing,
       );
-      expect(tester.getSize(shapes).height, 5 * 40);
+      expect(tester.getSize(shapes).height, 2 * 40);
 
       // Même sur un petit écran, le bouton ouvre le curseur à droite et reste
       // manipulable.
@@ -493,7 +515,7 @@ void main() {
       expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
       expect(popupRect.right, lessThanOrEqualTo(390 - 8 + 0.5));
       expect(popupRect.top, greaterThanOrEqualTo(8 - 0.5));
-      expect(popupRect.bottom, lessThanOrEqualTo(480 - 8 + 0.5));
+      expect(popupRect.bottom, lessThanOrEqualTo(screenHeight - 8 + 0.5));
       await tester.drag(slider, const Offset(30, 0));
       await tester.pumpAndSettle();
       expect(
@@ -558,7 +580,7 @@ void main() {
     expect(second.width, 46);
     expect(first.height, 2 * 40 + 6);
     expect(second.height, 1 * 40 + 6);
-    expect(shapes.height, 5 * 40);
+    expect(shapes.height, 2 * 40);
     expect(shapes.bottom, lessThanOrEqualTo(first.top + 0.5));
     expect(
       find.descendant(

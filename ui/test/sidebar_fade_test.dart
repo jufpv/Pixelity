@@ -82,7 +82,8 @@ void main() {
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(500, 500);
+    const screenHeight = 360.0;
+    tester.view.physicalSize = const Size(500, screenHeight);
     addTearDown(tester.view.reset);
 
     final session = MockSession();
@@ -106,7 +107,7 @@ void main() {
       find.byKey(const ValueKey('editor-options-row')),
     );
     expect(row.top, closeTo(62, 1));
-    expect(row.bottom, closeTo(500 - 8, 1));
+    expect(row.bottom, closeTo(screenHeight - 8, 1));
     expect(row.right, closeTo(500 - 8, 1));
     expect(row.width, closeTo(46, 0.5));
     expect(row.left, closeTo(500 - 8 - 46, 1));
