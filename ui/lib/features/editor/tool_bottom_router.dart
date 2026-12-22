@@ -140,6 +140,8 @@ Widget? buildBottomToolPill(
         child: BottomPhotoAdjustmentsControls(
           onAdjustment: onPhotoAdjustment,
           activeAdjustmentId: activePhotoAdjustmentId,
+          onPanel: onPanel,
+          activePanels: activePanels,
         ),
       ),
     ]);

@@ -6,8 +6,9 @@ import '../../domain/catalog.dart' as catalog;
 import 'bottom_pill_layout.dart';
 import 'panels/category_icons.dart';
 
-/// Options de l'outil **Photo** : les boutons Effets, Styles, Automatique et
-/// Réglages, auparavant affichés directement dans la pilule du rail.
+/// Options principales de l'outil **Photo** : les boutons Effets, Styles et
+/// Automatique. Le bouton Réglages vit en tête de la pilule des réglages
+/// directs, juste en dessous.
 class BottomPhotoOptionsControls extends StatelessWidget {
   const BottomPhotoOptionsControls({
     super.key,
@@ -47,13 +48,6 @@ class BottomPhotoOptionsControls extends StatelessWidget {
 
     return BottomPillLayout(
       children: [
-        action(
-          controlId: 'settings',
-          panelId: 'Réglages',
-          icon: Icons.tune,
-          tooltip: l10n.t('settings'),
-          onTap: onPanel == null ? null : () => onPanel!('Réglages'),
-        ),
         action(
           controlId: 'effects',
           panelId: 'Effets',
@@ -109,15 +103,33 @@ class BottomPhotoAdjustmentsControls extends StatelessWidget {
     super.key,
     this.onAdjustment,
     this.activeAdjustmentId,
+    this.onPanel,
+    this.activePanels = const {},
   });
 
   final ValueChanged<String>? onAdjustment;
   final String? activeAdjustmentId;
+  final ValueChanged<String>? onPanel;
+  final Set<String> activePanels;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppStrings.of(context);
     return BottomPillLayout(
       children: [
+        KeyedSubtree(
+          key: const ValueKey('control-action-tool:photo-settings'),
+          child: SizedBox(
+            width: PillButton.width,
+            child: PillButton(
+              key: const ValueKey('rail-panel-Réglages'),
+              icon: Icons.tune,
+              tooltip: l10n.t('settings'),
+              active: activePanels.contains('Réglages'),
+              onTap: onPanel == null ? null : () => onPanel!('Réglages'),
+            ),
+          ),
+        ),
         for (final spec in catalog.adjustments)
           SizedBox(
             width: PillButton.width,
