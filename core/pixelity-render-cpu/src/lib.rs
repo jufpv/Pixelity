@@ -30,7 +30,8 @@ pub use cache::{TileCache, DEFAULT_CACHE_BUDGET};
 pub use renderer::{CpuRenderer, RenderStats};
 pub use styles::apply_styles_to_grid;
 pub use text::{
-    bundled_font_count, rasterize_text_tile, text_bounds, text_to_path, FontRegistry, TextError,
+    bundled_font_count, rasterize_text_grid, rasterize_text_tile, text_bounds, text_to_path,
+    FontRegistry, TextError,
 };
 pub use vector::{
     boolean_operation, boolean_operation_with_fill_rules, merge_subpaths_with_fill_rule,
@@ -366,36 +367,7 @@ fn prepare_node(
                     let resolved_path = path_vector.as_ref().map(VectorData::resolved_path);
                     let path_ref = resolved_path.as_ref();
                     let fonts = FontRegistry::bundled();
-                    let bounds = text_bounds(text, path_ref, fonts);
-                    let mut grid = TileGrid::new(width, height);
-                    if !bounds.is_empty() {
-                        let halo = node.styles.as_ref().map_or(0, styles::style_halo);
-                        let expanded = Rect::new(
-                            bounds.x - halo,
-                            bounds.y - halo,
-                            bounds.width + halo * 2,
-                            bounds.height + halo * 2,
-                        )
-                        .clip(width, height);
-                        if !expanded.is_empty() {
-                            let first_x = expanded.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
-                            let first_y = expanded.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
-                            let last_x =
-                                (expanded.right() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
-                            let last_y =
-                                (expanded.bottom() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
-                            for tile_y in first_y..=last_y {
-                                for tile_x in first_x..=last_x {
-                                    let id = TileId::new(tile_x, tile_y);
-                                    if let Some(tile) = rasterize_text_tile(
-                                        text, path_ref, id, width, height, fonts,
-                                    ) {
-                                        grid.set_tile(id, Arc::new(tile));
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    let grid = rasterize_text_grid(text, path_ref, width, height, fonts);
                     let styled = match &node.styles {
                         Some(style) => apply_styles_to_grid(&grid, style, width, height),
                         None => Arc::new(grid),

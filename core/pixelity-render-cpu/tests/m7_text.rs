@@ -5,10 +5,11 @@ use std::path::Path;
 
 use pixelity_core::{
     PathNode, Rect, Rgba8, Subpath, TextAlign, TextCharacterRun, TextCharacterStyle, TextData,
-    TextOverflow, TextRange, TileId, Vec2, VectorPath,
+    TextOverflow, TextRange, TileId, Vec2, VectorPath, TILE_SIZE,
 };
 use pixelity_render_cpu::{
-    bundled_font_count, rasterize_text_tile, text_bounds, text_to_path, FontRegistry,
+    bundled_font_count, rasterize_text_grid, rasterize_text_tile, text_bounds, text_to_path,
+    FontRegistry,
 };
 
 const EXPECTED_FAMILIES: [&str; 20] = [
@@ -402,3 +403,61 @@ fn character_runs_render_per_range_styles() {
         "les styles de couleur distincts sont conservés dans les contours"
     );
 }
+
+#[test]
+fn rasterize_text_grid_partage_le_faconnage_entre_tuiles() {
+    let fonts = FontRegistry::bundled();
+    let text = TextData {
+        content: "Pixelity\ntexte sur plusieurs tuiles".to_string(),
+        font_size: 56.0,
+        color: Rgba8::rgb(30, 60, 90),
+        position: Vec2::new(220.0, 220.0),
+        box_width: 300.0,
+        box_height: 240.0,
+        ..TextData::default()
+    };
+    let grid = rasterize_text_grid(&text, None, 512, 512, fonts);
+    assert!(!grid.is_empty(), "la grille doit contenir les tuiles du texte");
+    let tile = rasterize_text_tile(&text, None, TileId::new(0, 0), 512, 512, fonts)
+        .expect("tuile (0,0)");
+    let grid_tile = grid.tile(TileId::new(0, 0)).expect("tuile identique dans la grille");
+    assert_eq!(grid_tile.as_bytes(), tile.as_bytes());
+}
+
+#[test]
+fn les_mots_longs_ne_sont_jamais_coupes_horizontalement() {
+    let fonts = FontRegistry::bundled();
+    let text = TextData {
+        content: "WWWWWWWWWW".to_string(),
+        font_family: "Inter".to_string(),
+        font_size: 40.0,
+        color: Rgba8::rgb(0, 0, 0),
+        position: Vec2::new(20.0, 20.0),
+        box_width: 140.0,
+        box_height: 300.0,
+        overflow: TextOverflow::Clip,
+        ..TextData::default()
+    };
+    let grid = rasterize_text_grid(&text, None, 512, 512, fonts);
+    assert!(!grid.is_empty());
+    let mut max_x = 0i32;
+    for (id, tile) in grid.iter_tiles() {
+        let origin_x = id.x as i32 * TILE_SIZE as i32;
+        let origin_y = id.y as i32 * TILE_SIZE as i32;
+        for y in 0..TILE_SIZE as i32 {
+            for x in 0..TILE_SIZE as i32 {
+                if tile.get(x as u32, y as u32).a > 0 {
+                    max_x = max_x.max(origin_x + x);
+                    let _ = origin_y;
+                }
+            }
+        }
+    }
+    assert!(
+        max_x <= 20 + 140 + 8,
+        "le texte ne doit pas déborder/couper horizontalement : max_x={max_x}"
+    );
+    let bounds = text_bounds(&text, None, fonts);
+    assert!(bounds.right() <= 20 + 140 + 8, "bounds={bounds:?}");
+}
+

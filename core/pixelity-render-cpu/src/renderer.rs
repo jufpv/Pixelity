@@ -24,8 +24,8 @@ use pixelity_core::{
 use rayon::prelude::*;
 
 use crate::cache::{TileCache, DEFAULT_CACHE_BUDGET};
-use crate::styles::{apply_styles_to_grid, style_halo};
-use crate::text::{rasterize_text_tile, text_bounds, FontRegistry};
+use crate::styles::apply_styles_to_grid;
+use crate::text::{rasterize_text_grid, FontRegistry};
 use crate::{
     rasterize_vector_asset, rasterize_vector_grid_transformed, vector_asset_mapping,
     VectorAssetMapping,
@@ -996,41 +996,13 @@ fn collect_assets(
                     effect_layers,
                 ) {
                     let fonts = FontRegistry::bundled();
-                    let bounds = text_bounds(text, path_ref, fonts);
-                    let mut grid = TileGrid::new(doc.source_width, doc.source_height);
-                    if !bounds.is_empty() {
-                        let halo = node.styles.as_ref().map_or(0, style_halo);
-                        let expanded = Rect::new(
-                            bounds.x - halo,
-                            bounds.y - halo,
-                            bounds.width + halo * 2,
-                            bounds.height + halo * 2,
-                        )
-                        .clip(doc.source_width, doc.source_height);
-                        if !expanded.is_empty() {
-                            let first_x = expanded.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
-                            let first_y = expanded.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
-                            let last_x =
-                                (expanded.right() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
-                            let last_y =
-                                (expanded.bottom() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
-                            for tile_y in first_y..=last_y {
-                                for tile_x in first_x..=last_x {
-                                    let id = TileId::new(tile_x, tile_y);
-                                    if let Some(tile) = rasterize_text_tile(
-                                        text,
-                                        path_ref,
-                                        id,
-                                        doc.source_width,
-                                        doc.source_height,
-                                        fonts,
-                                    ) {
-                                        grid.set_tile(id, Arc::new(tile));
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    let grid = rasterize_text_grid(
+                        text,
+                        path_ref,
+                        doc.source_width,
+                        doc.source_height,
+                        fonts,
+                    );
                     let styled = match &node.styles {
                         Some(style) => {
                             apply_styles_to_grid(&grid, style, doc.source_width, doc.source_height)

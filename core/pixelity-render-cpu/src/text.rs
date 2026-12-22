@@ -44,8 +44,10 @@ use cosmic_text::{
 };
 use pixelity_core::{
     PathNode, Rect, Rgba8, Subpath, TextAlign, TextCharacterStyle, TextData, TextOverflow, Tile,
-    TileId, Vec2, VectorPath, TILE_SIZE,
+    TileGrid, TileId, Vec2, VectorPath, TILE_SIZE,
 };
+use std::sync::Arc;
+
 use swash::scale::outline::Outline;
 use swash::scale::ScaleContext;
 use swash::zeno::{Command, PathData as _, Point};
@@ -153,13 +155,69 @@ pub fn rasterize_text_tile(
     if doc_width == 0 || doc_height == 0 {
         return None;
     }
+    let geometry = build_geometry(text, path, fonts).ok()?;
+    rasterize_geometry_tile(&geometry, text, path, tile, doc_width, doc_height)
+}
+
+/// Rastérise en une seule passe tous les glyphes d'un calque texte dans une
+/// grille de tuiles document.
+///
+/// Le façonnage et l'extraction des contours sont effectués une seule fois,
+/// puis réutilisés pour chaque tuile recouverte : c'est le chemin utilisé par
+/// les caches d'assets CPU/GPU pour éviter de re-façonner le texte à chaque
+/// tuile lors d'un redimensionnement interactif.
+pub fn rasterize_text_grid(
+    text: &TextData,
+    path: Option<&VectorPath>,
+    doc_width: u32,
+    doc_height: u32,
+    fonts: &FontRegistry,
+) -> TileGrid {
+    let mut grid = TileGrid::new(doc_width, doc_height);
+    if doc_width == 0 || doc_height == 0 {
+        return grid;
+    }
+    let Ok(geometry) = build_geometry(text, path, fonts) else {
+        return grid;
+    };
+    let bounds = geometry_rect(&geometry);
+    if bounds.is_empty() {
+        return grid;
+    }
+    let expanded = bounds.clip(doc_width, doc_height);
+    if expanded.is_empty() {
+        return grid;
+    }
+    let first_x = expanded.x.div_euclid(TILE_SIZE as i32).max(0) as u32;
+    let first_y = expanded.y.div_euclid(TILE_SIZE as i32).max(0) as u32;
+    let last_x = (expanded.right() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+    let last_y = (expanded.bottom() - 1).div_euclid(TILE_SIZE as i32).max(0) as u32;
+    for tile_y in first_y..=last_y {
+        for tile_x in first_x..=last_x {
+            let id = TileId::new(tile_x, tile_y);
+            if let Some(tile) =
+                rasterize_geometry_tile(&geometry, text, path, id, doc_width, doc_height)
+            {
+                grid.set_tile(id, Arc::new(tile));
+            }
+        }
+    }
+    grid
+}
+
+fn rasterize_geometry_tile(
+    geometry: &Geometry,
+    text: &TextData,
+    path: Option<&VectorPath>,
+    tile: TileId,
+    doc_width: u32,
+    doc_height: u32,
+) -> Option<Tile> {
     let origin_x = u64::from(tile.x) * u64::from(TILE_SIZE);
     let origin_y = u64::from(tile.y) * u64::from(TILE_SIZE);
     if origin_x >= u64::from(doc_width) || origin_y >= u64::from(doc_height) {
         return None;
     }
-
-    let geometry = build_geometry(text, path, fonts).ok()?;
     let bounds = geometry.bounds?;
     let left = origin_x as f32;
     let top = origin_y as f32;
@@ -172,15 +230,16 @@ pub fn rasterize_text_tile(
     {
         return None;
     }
+    // Le retour à la ligne (mot ou glyphe) garantit que le texte tient dans la
+    // largeur ; le débordement géré par la boîte est vertical. On ne coupe donc
+    // jamais horizontalement les glyphes (italiques, crénage, débord de mot).
     let clip = if path.is_none() && text.overflow == TextOverflow::Clip {
-        let box_x0 = text.position.x.floor() as i32;
         let box_y0 = text.position.y.floor() as i32;
-        let box_x1 = (text.position.x + text.box_width.max(1.0)).ceil() as i32;
         let box_y1 = (text.position.y + text.box_height.max(1.0)).ceil() as i32;
         Some(Rect::new(
-            box_x0,
+            0,
             box_y0,
-            (box_x1 - box_x0).max(0),
+            doc_width.min(i32::MAX as u32) as i32,
             (box_y1 - box_y0).max(0),
         ))
     } else {
@@ -277,9 +336,13 @@ pub fn text_to_path(
 /// d'une marge de 2 pixels pour l'anti-aliasing. Retourne [`Rect::empty`] si
 /// le texte est vide (ou ne produit aucun contour).
 pub fn text_bounds(text: &TextData, path: Option<&VectorPath>, fonts: &FontRegistry) -> Rect {
-    let Ok(geometry) = build_geometry(text, path, fonts) else {
-        return Rect::empty();
-    };
+    match build_geometry(text, path, fonts) {
+        Ok(geometry) => geometry_rect(&geometry),
+        Err(_) => Rect::empty(),
+    }
+}
+
+fn geometry_rect(geometry: &Geometry) -> Rect {
     let Some(bounds) = geometry.bounds else {
         return Rect::empty();
     };
@@ -417,7 +480,7 @@ fn shape_text(
         })
     };
     if wrap_width.is_some() {
-        buffer.set_wrap(Wrap::Word);
+        buffer.set_wrap(Wrap::WordOrGlyph);
     } else {
         buffer.set_wrap(Wrap::None);
     }

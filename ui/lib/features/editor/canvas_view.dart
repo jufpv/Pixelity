@@ -282,6 +282,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   Offset _arrangeDelta = Offset.zero;
   _ArrangeHandle? _arrangeHandle;
   Rect? _arrangeStartBounds;
+  Rect? _textFramePreview;
   LayerTransform _arrangeStartTransform = LayerTransform.identity;
   LayerTransform? _arrangePreviewTransform;
   Offset? _hoverDoc;
@@ -327,6 +328,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   String? _lastSelectedLayerId;
   String _lastSelectedLayerIdsKey = '';
   VectorData? _lastSelectedVector;
+  String? _lastSelectedTextFrameKey;
   Rect? _lastDrawOutlineBounds;
   bool _lastShapeGradientOverlayVisible = false;
   int _lastShapeGradientSelectedStop = 0;
@@ -411,6 +413,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastSelectedLayerId = session.selectedLayer?.id;
     _lastSelectedLayerIdsKey = _selectionIdsKey(session);
     _lastSelectedVector = session.selectedLayer?.vector;
+    _lastSelectedTextFrameKey = _selectedTextFrameKey(session.selectedLayer);
     _lastShapeGradientOverlayVisible = session.shapeGradientOverlayVisible;
     _lastShapeGradientSelectedStop = session.shapeGradientSelectedStop;
     _lastHistoryIndex = session.historyIndex;
@@ -1159,6 +1162,9 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     final selectedLayer = session.selectedLayer;
     final selectedVector = selectedLayer?.vector;
+    final selectedTextFrameKey = _selectedTextFrameKey(selectedLayer);
+    final selectedTextFrameChanged =
+        selectedTextFrameKey != _lastSelectedTextFrameKey;
     final selectedLayerChanged = selectedLayer?.id != _lastSelectedLayerId;
     if (selectedLayerChanged) {
       _warpPoints = null;
@@ -1209,6 +1215,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _lastSelectedLayerId = selectedLayer?.id;
     _lastSelectedLayerIdsKey = selectionIdsKey;
     _lastSelectedVector = selectedVector;
+    _lastSelectedTextFrameKey = selectedTextFrameKey;
     _lastShapeGradientOverlayVisible = session.shapeGradientOverlayVisible;
     _lastShapeGradientSelectedStop = session.shapeGradientSelectedStop;
     if (mounted &&
@@ -1233,7 +1240,9 @@ class _CanvasPaneState extends State<CanvasPane> {
             (toolId == 'pen' &&
                 penShapeMode.value &&
                 (selectionChanged || gradientOverlayChanged)) ||
-            (toolId == 'arrange' && selectionChanged) ||
+            (toolId == 'arrange' &&
+                (selectionChanged ||
+                    (!_textFrameResizeActive && selectedTextFrameChanged))) ||
             (toolId == catalog.layerSelectToolId &&
                 (selectionChanged || multiSelectionChanged)) ||
             (toolId == 'hand' && (selectionChanged || multiSelectionChanged)) ||
@@ -1516,11 +1525,16 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
   }
 
-  /// Vrai pendant le déplacement d'un calque avec Disposition.
+  /// Vrai pendant le redimensionnement interactif d'une boîte texte.
+  bool get _textFrameResizeActive => _textFrameResizeId != null;
+
+  /// Vrai pendant un geste Disposition qui modifie le document en direct
+  /// (déplacement de calque ou redimensionnement de boîte texte).
   bool get _arrangeLiveMove =>
-      _pointerTool == 'arrange' &&
-      _arrangeStart != null &&
-      _arrangeDelta != Offset.zero;
+      _textFrameResizeActive ||
+      (_pointerTool == 'arrange' &&
+          _arrangeStart != null &&
+          _arrangeDelta != Offset.zero);
 
   /// Vrai pendant un geste qui produit des frames de travail réduites :
   /// trait/retouche ou déplacement de calque Disposition en cours.
@@ -1975,6 +1989,18 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   // --- gestes d'outils M4 -------------------------------------------------
+
+  /// Empreinte de la boîte du calque texte sélectionné : sert à rafraîchir le
+  /// cadre/les poignées à la fin d'un redimensionnement sans reconstruire
+  /// l'écran à chaque événement live pendant le geste.
+  static String? _selectedTextFrameKey(PixelityLayer? layer) {
+    if (layer == null || layer.kind != LayerKind.text || layer.text == null) {
+      return null;
+    }
+    final data = layer.text!;
+    return '${data.x}:${data.y}:${data.boxWidth}:${data.boxHeight}:'
+        '${data.fontSize}:${data.content}';
+  }
 
   /// Empreinte compacte de la sélection active pour redessiner son contour dès
   /// qu'elle change (y compris pendant l'aperçu live de la sélection couleur).
@@ -3357,7 +3383,13 @@ class _CanvasPaneState extends State<CanvasPane> {
     required Size viewport,
   }) {
     final selectedLayer = session.selectedLayer;
-    final selectedBounds = _layerContentBounds(session, selectedLayer);
+    final textPreview = _textFramePreview;
+    final selectedBounds =
+        _textFrameResizeId != null &&
+            selectedLayer?.id == _textFrameResizeId &&
+            textPreview != null
+        ? textPreview
+        : _layerContentBounds(session, selectedLayer);
     // Le damier est dans un RepaintBoundary : son canvas n'hérite pas du clip
     // écran, il faut lui passer explicitement la portion visible de la surface.
     final surfaceVisibleRect = Rect.fromLTWH(
@@ -3580,6 +3612,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     _arrangeStart = null;
     _arrangeLayerId = null;
     _textFrameResizeId = null;
+    _textFramePreview = null;
     _arrangeDelta = Offset.zero;
     _arrangeHandle = null;
     _arrangeStartBounds = null;
@@ -3878,6 +3911,7 @@ class _CanvasPaneState extends State<CanvasPane> {
             handle != _ArrangeHandle.move &&
             handle != _ArrangeHandle.rotate) {
           _textFrameResizeId = selected.id;
+          _textFramePreview = selectedBounds;
           session.beginTextFrameResize(selected.id);
         } else if (handle == _ArrangeHandle.move) {
           session.beginLayerTransform(selected.id);
@@ -4226,6 +4260,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (textFrameId != null) {
         final next = _arrangeTextFrameForPoint(point);
         if (next != null) {
+          // Aperçu local immédiat du cadre et des poignées : le geste reste
+          // fluide même si le rendu du texte dans le cœur arrive avec un
+          // cycle de retard.
+          if (mounted) setState(() => _textFramePreview = next);
           session.updateTextFrameResize(
             textFrameId,
             x: next.left,
@@ -4455,6 +4493,16 @@ class _CanvasPaneState extends State<CanvasPane> {
       if (textFrameId != null) {
         session.endTextFrameResize();
         _clearArrangeGesture();
+        _pointerTool = '';
+        if (mounted) setState(() {});
+        final geometry = _currentGeometry;
+        if (geometry != null) {
+          // Force une frame après le geste : la dernière mise à jour du cœur
+          // peut avoir été coalescée avec la fin du geste.
+          _lastRequestedKey = null;
+          _contentChanged = true;
+          _scheduleFrameRequest(geometry, delay: Duration.zero);
+        }
         return;
       }
       final id = _arrangeLayerId ?? session.selectedLayer?.id;

@@ -49,6 +49,23 @@ class _InteractiveMockSession extends MockSession {
   }
 }
 
+/// Simule un cœur lent : les mises à jour de redimensionnement texte ne
+/// mettent pas à jour le calque avant la fin du geste.
+class _DeferredTextResizeSession extends _InteractiveMockSession {
+  int resizeUpdates = 0;
+
+  @override
+  void updateTextFrameResize(
+    String id, {
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  }) {
+    resizeUpdates++;
+  }
+}
+
 void main() {
   Future<_InteractiveMockSession> pump(WidgetTester tester) async {
     tester.view.devicePixelRatio = 1;
@@ -488,6 +505,66 @@ void main() {
       expect(cornerResized.fontSize, original.fontSize);
       expect(cornerResized.fontFamily, original.fontFamily);
       expect(cornerLayer.transform, LayerTransform.identity);
+    },
+  );
+
+  testWidgets(
+    'le cadre texte suit immédiatement le pointeur même si le cœur est en retard',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 400);
+      addTearDown(tester.view.reset);
+      final session = _DeferredTextResizeSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Texte', width: 100, height: 100),
+      );
+      session.addTextLayer(
+        const TextData(
+          content: 'Bonjour',
+          fontFamily: 'Inter',
+          fontSize: 18,
+          x: 10,
+          y: 10,
+          boxWidth: 40,
+          boxHeight: 30,
+        ),
+      );
+      session.selectTool('arrange');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Offset screenOf(Offset doc) {
+        final origin = tester.getTopLeft(find.byType(CanvasPane));
+        return origin + Offset(28 + doc.dx * 3.44, 28 + doc.dy * 3.44);
+      }
+
+      final handle = screenOf(const Offset(50, 25));
+      final target = screenOf(const Offset(80, 25));
+      final gesture = await tester.startGesture(handle);
+      await gesture.moveTo(target);
+      await tester.pump();
+
+      final overlay = tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('canvas-overlay')),
+      );
+      final previewBounds = (overlay.painter as dynamic).handleBounds as Rect?;
+      expect(previewBounds, isNotNull);
+      expect(previewBounds!.width, closeTo(70, 1));
+      expect(session.resizeUpdates, greaterThan(0));
+      // Le cœur n'a pas encore appliqué la mise à jour : l'aperçu local est
+      // déjà à jour.
+      expect(session.selectedLayer!.text!.boxWidth, 40);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
     },
   );
 }
