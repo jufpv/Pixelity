@@ -168,7 +168,7 @@ void main() {
           of: find.byType(BottomToolPill),
           matching: find.byType(Text),
         ),
-        findsWidgets,
+        findsNothing,
       );
       expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);
       expect(

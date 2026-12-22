@@ -73,10 +73,14 @@ void main() {
     expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
     expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
 
-    // Les libellés latéraux sont affichés à gauche des boutons.
-    expect(find.text('Plume'), findsOneWidget);
-    expect(find.text('Carré'), findsOneWidget);
-    expect(find.text('Plus de formes'), findsOneWidget);
+    // Aucun texte visible dans la zone d'actions du bas.
+    expect(
+      find.descendant(
+        of: find.byType(BottomToolPill),
+        matching: find.byType(Text),
+      ),
+      findsNothing,
+    );
 
     // Par défaut : Ligne, Carré, Rond, Triangle puis le bouton « … ».
     // Les autres formes ne sont pas affichées directement.

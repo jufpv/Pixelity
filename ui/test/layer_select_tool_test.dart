@@ -2,9 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
-
 import 'support/mock_session.dart';
-
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
@@ -359,7 +357,7 @@ void main() {
         );
         expect(
           find.descendant(of: actions, matching: find.text(label)),
-          findsOneWidget,
+          findsNothing,
         );
       }
       expect(
@@ -383,7 +381,7 @@ void main() {
         );
         expect(
           find.descendant(of: edit, matching: find.text(label)),
-          findsOneWidget,
+          findsNothing,
         );
       }
       expect(

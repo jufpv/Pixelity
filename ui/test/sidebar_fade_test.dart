@@ -177,19 +177,6 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      // Le libellé de l'outil sortant est inclus dans la fondu de transition.
-      final labelFades = tester.widgetList<FadeTransition>(
-        find.ancestor(
-          of: find.text('Rognage'),
-          matching: find.byType(FadeTransition),
-        ),
-      );
-      expect(
-        labelFades.any(
-          (fade) => fade.opacity.value > 0 && fade.opacity.value < 1,
-        ),
-        isTrue,
-      );
       final optionsMid = tester.getRect(options);
       final toolsMid = tester.getRect(tools);
       await tester.pumpAndSettle();
@@ -278,70 +265,6 @@ void main() {
       await tester.pump();
       expect(backgroundTaps, 2);
       expect(session.activeToolId, 'photo');
-    },
-  );
-
-  testWidgets(
-    'les libellés des outils sont à gauche, lisibles sur fond blanc et sans intercepter les gestes',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(500, 900);
-      addTearDown(tester.view.reset);
-
-      final session = MockSession();
-      addTearDown(session.dispose);
-      session.selectLayer('l-bg');
-      session.selectTool('hand');
-      var backgroundTaps = 0;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: Scaffold(
-            body: Stack(
-              children: [
-                Positioned.fill(
-                  child: GestureDetector(
-                    key: const ValueKey('white-background'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => backgroundTaps++,
-                    child: const ColoredBox(color: Colors.white),
-                  ),
-                ),
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: 46,
-                  child: ToolRailSidebar(session: session),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final label = find.text('Photo');
-      expect(label, findsOneWidget);
-      final button = find.byKey(const ValueKey('rail-tool-photo'));
-      final labelRect = tester.getRect(label);
-      final buttonRect = tester.getRect(button);
-      expect(labelRect.right, lessThanOrEqualTo(buttonRect.left));
-      expect((labelRect.center.dy - buttonRect.center.dy).abs(), lessThan(2));
-
-      // Texte blanc sans étiquette de fond, détouré d'une ombre sombre pour
-      // rester lisible sur un fond blanc.
-      final style = tester.widget<Text>(label).style!;
-      expect(style.color, Colors.white);
-      expect(style.backgroundColor, isNull);
-      expect(style.shadows, isNotEmpty);
-
-      // Le libellé est IgnorePointer : le geste traverse jusqu'au fond et ne
-      // sélectionne pas l'outil.
-      await tester.tapAt(labelRect.center);
-      await tester.pump();
-      expect(backgroundTaps, 1);
-      expect(session.activeToolId, 'hand');
     },
   );
 }

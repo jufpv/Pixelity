@@ -1242,9 +1242,13 @@ void main() {
       for (final key in const ['bottom-pill-draw-mode', 'bottom-pill-draw']) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
-      // Les libellés latéraux des options sont visibles à gauche des boutons.
-      expect(find.text('Taille'), findsWidgets);
-      expect(find.text('Opacité'), findsWidgets);
+      expect(
+        find.descendant(
+          of: find.byType(BottomToolPill),
+          matching: find.byType(Text),
+        ),
+        findsNothing,
+      );
 
       final brushTool = catalog.tools.firstWhere((tool) => tool.id == 'draw');
       double value(String id) => session
@@ -1354,10 +1358,7 @@ void main() {
         tester.widget<FloatingCard>(typeCard).backgroundColor,
         Pal.surfaceAlt,
       );
-      expect(
-        find.descendant(of: typeCard, matching: find.text('Type de pinceau')),
-        findsOneWidget,
-      );
+      expect(find.text('Type de pinceau'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('brush-type-drag-handle')),
         findsOneWidget,
@@ -2346,7 +2347,7 @@ void main() {
         isNotNull,
         reason: 'Valider est actif dès que le tracé est assez long',
       );
-      expect(find.text('Valider'), findsOneWidget);
+      expect(find.text('Valider'), findsNothing);
       await tester.tap(finish);
       await tester.pumpAndSettle();
 
