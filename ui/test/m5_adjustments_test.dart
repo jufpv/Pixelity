@@ -77,13 +77,12 @@ void main() {
       expect(find.byKey(const ValueKey('histogram-chart')), findsOneWidget);
       expect(find.byKey(const ValueKey('preset-chaud')), findsOneWidget);
       expect(find.byKey(const ValueKey('preset-cinema')), findsOneWidget);
-      for (final adjustment in catalog.adjustments) {
-        expect(
-          find.byKey(ValueKey('adjustment-tile-${adjustment.id}')),
-          findsOneWidget,
-          reason: 'tuile ${adjustment.id} absente',
-        );
-      }
+      final scrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('adjustment-tile-exposure')),
+        150,
+        scrollable: scrollable,
+      );
       // Les tuiles de la bibliothèque reprennent les icônes des pilules.
       expect(
         find.descendant(
@@ -92,6 +91,11 @@ void main() {
         ),
         findsOneWidget,
       );
+      for (final adjustment in catalog.adjustments) {
+        final tile = find.byKey(ValueKey('adjustment-tile-${adjustment.id}'));
+        await tester.scrollUntilVisible(tile, 150, scrollable: scrollable);
+        expect(tile, findsOneWidget, reason: 'tuile ${adjustment.id} absente');
+      }
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('adjustment-tile-superResolution')),

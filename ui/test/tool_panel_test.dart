@@ -1992,6 +1992,14 @@ void main() {
       );
       await tester.tap(docPill);
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Exporter le document'),
+        120,
+        scrollable: find.descendant(
+          of: find.byType(FloatingCard),
+          matching: find.byType(Scrollable),
+        ),
+      );
       expect(find.text('Exporter le document'), findsOneWidget);
     },
   );

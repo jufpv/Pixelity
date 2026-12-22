@@ -81,10 +81,7 @@ class _ShapeMoreButtonState extends State<_ShapeMoreButton> {
   Widget _popup(BuildContext overlayContext) {
     if (!_open) return const SizedBox.shrink();
     final sizing = FloatingCardSizing.compact(context);
-    final halfScreen = MediaQuery.sizeOf(context).height * 0.5;
-    final maxHeight = halfScreen < sizing.maxHeight
-        ? halfScreen
-        : sizing.maxHeight;
+    final maxHeight = sizing.maxHeight;
     return FloatingWindow(
       windowKey: const ValueKey('shape-more-window'),
       surfaceBuilder: (context, child) => child,

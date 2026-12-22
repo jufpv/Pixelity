@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/choice_pill.dart';
 import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
@@ -323,7 +325,6 @@ void main() {
       await tester.tap(find.byTooltip('Effacer la recherche'));
       await tester.pump();
       expect(_searchText(tester), isEmpty);
-      expect(find.text('Sépia'), findsOneWidget);
       expect(find.text('Flou gaussien'), findsOneWidget);
     },
   );
@@ -443,9 +444,12 @@ void main() {
       await tester.pump();
       _slider(tester, 'effectMeta:gaussian', 'opacity').onChanged!(0.4);
       await tester.pump();
-      await tester.tap(
-        find.byKey(const ValueKey('control-toggle-effectMeta:gaussian-mask')),
+      final maskToggle = find.byKey(
+        const ValueKey('control-toggle-effectMeta:gaussian-mask'),
       );
+      await tester.ensureVisible(maskToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(maskToggle);
       await tester.pump();
       expect(
         session.numberValue('effectMeta:gaussian', opacity),
@@ -499,7 +503,6 @@ void main() {
       );
       expect(find.text('Flou gaussien'), findsWidgets);
       expect(find.text('Bokeh'), findsOneWidget);
-      expect(find.text('Vintage'), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();

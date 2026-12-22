@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/app.dart';
+import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 
@@ -81,8 +84,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
     expect(find.text('Document'), findsWidgets);
-    expect(find.text('Exporter le document'), findsOneWidget);
     expect(find.text('Règles'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Exporter le document'),
+      100,
+      scrollable: find.descendant(
+        of: find.byType(FloatingCard),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.text('Exporter le document'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
 

@@ -205,10 +205,7 @@ class _DrawMoreButtonState extends State<_DrawMoreButton> {
   Widget _popup(BuildContext overlayContext) {
     if (!_open) return const SizedBox.shrink();
     final sizing = FloatingCardSizing.compact(context);
-    final halfScreen = MediaQuery.sizeOf(context).height * 0.5;
-    final maxHeight = halfScreen < sizing.maxHeight
-        ? halfScreen
-        : sizing.maxHeight;
+    final maxHeight = sizing.maxHeight;
     return ListenableBuilder(
       listenable: widget.session,
       builder: (context, _) {

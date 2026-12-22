@@ -15,7 +15,13 @@ import 'theme.dart';
 /// Dimensions partagées des cartes flottantes compactes.
 abstract final class FloatingCardSizing {
   static const double maxCompactWidth = 324.0;
-  static const double minCompactHeight = 200.0;
+
+  /// Part maximale de la hauteur d'écran occupée par une carte flottante.
+  static const double maxHeightFraction = 0.5;
+
+  /// Hauteur maximale globale d'un panneau flottant : 50 % de l'écran.
+  static double maxHalfHeight(BuildContext context) =>
+      MediaQuery.sizeOf(context).height * maxHeightFraction;
 
   /// Taille des fenêtres compactes centrées (couleur, type de pinceau).
   static ({double width, double maxHeight}) compact(
@@ -25,7 +31,7 @@ abstract final class FloatingCardSizing {
     final screen = MediaQuery.sizeOf(context);
     return (
       width: math.min(maxCompactWidth, math.max(minWidth, screen.width - 16)),
-      maxHeight: math.max(minCompactHeight, screen.height - 16),
+      maxHeight: maxHalfHeight(context),
     );
   }
 
@@ -36,15 +42,13 @@ abstract final class FloatingCardSizing {
   }) {
     final screen = MediaQuery.sizeOf(context);
     final insets = MediaQuery.paddingOf(context);
+    final safeAvailable = math.max(0.0, screen.height - insets.vertical - 16);
     return (
       width: math.min(
         maxCompactWidth,
         math.max(minWidth, screen.width - insets.horizontal - 16),
       ),
-      maxHeight: math.max(
-        minCompactHeight,
-        screen.height - insets.vertical - 16,
-      ),
+      maxHeight: math.min(maxHalfHeight(context), safeAvailable),
     );
   }
 }
@@ -88,7 +92,7 @@ class FloatingCard extends StatelessWidget {
   /// Largeur de la carte ; non contrainte lorsqu'elle est nulle.
   final double? width;
 
-  /// Hauteur maximale ; par défaut l'écran moins une marge de 16 px.
+  /// Hauteur maximale ; plafonnée globalement à 50 % de la hauteur d'écran.
   final double? maxHeight;
 
   final EdgeInsetsGeometry contentPadding;
@@ -104,9 +108,8 @@ class FloatingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
-    final maxH =
-        maxHeight ?? (screen.height - 16).clamp(120.0, double.infinity);
+    final halfScreen = FloatingCardSizing.maxHalfHeight(context);
+    final maxH = math.min(maxHeight ?? halfScreen, halfScreen);
     const shape = BorderRadius.all(Radius.circular(23));
     return SizedBox(
       width: width,

@@ -426,10 +426,7 @@ class _TextOptionWindow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sizing = FloatingCardSizing.compact(context);
-    final halfScreen = MediaQuery.sizeOf(context).height * 0.5;
-    final maxHeight = halfScreen < sizing.maxHeight
-        ? halfScreen
-        : sizing.maxHeight;
+    final maxHeight = sizing.maxHeight;
     return FloatingWindow(
       windowKey: ValueKey('text-$kind-window'),
       surfaceBuilder: (context, child) => child,

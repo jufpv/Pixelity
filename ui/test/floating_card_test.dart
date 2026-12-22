@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/floating_window.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -54,6 +56,32 @@ void main() {
       expect(closed, 1);
     },
   );
+
+  testWidgets('FloatingCard plafonne sa hauteur à 50 % de l\'écran', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: const Scaffold(
+          body: Center(
+            child: FloatingCard(
+              title: 'Carte haute',
+              maxHeight: 520,
+              child: SizedBox(height: 900, child: Text('Contenu haut')),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final card = tester.getSize(find.byType(FloatingCard));
+    expect(card.height, lessThanOrEqualTo(300 + 0.5));
+  });
 
   testWidgets(
     'le menu Document utilise FloatingCard grise avec en-tête simplifié',
@@ -115,9 +143,9 @@ void main() {
       expect(topOf('Règles'), lessThan(topOf('Grille')));
       expect(topOf('Grille'), lessThan(topOf('Repères')));
       expect(topOf('Repères'), lessThan(topOf('Magnétisme')));
-      expect(topOf('Magnétisme'), lessThan(topOf('Enregistrer (.imgn)')));
+      expect(topOf('Magnétisme'), lessThan(topOf('Enregistrer (.pixelity)')));
       expect(
-        topOf('Enregistrer (.imgn)'),
+        topOf('Enregistrer (.pixelity)'),
         lessThan(topOf('Exporter le document')),
       );
       expect(topOf('Exporter le document'), lessThan(topOf('Partager (PNG)')));
@@ -171,5 +199,4 @@ void main() {
     expect(session.history.last.label, 'Redimensionner le canvas — 640 × 480');
     expect(find.byType(AlertDialog), findsNothing);
   });
-
 }

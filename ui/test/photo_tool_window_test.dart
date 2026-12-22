@@ -3,7 +3,9 @@ import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/floating_panel_transition.dart';
 import 'package:pixelity/core/floating_window.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -70,6 +72,11 @@ void main() {
         expect(rect.right, lessThanOrEqualTo(1200 - 8 + 0.5), reason: id);
         expect(rect.top, greaterThanOrEqualTo(8 - 0.5), reason: id);
         expect(rect.bottom, lessThanOrEqualTo(900 - 8 + 0.5), reason: id);
+        expect(
+          rect.height,
+          lessThanOrEqualTo(900 * 0.5 + 0.5),
+          reason: '$id plafonné à 50 % de l\'écran',
+        );
 
         // La croix de la carte ferme la fenêtre.
         await tester.tap(find.byKey(ValueKey('photo-panel-close-$id')));
@@ -147,6 +154,7 @@ void main() {
       expect(rect.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(rect.top, greaterThanOrEqualTo(24 - 0.5));
       expect(rect.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
+      expect(rect.height, lessThanOrEqualTo(390 * 0.5 + 0.5));
     },
   );
 }
