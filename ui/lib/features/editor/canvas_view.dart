@@ -326,6 +326,7 @@ class _CanvasPaneState extends State<CanvasPane> {
   String? _lastSelectedLayerId;
   String _lastSelectedLayerIdsKey = '';
   VectorData? _lastSelectedVector;
+  Rect? _lastDrawOutlineBounds;
   bool _lastShapeGradientOverlayVisible = false;
   int _lastShapeGradientSelectedStop = 0;
 
@@ -1183,6 +1184,12 @@ class _CanvasPaneState extends State<CanvasPane> {
     final multiSelectionChanged = selectionIdsKey != _lastSelectedLayerIdsKey;
     final selectionChanged =
         selectedLayerChanged || !identical(selectedVector, _lastSelectedVector);
+    final drawOutlineBounds = toolId == 'draw'
+        ? _layerDocumentBounds(session, selectedLayer)
+        : null;
+    final drawOutlineChanged =
+        toolId == 'draw' && drawOutlineBounds != _lastDrawOutlineBounds;
+    _lastDrawOutlineBounds = drawOutlineBounds;
     final selectionKey = _selectionSignature(session);
     final pixelSelectionChanged = selectionKey != _lastSelectionKey;
     _lastSelectionKey = selectionKey;
@@ -1217,6 +1224,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                     toolId == 'crop' ||
                     toolId == 'hand' ||
                     previousToolId == 'hand' ||
+                    toolId == 'draw' ||
+                    previousToolId == 'draw' ||
                     toolId == catalog.layerSelectToolId)) ||
             (_isWarpMode(session) && selectedLayerChanged) ||
             (toolId == 'pen' && selectionChanged) ||
@@ -1228,6 +1237,10 @@ class _CanvasPaneState extends State<CanvasPane> {
                 (selectionChanged || multiSelectionChanged)) ||
             (toolId == 'hand' && (selectionChanged || multiSelectionChanged)) ||
             (toolId == 'text' && (selectionChanged || multiSelectionChanged)) ||
+            (toolId == 'draw' &&
+                (selectionChanged ||
+                    multiSelectionChanged ||
+                    drawOutlineChanged)) ||
             (toolId == 'text' && _inlineEditingLayerId != null) ||
             (toolId == 'crop' && selectedLayerChanged))) {
       setState(() {});
@@ -3298,6 +3311,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     if (session.activeToolId == catalog.layerSelectToolId ||
         session.activeToolId == 'hand' ||
         session.activeToolId == 'text' ||
+        session.activeToolId == 'draw' ||
         session.selectedLayerIds.length > 1) {
       for (final layer in session.layers) {
         if (!session.selectedLayerIds.contains(layer.id)) continue;

@@ -95,7 +95,7 @@ void main() {
   });
 
   testWidgets(
-    'le cadre du calque sélectionné reste visible en Main et avec l\'outil Texte',
+    'le cadre du calque sélectionné reste visible en Main, Texte et Dessin',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(400, 400);
@@ -133,7 +133,7 @@ void main() {
       );
       await tester.pump();
 
-      for (final tool in const ['hand', 'text']) {
+      for (final tool in const ['hand', 'text', 'draw']) {
         session.selectTool(tool);
         await tester.pump();
         final overlay = find.byKey(const ValueKey('canvas-overlay'));
@@ -145,6 +145,65 @@ void main() {
           reason: 'cadre visible pour $tool',
         );
       }
+    },
+  );
+
+  testWidgets(
+    'en Dessin, le cadre bleu du calque actif suit son agrandissement',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 400);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Dessin', width: 200, height: 200),
+      );
+      session.addVectorLayer(
+        const VectorData(
+          path: VectorPathData([
+            SubpathData(
+              nodes: [
+                PathNodeData(point: VectorPointData(20, 20)),
+                PathNodeData(point: VectorPointData(70, 20)),
+                PathNodeData(point: VectorPointData(70, 70)),
+                PathNodeData(point: VectorPointData(20, 70)),
+              ],
+              closed: true,
+            ),
+          ]),
+        ),
+        name: 'Rectangle',
+      );
+      final layer = session.selectedLayer!;
+      session.selectTool('draw');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      List<Rect> outlines() {
+        final overlay = find.byKey(const ValueKey('canvas-overlay'));
+        expect(overlay, findsOneWidget);
+        final painter = tester.widget<CustomPaint>(overlay).painter as dynamic;
+        return (painter.selectedLayerOutlines as List).cast<Rect>();
+      }
+
+      expect(outlines(), [const Rect.fromLTRB(20, 20, 70, 70)]);
+      // Le calque s'agrandit en cours de dessin : le cadre bleu doit suivre
+      // immédiatement sans changer d'outil.
+      layer.width = 80;
+      layer.height = 60;
+      session.selectLayer(layer.id);
+      await tester.pump();
+      expect(outlines(), [const Rect.fromLTRB(20, 20, 100, 80)]);
     },
   );
 
