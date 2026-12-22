@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/pill.dart';
 import '../../core/theme.dart';
+import '../../core/tool_icons.dart';
 import '../../core/widgets.dart';
+import '../../domain/catalog.dart' as catalog;
 import 'bottom_pill_layout.dart';
 import 'flexible_pill_column.dart';
 import 'sidebar_fade.dart';
@@ -236,15 +238,22 @@ class BottomToolPill extends StatelessWidget {
   }
 }
 
-/// Bouton « Fermer » de la barre verticale d'options : icône seule, revient
-/// aux outils.
+/// Bouton « Fermer » de la barre verticale d'options : icône de l'outil de
+/// base parent, surmontée en haut à gauche d'une bulle rouge de notification
+/// contenant une flèche retour blanche.
 class OptionsClosePill extends StatelessWidget {
-  const OptionsClosePill({super.key, required this.onTap});
+  const OptionsClosePill({
+    super.key,
+    required this.onTap,
+    required this.toolId,
+  });
 
   final VoidCallback onTap;
+  final String toolId;
 
   @override
   Widget build(BuildContext context) {
+    final tool = catalog.toolById(toolId);
     return FadingPill(
       builder: (context, fadeMask, blurFactor) => Pill(
         key: const ValueKey('bottom-options-close'),
@@ -252,11 +261,72 @@ class OptionsClosePill extends StatelessWidget {
         blurFactor: blurFactor,
         child: PillButton(
           key: const ValueKey('bottom-options-close-button'),
-          icon: Icons.close,
+          icon: tool?.icon ?? Icons.tune,
+          iconBuilder: (color) =>
+              _OptionsCloseIcon(toolId: toolId, color: color),
           tooltip: 'Fermer',
           active: false,
           onTap: onTap,
         ),
+      ),
+    );
+  }
+}
+
+class _OptionsCloseIcon extends StatelessWidget {
+  const _OptionsCloseIcon({required this.toolId, required this.color});
+
+  final String toolId;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final baseIcon =
+        buildCustomToolIcon(toolId, color, size: 18) ??
+        Icon(
+          catalog.toolById(toolId)?.icon ?? Icons.tune,
+          size: 18,
+          color: color,
+        );
+    return SizedBox(
+      key: const ValueKey('options-close-composite-icon'),
+      width: PillButton.width,
+      height: PillButton.height,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          KeyedSubtree(
+            key: const ValueKey('options-close-tool-icon'),
+            child: baseIcon,
+          ),
+          Positioned(
+            left: 5,
+            top: 4,
+            child: Container(
+              key: const ValueKey('options-close-back-badge'),
+              width: 15,
+              height: 15,
+              decoration: BoxDecoration(
+                color: Pal.danger,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+              alignment: Alignment.center,
+              child: const Icon(
+                Icons.arrow_back,
+                key: ValueKey('options-close-back-arrow'),
+                size: 10,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

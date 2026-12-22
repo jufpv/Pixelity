@@ -1,9 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/layer_select_icon.dart';
 import '../../core/pill.dart';
-import '../../core/pen_tool_icon.dart';
-import '../../core/selection_frame_icon.dart';
+import '../../core/tool_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart' as catalog;
@@ -11,29 +9,23 @@ import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'sidebar_fade.dart';
 
-Widget Function(Color)? _toolIconBuilder(String toolId) {
+Key? _toolIconKey(String toolId) {
   if (toolId == catalog.layerSelectToolId) {
-    return (Color color) => LayerSelectIcon(
-      key: const ValueKey('layer-select-pointer-icon'),
-      size: 18,
-      color: color,
-    );
+    return const ValueKey('layer-select-pointer-icon');
   }
   if (toolId == catalog.selectToolId) {
-    return (Color color) => SelectionFrameIcon(
-      key: const ValueKey('select-tool-icon'),
-      size: 18,
-      color: color,
-    );
+    return const ValueKey('select-tool-icon');
   }
   if (toolId == 'pen') {
-    return (Color color) => PenToolIcon(
-      key: const ValueKey('pen-tool-icon'),
-      size: 18,
-      color: color,
-    );
+    return const ValueKey('pen-tool-icon');
   }
   return null;
+}
+
+Widget Function(Color)? _toolIconBuilder(String toolId) {
+  if (_toolIconKey(toolId) == null) return null;
+  return (Color color) =>
+      buildCustomToolIcon(toolId, color, key: _toolIconKey(toolId))!;
 }
 
 /// Types des calques actuellement sélectionnés.

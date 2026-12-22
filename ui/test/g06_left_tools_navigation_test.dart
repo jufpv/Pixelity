@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/layer_select_icon.dart';
+import 'package:pixelity/core/pen_tool_icon.dart';
 import 'package:pixelity/core/theme.dart';
 
 import 'support/mock_session.dart';
@@ -261,6 +263,74 @@ void main() {
         find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
         findsNothing,
       );
+    },
+  );
+
+  testWidgets(
+    'le bouton retour des options affiche l’icône de l’outil parent et une bulle rouge avec flèche blanche',
+    (tester) async {
+      final session = await _pumpEditor(tester, const Size(1200, 900));
+
+      Future<void> verifyCloseButton(String toolId) async {
+        await _tapKey(tester, 'rail-tool-$toolId');
+        final close = find.byKey(const ValueKey('bottom-options-close-button'));
+        expect(close, findsOneWidget);
+        expect(
+          find.descendant(
+            of: close,
+            matching: find.byKey(const ValueKey('options-close-tool-icon')),
+          ),
+          findsOneWidget,
+        );
+        final badge = find.byKey(const ValueKey('options-close-back-badge'));
+        expect(badge, findsOneWidget);
+        final decoration =
+            tester.widget<Container>(badge).decoration! as BoxDecoration;
+        expect(decoration.color, Pal.danger);
+        expect(decoration.shape, BoxShape.circle);
+        final arrow = find.byKey(const ValueKey('options-close-back-arrow'));
+        expect(arrow, findsOneWidget);
+        expect(tester.widget<Icon>(arrow).color, Colors.white);
+        final closeRect = tester.getRect(close);
+        final badgeRect = tester.getRect(badge);
+        expect(badgeRect.center.dx, lessThan(closeRect.center.dx));
+        expect(badgeRect.center.dy, lessThan(closeRect.center.dy));
+        expect(
+          badgeRect.overlaps(tester.getRect(close)),
+          isTrue,
+          reason: 'la bulle chevauche l’icône du bouton',
+        );
+      }
+
+      await verifyCloseButton('draw');
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-options-close-button')),
+          matching: find.byIcon(Icons.brush),
+        ),
+        findsOneWidget,
+      );
+      await _closeOptions(tester);
+
+      await verifyCloseButton('pen');
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-options-close-button')),
+          matching: find.byType(PenToolIcon),
+        ),
+        findsOneWidget,
+      );
+      await _closeOptions(tester);
+
+      await verifyCloseButton('layerSelect');
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-options-close-button')),
+          matching: find.byType(LayerSelectIcon),
+        ),
+        findsOneWidget,
+      );
+      expect(session.activeToolId, 'layerSelect');
     },
   );
 }
