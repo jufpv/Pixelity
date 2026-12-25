@@ -6,7 +6,10 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/data/ffi_session.dart';
 import 'package:pixelity/data/frame_transport.dart';
+
 import 'support/mock_session.dart';
+
+import 'package:pixelity/domain/adjustment_clipboard.dart';
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
 import 'package:pixelity/domain/models.dart';
@@ -79,6 +82,7 @@ VectorData _sampleVector() => const VectorData(
     cap: 'round',
     join: 'bevel',
     dash: [4, 2],
+    opacity: 0.75,
   ),
   fillRule: 'evenodd',
 );
@@ -906,6 +910,141 @@ void main() {
       expect(session.preview.exposure, closeTo(0.75, 1e-9));
     });
 
+    test(
+      'setControls et removeControl mettent à jour les contrôles PSD',
+      () async {
+        const amount = ControlSpec(
+          id: 'amount',
+          label: 'Intensité',
+          kind: ControlKind.slider,
+          defaultValue: 0,
+        );
+        ControlSpec psd(String id) => ControlSpec(
+          id: id,
+          label: id,
+          kind: ControlKind.slider,
+          defaultValue: double.nan,
+        );
+
+        session.setNumber('adj:adj-1', 'amount', 0.5);
+        session.setControls(
+          'adj:adj-1',
+          numbers: {
+            'psd.curves.rgb.0.x': 0.0,
+            'psd.curves.rgb.0.y': 0.0,
+            'psd.curves.rgb.1.x': 1.0,
+            'psd.curves.rgb.1.y': 1.0,
+          },
+        );
+        await session.flush();
+        expect(session.numberValue('adj:adj-1', amount), closeTo(0.5, 1e-9));
+        expect(
+          session.numberValue('adj:adj-1', psd('psd.curves.rgb.1.x')),
+          closeTo(1.0, 1e-9),
+        );
+
+        session.setControls(
+          'adj:adj-1',
+          numbers: {'psd.curves.rgb.1.y': 0.4},
+          remove: ['psd.curves.rgb.1.x'],
+        );
+        await session.flush();
+        expect(
+          session.numberValue('adj:adj-1', psd('psd.curves.rgb.1.x')).isNaN,
+          isTrue,
+        );
+        expect(
+          session.numberValue('adj:adj-1', psd('psd.curves.rgb.1.y')),
+          closeTo(0.4, 1e-9),
+        );
+
+        session.removeControl('adj:adj-1', 'psd.curves.rgb.0.x');
+        await session.flush();
+        expect(
+          session.numberValue('adj:adj-1', psd('psd.curves.rgb.0.x')).isNaN,
+          isTrue,
+        );
+        expect(session.numberValue('adj:adj-1', amount), closeTo(0.5, 1e-9));
+      },
+    );
+
+    test('presse-papiers : transporte et remplace les contrôles PSD', () async {
+      addTearDown(AdjustmentClipboard.clear);
+      AdjustmentClipboard.clear();
+      final curves = catalog.adjustments.firstWhere((a) => a.id == 'curves');
+      ControlSpec psd(String id) => ControlSpec(
+        id: id,
+        label: id,
+        kind: ControlKind.slider,
+        defaultValue: double.nan,
+      );
+
+      session.setControls(
+        'adj:clip-source',
+        numbers: {
+          'strength': 0.4,
+          'psd.curves.rgb.0.x': 0.0,
+          'psd.curves.rgb.0.y': 0.0,
+          'psd.curves.rgb.1.x': 0.5,
+          'psd.curves.rgb.1.y': 0.72,
+          'psd.curves.rgb.2.x': 1.0,
+          'psd.curves.rgb.2.y': 1.0,
+        },
+        choices: {'interpolation': 'Linéaire'},
+      );
+      session.setControls(
+        'adj:clip-target',
+        numbers: {
+          'strength': -0.3,
+          'psd.curves.rgb.0.x': 0.0,
+          'psd.curves.rgb.0.y': 0.2,
+          'psd.curves.rgb.1.x': 1.0,
+          'psd.curves.rgb.1.y': 0.8,
+          'psd.curves.rgb.2.x': 0.7,
+          'psd.curves.rgb.2.y': 0.7,
+          'psd.curves.rgb.3.x': 0.9,
+          'psd.curves.rgb.3.y': 0.9,
+        },
+      );
+      await session.flush();
+
+      AdjustmentClipboard.copy(session, 'adj:clip-source', curves);
+      expect(AdjustmentClipboard.hasData, isTrue);
+      AdjustmentClipboard.paste(session, 'adj:clip-target', curves);
+      await session.flush();
+
+      expect(
+        session.numberValue('adj:clip-target', psd('psd.curves.rgb.1.y')),
+        closeTo(0.72, 1e-6),
+      );
+      expect(
+        session.numberValue('adj:clip-target', psd('psd.curves.rgb.2.x')),
+        closeTo(1.0, 1e-6),
+      );
+      expect(
+        session.numberValue('adj:clip-target', psd('psd.curves.rgb.3.x')).isNaN,
+        isTrue,
+      );
+      expect(
+        session.numberValue('adj:clip-target', psd('psd.curves.rgb.3.y')).isNaN,
+        isTrue,
+      );
+      expect(
+        session.numberValue(
+          'adj:clip-target',
+          curves.controls.firstWhere((c) => c.id == 'strength'),
+        ),
+        closeTo(0.4, 1e-6),
+      );
+      expect(
+        session.choiceValue(
+          'adj:clip-target',
+          curves.controls.firstWhere((c) => c.id == 'interpolation'),
+        ),
+        'Linéaire',
+      );
+    });
+
     test('choiceValue retombe sur le défaut du descripteur', () async {
       const control = ControlSpec(
         id: 'range',
@@ -1074,8 +1213,8 @@ void main() {
       expect(utf8.decode(svg.bytes), contains('<svg '));
     });
 
-    test('M6 : sauvegarde native .imgn puis réouverture', () async {
-      // Dépend du conteneur .imgn réel (stub dans ce worktree).
+    test('M6 : sauvegarde native .pixelity puis réouverture', () async {
+      // Dépend du conteneur .pixelity réel (stub dans ce worktree).
       session.createDocument(
         NewDocumentSpec(
           name: 'Sauvegarde',
@@ -1097,13 +1236,26 @@ void main() {
       addTearDown(other.dispose);
       final opened = await other.openDocumentBytes(
         bytes,
-        name: 'sauvegarde.imgn',
+        name: 'sauvegarde.pixelity',
       );
       expect(opened, isTrue);
       expect(other.lastError, isNull);
       expect(other.document?.name, 'Sauvegarde');
       expect(other.layers.length, 2);
       expect(other.activeToolId, 'hand');
+
+      // Compatibilité legacy : un fichier `.imgn` est converti en `.pixelity`
+      // par le composant factice sans perte de document.
+      final legacy = await FfiSession.create();
+      addTearDown(legacy.dispose);
+      final legacyOpened = await legacy.openDocumentBytes(
+        bytes,
+        name: 'sauvegarde.imgn',
+      );
+      expect(legacyOpened, isTrue);
+      expect(legacy.lastError, isNull);
+      expect(legacy.document?.name, 'Sauvegarde');
+      expect(legacy.layers.length, 2);
     });
 
     test('M6 : import PNG construit le document et son calque', () async {
@@ -1143,7 +1295,7 @@ void main() {
     });
 
     test('M6 : reprise WAL après configuration du stockage', () async {
-      // Dépend du WAL et de l'archive .imgn réels (stubs dans ce worktree).
+      // Dépend du WAL et de l'archive .pixelity réels (stubs dans ce worktree).
       final directory = await Directory.systemTemp.createTemp('pixelity_m6_');
       addTearDown(() async {
         if (await directory.exists()) {
@@ -1776,6 +1928,7 @@ void main() {
       expect(stroke.cap, 'round');
       expect(stroke.join, 'bevel');
       expect(stroke.dash, [4, 2]);
+      expect(stroke.opacity, closeTo(0.75, 1e-6));
       expect(vector.fillRule, 'evenodd');
 
       // Remplissage dégradé sémantique : la forme paramétrique reste intacte.
@@ -1827,6 +1980,63 @@ void main() {
       layer = session.layers.firstWhere((l) => l.id == created.id);
       expect(layer.vector?.stroke, isNull);
       expect(session.history.last.label, 'Modifier le tracé — Logo');
+    });
+
+    test('PP.5 : vecteurs enrichis multiples et opacité de trait via FFI', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Vecteurs enrichis',
+          width: 64,
+          height: 64,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addVectorLayer(
+        VectorData(
+          path: _rectPath(4, 4, 48, 40),
+          fills: const [
+            FillData.solid(0xFFE04020),
+            FillData.linear(
+              start: VectorPointData(4, 4),
+              end: VectorPointData(52, 44),
+              stops: [
+                GradientStopData(0, 0x80FFD040),
+                GradientStopData(1, 0xFF20C080),
+              ],
+            ),
+          ],
+          strokes: const [
+            PathStrokeData(
+              colorArgb: 0xFF102030,
+              width: 4,
+              cap: 'round',
+              join: 'round',
+              opacity: 0.5,
+            ),
+            PathStrokeData(
+              colorArgb: 0xFFFFFFFF,
+              width: 2,
+              dash: [4, 2],
+              opacity: 1.0,
+            ),
+          ],
+        ),
+        name: 'Enrichi',
+      );
+      await session.flush();
+      expect(session.lastError, isNull);
+      final vector = session.selectedLayer!.vector!;
+      expect(vector.fills.length, 2);
+      expect(vector.fills[1].kind, 'linear');
+      expect(vector.strokes.length, 2);
+      expect(vector.strokes[0].opacity, closeTo(0.5, 1e-6));
+      expect(vector.strokes[1].opacity, closeTo(1.0, 1e-6));
+      expect(vector.strokes[1].dash, [4, 2]);
+      expect(vector.effectiveFills.length, 2);
+      expect(vector.effectiveStrokes.length, 2);
+      expect(vector.fill?.colorArgb, 0xFFE04020);
+      expect(vector.stroke?.opacity, closeTo(0.5, 1e-6));
     });
 
     test(
@@ -2160,7 +2370,7 @@ void main() {
     });
 
     test(
-      'M7 : sauvegarde .imgn et réouverture des calques vector/text/styles',
+      'M7 : sauvegarde .pixelity et réouverture des calques vector/text/styles',
       () async {
         session.createDocument(
           NewDocumentSpec(
@@ -2187,7 +2397,10 @@ void main() {
 
         final other = await FfiSession.create();
         addTearDown(other.dispose);
-        final opened = await other.openDocumentBytes(bytes, name: 'm7.imgn');
+        final opened = await other.openDocumentBytes(
+          bytes,
+          name: 'm7.pixelity',
+        );
         expect(opened, isTrue);
         expect(other.lastError, isNull);
         expect(other.document?.name, 'Archive M7');

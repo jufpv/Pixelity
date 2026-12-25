@@ -13,7 +13,7 @@ core/
 ├── pixelity-app/         # cas d'usage, ports (dont DocumentJournal), SessionArchive, SessionState, SessionActor
 ├── pixelity-render-cpu/  # composition CPU déterministe, cache, viewport, goldens (24), benchmarks
 ├── pixelity-render-gpu/  # viewport temps réel wgpu, surface Android zéro-copie (M9)
-├── pixelity-io/          # codecs réels PNG/JPEG/WebP/TIFF + HEIC, EXIF/orientation/ICC, .imgn 1.0, WAL (M6)
+├── pixelity-io/          # codecs réels PNG/JPEG/WebP/TIFF + HEIC, EXIF/orientation/ICC, .pixelity (legacy .imgn converti), WAL (M6)
 ├── pixelity-color/       # profils ICC (lcms2), conversions RGBA8, validation ΔE00 (M5)
 ├── pixelity-ffi/         # pont Flutter (seul crate exposé à Dart), contrat 0.7.0
 ├── pixelity-bench/       # mesures de latence du cœur
@@ -28,9 +28,9 @@ core/
 | `pixelity-app` | `SessionState` (état privé), `SessionCommand` (intentions), `SessionActor` (thread propriétaire + renderer), `SessionSnapshot` / `SessionEvent`, `SessionError`, ports (traits), `SessionArchive`, démonstration. | `SessionArchive`, port `DocumentJournal`, `OpenArchive`, journal avant acquittement (best effort), `to_archive()`/`render_document()` |
 | `pixelity-render-cpu` | Composition parallèle (`rayon`), cache LRU versionné, viewport, goldens (24), benchmarks composition 12 MP + trait pinceau + réglages. | inchangé ; 24 goldens M3/M4/M5 verts, corpus M5 |
 | `pixelity-render-gpu` | Viewport temps réel `wgpu` : calques, masques, groupes, 27 modes de fusion, réglages ponctuels, effets/texte/vecteur/styles, surface Android zéro-copie, diagnostics. | implémenté (feature `gpu` active par défaut dans `pixelity-ffi`) |
-| `pixelity-io` | Codecs réels PNG/JPEG/WebP/TIFF via `image = 0.25.8`, HEIC en lecture via `heif-oxide`, EXIF/orientation/DPI/ICC (`kamadak-exif`), conteneur `.imgn` 1.0 (ZIP/DEFLATE déterministe, tuiles brutes `.imgnr`, atomique), WAL `WalJournal`. | livré ; 26 tests d'intégration (17 codec, 5 imgn, 4 wal), `io_bench` |
+| `pixelity-io` | Codecs réels PNG/JPEG/WebP/TIFF via `image = 0.25.8`, HEIC en lecture via `heif-oxide`, EXIF/orientation/DPI/ICC (`kamadak-exif`), conteneur natif `.pixelity` (hérité `.imgn` 1.0) (ZIP/DEFLATE déterministe, tuiles brutes `.imgnr`, atomique), WAL `WalJournal`. | livré ; 32 tests d'intégration (18 codec, 9 archive, 5 pixelity, 3 préférences, 5 wal), `io_bench` |
 | `pixelity-color` | Profils ICC, conversions `lcms2`, validation ΔE00 ; port `ColorEngine` (`LcmsColorEngine`). LUT 3D non livrée (reste différée). | inchangé (7 tests d'intégration, ΔE00 moyen ≤ 0,005 vs `lcms2`) |
-| `pixelity-ffi` | Seul crate à parler à Dart : `SessionHandle` opaque, méthodes typées, stream d'événements, frames de viewport, DTO plats, `PixelityError` (**contrat 0.7.0**). | M6 : export réel, `.imgn`, import, WAL ; M7 : vecteur/texte/styles ; M9 : sélection GPU, diagnostic renderer, `presentViewport`, surface zéro-copie Android (`android_surface.rs`, exception `unsafe` ADR-0035) |
+| `pixelity-ffi` | Seul crate à parler à Dart : `SessionHandle` opaque, méthodes typées, stream d'événements, frames de viewport, DTO plats, `PixelityError` (**contrat 0.7.0**). | M6 : export réel, `.pixelity`, import, WAL ; M7 : vecteur/texte/styles ; M9 : sélection GPU, diagnostic renderer, `presentViewport`, surface zéro-copie Android (`android_surface.rs`, exception `unsafe` ADR-0035) |
 | `pixelity-bench` | Mesure p50/p95/p99 de l'aller-retour commande → instantané. | inchangé ; performances mesurées par `compose_bench.rs`, `stroke_bench.rs`, `adjustment_bench.rs` et `io_bench.rs` |
 
 Règles :
@@ -79,7 +79,7 @@ cargo test -p pixelity-color --test color
 
 Les mesures M5 (preview slider 30 fps, réglage 12 MP, ΔE00) sont consignées dans
 [`docs/benchmarks/M5-couleur.md`](../docs/benchmarks/M5-couleur.md) ; celles de M6
-(ouverture 12 MP 29,12 ms, export JPEG 12 MP 186,08 ms, aller-retour `.imgn`
+(ouverture 12 MP 29,12 ms, export JPEG 12 MP 186,08 ms, aller-retour `.pixelity`
 190,96 ms / 27,17 ms) dans [`docs/benchmarks/M6-io.md`](../docs/benchmarks/M6-io.md).
 
 Build de la bibliothèque hôte pour le pont Flutter :

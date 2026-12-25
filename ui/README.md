@@ -15,7 +15,7 @@ le retrait du filtre Dart sur les frames Rust, avec le pont FFI 0.5.0.
 `openDocumentBytes`), le stockage/reprise autosave (`configureStorage`,
 `recoverAutosave`), le canal natif Android `fr.dynatech.pixelity/io` (`PlatformIo` :
 `getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument`), le choix
-`.imgn`/image par signature dans Rust et la bannière « Session récupérée », avec
+`.pixelity`/image par signature dans Rust, avec conversion factice `.imgn` → `.pixelity` et la bannière « Session récupérée », avec
 le pont FFI 0.6.0. `MockSession` reste le double de test.
 
 ## État
@@ -48,8 +48,8 @@ le pont FFI 0.6.0. `MockSession` reste le double de test.
   dans le presse-papiers reste un placeholder V1. `keep_metadata` est transmis
   mais sans réinjection EXIF/ICC en M6 ; la qualité WebP est ignorée (encodeur
   sans perte uniquement).
-- Éditeur : menu/panneau Plus « Enregistrer (.imgn) » (`saveNativeDocument` →
-  `PlatformIo.saveDocument`, MIME `application/x-imgn`), « Partager (PNG) » ;
+- Éditeur : menu/panneau Plus « Enregistrer (.pixelity) » (`saveNativeDocument` →
+  `PlatformIo.saveDocument`, MIME `application/x-pixelity`), « Partager (PNG) » ;
   export réel via `showExportSheet` ; les erreurs typées sont affichées en
   toasts/messages sans fermer la feuille.
 - Préférences : général, édition, canevas, espace de travail, stockage, à propos
@@ -122,7 +122,7 @@ rust_builder/              intégration Gradle (cargokit) de core/pixelity-ffi
   Compilation APK debug OK ; SAF et `ShareSheet` restent à tester sur appareil
   réel.
 - **Test FFI** : le test d'intégration (24 tests réussis, dont 6 M6 : export réel
-  PNG, formats expérimentaux rejetés, `.imgn` puis réouverture, import PNG,
+  PNG, formats expérimentaux rejetés, `.pixelity` puis réouverture, import PNG,
   octets invalides, reprise WAL) charge la bibliothèque hôte construite par
   Cargo.
 

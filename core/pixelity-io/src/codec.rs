@@ -6,8 +6,10 @@
 //! Limites documentées de M6 :
 //! - l'encodage HEIC/HEIF n'est pas livré (aucun encodeur HEVC pur Rust) et
 //!   renvoie l'erreur typée `unsupported_format` ;
-//! - `keep_metadata` est accepté mais les métadonnées EXIF/ICC ne sont pas
-//!   réinjectées à l'encodage ;
+//! - `keep_metadata` contrôle l'injection de l'ICC fourni par
+//!   [`encode_image_with_icc`] dans PNG (`iCCP`), JPEG (`APP2 ICC_PROFILE`),
+//!   WebP (`VP8X` + `ICCP`) et TIFF (tag `34675` `InterColorProfile`) ; EXIF
+//!   n'est pas réinjecté ;
 //! - l'encodeur WebP de `image` 0.25.8 est sans perte uniquement (`quality` est
 //!   ignorée pour WebP) ;
 //! - les profils ICC sont extraits et étiquetés, sans conversion colorimétrique
@@ -16,7 +18,7 @@
 //!   [`MAX_IMAGE_PIXELS`] et [`MAX_IMAGE_DIMENSION`]) ; un dépassement renvoie
 //!   l'erreur typée `image_too_large` sans allouer de tampon de pixels.
 
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
 
 use exif::{In, Tag, Value};
 use image::ImageEncoder;
@@ -294,6 +296,23 @@ pub fn encode_image(
     pixels: &[u8],
     options: &EncodeOptions,
 ) -> IoResult<Vec<u8>> {
+    encode_image_with_icc(width, height, pixels, options, None)
+}
+
+/// Encode une image et embarque `icc_profile` lorsque `options.keep_metadata`
+/// est vrai.
+///
+/// L'ICC est injecté dans un chunk PNG `iCCP`, des segments JPEG `APP2`
+/// `ICC_PROFILE`, un chunk WebP `ICCP` précédé d'un en-tête `VP8X` ou le tag
+/// TIFF `34675` (`InterColorProfile`) ; les formats sans support d'injection
+/// ici ignorent le profil sans échouer.
+pub fn encode_image_with_icc(
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+    options: &EncodeOptions,
+    icc_profile: Option<&[u8]>,
+) -> IoResult<Vec<u8>> {
     if width == 0 || height == 0 {
         return Err(IoError::new(
             "invalid_image",
@@ -328,6 +347,11 @@ pub fn encode_image(
                 .map_err(|error| {
                     IoError::new("encode_failed", format!("Échec d'encodage PNG : {error}"))
                 })?;
+            if options.keep_metadata {
+                if let Some(icc) = icc_profile.filter(|bytes| !bytes.is_empty()) {
+                    out = inject_png_icc(out, icc)?;
+                }
+            }
             Ok(out)
         }
         ImageFormat::Jpeg => {
@@ -341,11 +365,18 @@ pub fn encode_image(
                 .map_err(|error| {
                     IoError::new("encode_failed", format!("Échec d'encodage JPEG : {error}"))
                 })?;
+            if options.keep_metadata {
+                if let Some(icc) = icc_profile.filter(|bytes| !bytes.is_empty()) {
+                    out = inject_jpeg_icc(out, icc)?;
+                }
+            }
             Ok(out)
         }
         ImageFormat::WebP => {
             // L'encodeur WebP de `image` 0.25.8 est sans perte uniquement.
             let mut out = Vec::new();
+            let has_alpha =
+                options.transparent && pixels.chunks_exact(4).any(|pixel| pixel[3] < 255);
             if options.transparent {
                 image::codecs::webp::WebPEncoder::new_lossless(&mut out)
                     .encode(pixels, width, height, image::ExtendedColorType::Rgba8)
@@ -359,6 +390,11 @@ pub fn encode_image(
                     .map_err(|error| {
                         IoError::new("encode_failed", format!("Échec d'encodage WebP : {error}"))
                     })?;
+            }
+            if options.keep_metadata {
+                if let Some(icc) = icc_profile.filter(|bytes| !bytes.is_empty()) {
+                    out = inject_webp_icc(out, icc, width, height, has_alpha)?;
+                }
             }
             Ok(out)
         }
@@ -379,13 +415,308 @@ pub fn encode_image(
                         IoError::new("encode_failed", format!("Échec d'encodage TIFF : {error}"))
                     })?;
             }
-            Ok(cursor.into_inner())
+            let out = cursor.into_inner();
+            if options.keep_metadata {
+                if let Some(icc) = icc_profile.filter(|bytes| !bytes.is_empty()) {
+                    return inject_tiff_icc(out, icc);
+                }
+            }
+            Ok(out)
         }
         ImageFormat::Heic => Err(IoError::new(
             "unsupported_format",
             "Encodage HEIC/HEIF non pris en charge en M6.",
         )),
     }
+}
+
+fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + 12);
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    let mut hasher = crc32fast::Hasher::new();
+    hasher.update(kind);
+    hasher.update(data);
+    out.extend_from_slice(&hasher.finalize().to_be_bytes());
+    out
+}
+
+fn inject_png_icc(png: Vec<u8>, profile: &[u8]) -> IoResult<Vec<u8>> {
+    if png.len() < 33 || !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(IoError::new("encode_failed", "PNG encodé invalide."));
+    }
+    let ihdr_len = u32::from_be_bytes([png[8], png[9], png[10], png[11]]) as usize;
+    let insert_at = 8usize
+        .checked_add(12)
+        .and_then(|value| value.checked_add(ihdr_len))
+        .filter(|value| *value <= png.len())
+        .ok_or_else(|| IoError::new("encode_failed", "Chunk IHDR PNG incohérent."))?;
+    let mut compressor =
+        flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    compressor
+        .write_all(profile)
+        .map_err(|error| IoError::new("encode_failed", format!("Compression ICC : {error}")))?;
+    let compressed = compressor
+        .finish()
+        .map_err(|error| IoError::new("encode_failed", format!("Compression ICC : {error}")))?;
+    let mut data = b"Pixelity ICC Profile\0\0".to_vec();
+    data.extend_from_slice(&compressed);
+    let chunk = png_chunk(b"iCCP", &data);
+    let mut out = Vec::with_capacity(png.len() + chunk.len());
+    out.extend_from_slice(&png[..insert_at]);
+    out.extend_from_slice(&chunk);
+    out.extend_from_slice(&png[insert_at..]);
+    Ok(out)
+}
+
+fn inject_jpeg_icc(jpeg: Vec<u8>, profile: &[u8]) -> IoResult<Vec<u8>> {
+    if jpeg.len() < 2 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 {
+        return Err(IoError::new("encode_failed", "JPEG encodé invalide."));
+    }
+    const MAX_CHUNK: usize = 65_519;
+    let parts = profile.len().div_ceil(MAX_CHUNK);
+    if parts == 0 || parts > 255 {
+        return Err(IoError::new(
+            "encode_failed",
+            format!("Profil ICC trop volumineux pour JPEG ({})", profile.len()),
+        ));
+    }
+    let mut out = Vec::with_capacity(jpeg.len() + profile.len() + parts * 20);
+    out.extend_from_slice(&jpeg[..2]);
+    for (index, chunk) in profile.chunks(MAX_CHUNK).enumerate() {
+        let mut payload = b"ICC_PROFILE\0".to_vec();
+        payload.push((index + 1) as u8);
+        payload.push(parts as u8);
+        payload.extend_from_slice(chunk);
+        out.push(0xFF);
+        out.push(0xE2);
+        out.extend_from_slice(&((payload.len() + 2) as u16).to_be_bytes());
+        out.extend_from_slice(&payload);
+    }
+    out.extend_from_slice(&jpeg[2..]);
+    Ok(out)
+}
+
+fn webp_chunk(fourcc: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + 9);
+    out.extend_from_slice(fourcc);
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(data);
+    if data.len() & 1 == 1 {
+        out.push(0);
+    }
+    out
+}
+
+fn inject_webp_icc(
+    webp: Vec<u8>,
+    profile: &[u8],
+    width: u32,
+    height: u32,
+    has_alpha: bool,
+) -> IoResult<Vec<u8>> {
+    if webp.len() < 12 || &webp[0..4] != b"RIFF" || &webp[8..12] != b"WEBP" {
+        return Err(IoError::new("encode_failed", "WebP encodé invalide."));
+    }
+    let mut position = 12usize;
+    let mut flags = if has_alpha { 0x10u8 } else { 0u8 };
+    let mut canvas_width = width.saturating_sub(1);
+    let mut canvas_height = height.saturating_sub(1);
+    let mut preserved: Vec<Vec<u8>> = Vec::new();
+    while position + 8 <= webp.len() {
+        let fourcc = &webp[position..position + 4];
+        let size = u32::from_le_bytes(
+            webp[position + 4..position + 8]
+                .try_into()
+                .unwrap_or([0; 4]),
+        ) as usize;
+        let data_start = position + 8;
+        let data_end = data_start
+            .checked_add(size)
+            .filter(|end| *end <= webp.len())
+            .ok_or_else(|| IoError::new("encode_failed", "Chunk WebP tronqué."))?;
+        let padded_end = (data_end + (size & 1)).min(webp.len());
+        if fourcc == b"VP8X" && size >= 10 {
+            let data = &webp[data_start..data_end];
+            flags = data[0] | 0x20;
+            canvas_width = u32::from_le_bytes([data[4], data[5], data[6], 0]);
+            canvas_height = u32::from_le_bytes([data[7], data[8], data[9], 0]);
+        } else if fourcc != b"ICCP" {
+            preserved.push(webp[position..padded_end].to_vec());
+        }
+        position = padded_end;
+    }
+    let mut vp8x = vec![flags, 0, 0, 0];
+    vp8x.extend_from_slice(&canvas_width.to_le_bytes()[..3]);
+    vp8x.extend_from_slice(&canvas_height.to_le_bytes()[..3]);
+    let mut body = Vec::new();
+    body.extend_from_slice(b"WEBP");
+    body.extend_from_slice(&webp_chunk(b"VP8X", &vp8x));
+    body.extend_from_slice(&webp_chunk(b"ICCP", profile));
+    for chunk in preserved {
+        body.extend_from_slice(&chunk);
+    }
+    let mut out = Vec::with_capacity(body.len() + 8);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+/// Ajoute le tag TIFF 34675 (`InterColorProfile`) à un TIFF classique produit
+/// par l'encodeur.
+///
+/// Le profil est ajouté aligné en fin de fichier, puis un nouveau répertoire
+/// IFD (entrées existantes triées + nouveau tag) est écrit à la suite et
+/// référencé depuis l'en-tête. L'ancien IFD reste inatteignable mais inoffensif.
+fn inject_tiff_icc(tiff: Vec<u8>, profile: &[u8]) -> IoResult<Vec<u8>> {
+    const ICC_TAG: u16 = 34675;
+    const TYPE_UNDEFINED: u16 = 7;
+
+    if tiff.len() < 8 {
+        return Err(IoError::new("encode_failed", "TIFF encodé invalide."));
+    }
+    let little_endian = match &tiff[0..2] {
+        b"II" => true,
+        b"MM" => false,
+        _ => {
+            return Err(IoError::new(
+                "encode_failed",
+                "TIFF encodé invalide (ordre des octets inconnu).",
+            ));
+        }
+    };
+    let read_u16 = |bytes: &[u8], offset: usize| -> Option<u16> {
+        let raw = bytes.get(offset..offset + 2)?;
+        Some(if little_endian {
+            u16::from_le_bytes([raw[0], raw[1]])
+        } else {
+            u16::from_be_bytes([raw[0], raw[1]])
+        })
+    };
+    let read_u32 = |bytes: &[u8], offset: usize| -> Option<u32> {
+        let raw = bytes.get(offset..offset + 4)?;
+        Some(if little_endian {
+            u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]])
+        } else {
+            u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]])
+        })
+    };
+    let write_u16 = |bytes: &mut [u8], offset: usize, value: u16| {
+        let raw = if little_endian {
+            value.to_le_bytes()
+        } else {
+            value.to_be_bytes()
+        };
+        bytes[offset..offset + 2].copy_from_slice(&raw);
+    };
+    let write_u32 = |bytes: &mut [u8], offset: usize, value: u32| {
+        let raw = if little_endian {
+            value.to_le_bytes()
+        } else {
+            value.to_be_bytes()
+        };
+        bytes[offset..offset + 4].copy_from_slice(&raw);
+    };
+
+    let version =
+        read_u16(&tiff, 2).ok_or_else(|| IoError::new("encode_failed", "En-tête TIFF tronqué."))?;
+    if version != 42 {
+        return Err(IoError::new(
+            "encode_failed",
+            format!("Version TIFF inattendue ({version}), BigTIFF non prise en charge."),
+        ));
+    }
+    let ifd_offset = read_u32(&tiff, 4)
+        .ok_or_else(|| IoError::new("encode_failed", "En-tête TIFF tronqué."))?
+        as usize;
+    if ifd_offset < 8 {
+        return Err(IoError::new("encode_failed", "Offset IFD TIFF incohérent."));
+    }
+    let count = read_u16(&tiff, ifd_offset)
+        .ok_or_else(|| IoError::new("encode_failed", "Répertoire IFD TIFF tronqué."))?
+        as usize;
+    let entries_start = ifd_offset
+        .checked_add(2)
+        .ok_or_else(|| IoError::new("encode_failed", "Répertoire IFD TIFF débordant."))?;
+    let entries_end = count
+        .checked_mul(12)
+        .and_then(|size| entries_start.checked_add(size))
+        .ok_or_else(|| IoError::new("encode_failed", "Répertoire IFD TIFF débordant."))?;
+    if entries_end
+        .checked_add(4)
+        .is_none_or(|end| end > tiff.len())
+    {
+        return Err(IoError::new(
+            "encode_failed",
+            "Répertoire IFD TIFF tronqué.",
+        ));
+    }
+    if count >= u16::MAX as usize {
+        return Err(IoError::new(
+            "encode_failed",
+            "Répertoire IFD TIFF saturé d'entrées.",
+        ));
+    }
+    let profile_len = u32::try_from(profile.len())
+        .map_err(|_| IoError::new("encode_failed", "Profil ICC trop volumineux pour TIFF."))?;
+
+    let mut entries: Vec<(u16, [u8; 12])> = Vec::with_capacity(count + 1);
+    for index in 0..count {
+        let start = entries_start + index * 12;
+        let tag = read_u16(&tiff, start)
+            .ok_or_else(|| IoError::new("encode_failed", "Entrée IFD TIFF tronquée."))?;
+        if tag == ICC_TAG {
+            continue;
+        }
+        let mut entry = [0u8; 12];
+        entry.copy_from_slice(&tiff[start..start + 12]);
+        entries.push((tag, entry));
+    }
+
+    let mut out = tiff;
+    while out.len() % 4 != 0 {
+        out.push(0);
+    }
+    let inline = profile.len() <= 4;
+    let icc_offset = if inline {
+        None
+    } else {
+        let offset = u32::try_from(out.len())
+            .map_err(|_| IoError::new("encode_failed", "Fichier TIFF trop volumineux."))?;
+        out.extend_from_slice(profile);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+        Some(offset)
+    };
+    let new_ifd_offset = u32::try_from(out.len())
+        .map_err(|_| IoError::new("encode_failed", "Fichier TIFF trop volumineux."))?;
+
+    let mut icc_entry = [0u8; 12];
+    write_u16(&mut icc_entry, 0, ICC_TAG);
+    write_u16(&mut icc_entry, 2, TYPE_UNDEFINED);
+    write_u32(&mut icc_entry, 4, profile_len);
+    if let Some(offset) = icc_offset {
+        write_u32(&mut icc_entry, 8, offset);
+    } else {
+        icc_entry[8..8 + profile.len()].copy_from_slice(profile);
+    }
+    entries.push((ICC_TAG, icc_entry));
+    entries.sort_by_key(|(tag, _)| *tag);
+
+    let mut count_bytes = [0u8; 2];
+    write_u16(&mut count_bytes, 0, entries.len() as u16);
+    out.extend_from_slice(&count_bytes);
+    for (_, entry) in &entries {
+        out.extend_from_slice(entry);
+    }
+    let mut next_ifd = [0u8; 4];
+    write_u32(&mut next_ifd, 0, 0);
+    out.extend_from_slice(&next_ifd);
+    write_u32(&mut out, 4, new_ifd_offset);
+    Ok(out)
 }
 
 struct RawImage {

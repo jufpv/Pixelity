@@ -1,5 +1,6 @@
 //! Persistance disque des projets récents (20 maximum) : index JSON et
-//! archives `.imgn` réelles dans `<stockage>/recents/`.
+//! archives `.pixelity` réelles dans `<stockage>/recents/`. Les anciennes
+//! archives `recent-N.imgn` restent lisibles via l'index existant.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -8,7 +9,8 @@ use pixelity_app::SessionArchive;
 use pixelity_core::RecentDocument;
 use serde::{Deserialize, Serialize};
 
-use crate::{read_archive, write_archive_file, IoError, IoResult};
+use crate::pixelity::{read_pixelity, write_pixelity_file, PIXELITY_EXTENSION};
+use crate::{IoError, IoResult};
 
 /// Taille maximale de la liste des projets récents.
 pub const MAX_RECENT_PROJECTS: usize = 20;
@@ -36,7 +38,7 @@ pub fn load_recent_projects(storage_dir: &Path) -> Vec<(RecentDocument, SessionA
         let Ok(bytes) = std::fs::read(recents_dir.join(&entry.file)) else {
             continue;
         };
-        let Ok(archive) = read_archive(&bytes) else {
+        let Ok(archive) = read_pixelity(&bytes) else {
             continue;
         };
         let Some(document) = archive.document.as_ref() else {
@@ -68,8 +70,8 @@ pub fn save_recent_projects(
     let mut index = Vec::new();
     let mut written = BTreeSet::new();
     for (recent, archive) in entries.iter().take(MAX_RECENT_PROJECTS) {
-        let file = format!("recent-{}.imgn", index.len());
-        write_archive_file(&recents_dir.join(&file), archive)?;
+        let file = format!("recent-{}.{PIXELITY_EXTENSION}", index.len());
+        write_pixelity_file(&recents_dir.join(&file), archive)?;
         written.insert(file.clone());
         index.push(RecentIndexEntry {
             name: recent.name.clone(),
@@ -82,7 +84,9 @@ pub fn save_recent_projects(
     if let Ok(read_dir) = std::fs::read_dir(&recents_dir) {
         for entry in read_dir.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("recent-") && name.ends_with(".imgn") && !written.contains(&name) {
+            let is_recent = name.starts_with("recent-")
+                && (name.ends_with(&format!(".{PIXELITY_EXTENSION}")) || name.ends_with(".imgn"));
+            if is_recent && !written.contains(&name) {
                 let _ = std::fs::remove_file(entry.path());
             }
         }

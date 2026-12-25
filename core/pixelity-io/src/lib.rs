@@ -1,9 +1,10 @@
-//! Pixelity — codecs, métadonnées et conteneur natif `.imgn` (M6).
+//! Pixelity — codecs, métadonnées et conteneur natif `.pixelity`.
 //!
 //! Adaptateur d'entrées/sorties : décodage/encodage d'images, EXIF et
-//! orientation, conteneur ZIP versionné `.imgn` et journal d'autosave WAL.
-//! Le crate ne dépend que du domaine, des cas d'usage (ports) et de
-//! bibliothèques permissives validées par `cargo deny`.
+//! orientation, conteneur ZIP versionné `.pixelity` (hérité du schéma `.imgn`
+//! `1.0`) et journal d'autosave WAL. Le crate ne dépend que du domaine, des
+//! cas d'usage (ports) et de bibliothèques permissives validées par
+//! `cargo deny`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -12,17 +13,25 @@ use std::fmt;
 
 pub mod codec;
 pub mod imgn;
+pub mod legacy_imgn;
+pub mod pixelity;
 pub mod recents;
 pub mod svg;
 pub mod svg_export;
 pub mod wal;
 
 pub use codec::{
-    decode_image, detect_format, encode_image, metadata, DecodedImage, EncodeOptions, ImageFormat,
-    ImageMetadata,
+    decode_image, detect_format, encode_image, encode_image_with_icc, metadata, DecodedImage,
+    EncodeOptions, ImageFormat, ImageMetadata,
 };
 pub use imgn::{
     read_archive, read_archive_file, write_archive, write_archive_file, IMGN_SCHEMA_VERSION,
+};
+pub use legacy_imgn::{convert_legacy_imgn_to_pixelity, LegacyImgnToPixelityConverter};
+pub use pixelity::{
+    has_legacy_imgn_extension, has_pixelity_extension, read_pixelity, read_pixelity_file,
+    write_pixelity, write_pixelity_file, LEGACY_IMGN_EXTENSION, LEGACY_IMGN_MIME_TYPE,
+    PIXELITY_EXTENSION, PIXELITY_MIME_TYPE, PIXELITY_SCHEMA_VERSION,
 };
 pub use recents::{load_recent_projects, save_recent_projects, MAX_RECENT_PROJECTS};
 pub use svg::{parse_svg, SvgImport, SvgLayer};

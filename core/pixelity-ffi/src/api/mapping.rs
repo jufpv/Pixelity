@@ -9,24 +9,25 @@ use pixelity_app::{
     SessionError, SessionEvent, SessionSnapshot,
 };
 use pixelity_core::{
-    AdjustmentInfo, Affine, AppliedAdjustment, ControlValue, Document, DropShadow, EffectInstance,
-    ExportSettings, Fill, FillRule, GradientStop, Histogram, HistoryEntry, Layer, LayerKind,
-    LayerStyle, LineCap, LineJoin, NewDocumentSpec, PathNode, PathStroke, Preview, RecentDocument,
-    Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath, TextAlign,
-    TextCharacterRun, TextCharacterStyle, TextData, TextDirection, TextOrigin, TextOverflow,
-    TextParagraphRun, TextParagraphStyle, TextRange, Vec2, VectorData, VectorPath, Viewport,
+    AdjustmentInfo, Affine, AppliedAdjustment, Bevel, ControlValue, Document, DropShadow,
+    EffectInstance, ExportSettings, Fill, FillRule, Glow, GradientStop, Histogram, HistoryEntry,
+    InnerShadow, Layer, LayerKind, LayerStyle, LineCap, LineJoin, NewDocumentSpec, PathNode,
+    PathStroke, Preview, RecentDocument, Rect, Rgba8, Satin, ShapeGeometry, ShapeKind,
+    StrokePosition, StyleStroke, Subpath, TextAlign, TextCharacterRun, TextCharacterStyle,
+    TextData, TextDirection, TextOrigin, TextOverflow, TextParagraphRun, TextParagraphStyle,
+    TextRange, Vec2, VectorData, VectorPath, Viewport,
 };
 
 use super::dto::{
-    AdjustmentInfoDto, AppliedAdjustmentDto, ControlChoiceDto, ControlEntryDto, ControlNumberDto,
-    CropInfoDto, DocumentDto, DropShadowDto, EffectInstanceDto, EventKindDto, ExportSettingsDto,
-    FillDto, FrameDto, GradientStopDto, HistogramDto, HistoryEntryDto, LayerDto, LayerKindDto,
-    LayerStyleDto, NewDocumentSpecDto, PathNodeDto, PathStrokeDto, PixelityError, PointDto,
-    PreferencesDto, PreviewDto, RecentDocumentDto, RectDto, RendererDiagnosticsDto,
-    SelectionInfoDto, SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, StyleStrokeDto,
-    SubpathDto, TextCharacterStyleDto, TextCharacterStyleRunDto, TextDataDto,
-    TextParagraphStyleDto, TextParagraphStyleRunDto, TextRangeDto, TransformDto, Vec2Dto,
-    VectorDataDto, VectorPathDto, ViewportRequestDto,
+    AdjustmentInfoDto, AppliedAdjustmentDto, BevelDto, ControlChoiceDto, ControlEntryDto,
+    ControlNumberDto, CropInfoDto, DocumentDto, DropShadowDto, EffectInstanceDto, EventKindDto,
+    ExportSettingsDto, FillDto, FrameDto, GlowDto, GradientStopDto, HistogramDto, HistoryEntryDto,
+    InnerShadowDto, LayerDto, LayerKindDto, LayerStyleDto, NewDocumentSpecDto, PathNodeDto,
+    PathStrokeDto, PixelityError, PointDto, PreferencesDto, PreviewDto, RecentDocumentDto, RectDto,
+    RendererDiagnosticsDto, SatinDto, SelectionInfoDto, SessionEventDto, SessionSnapshotDto,
+    ShapeGeometryDto, StyleStrokeDto, SubpathDto, TextCharacterStyleDto, TextCharacterStyleRunDto,
+    TextDataDto, TextParagraphStyleDto, TextParagraphStyleRunDto, TextRangeDto, TransformDto,
+    Vec2Dto, VectorDataDto, VectorPathDto, ViewportRequestDto,
 };
 
 /// Construit le DTO de diagnostic renderer à partir du diagnostic vivant et de
@@ -62,6 +63,7 @@ impl From<LayerKind> for LayerKindDto {
             LayerKind::Text => Self::Text,
             LayerKind::Vector => Self::Vector,
             LayerKind::Adjustment => Self::Adjustment,
+            LayerKind::Fill => Self::Fill,
         }
     }
 }
@@ -74,6 +76,7 @@ impl From<LayerKindDto> for LayerKind {
             LayerKindDto::Text => Self::Text,
             LayerKindDto::Vector => Self::Vector,
             LayerKindDto::Adjustment => Self::Adjustment,
+            LayerKindDto::Fill => Self::Fill,
         }
     }
 }
@@ -211,10 +214,19 @@ impl From<Layer> for LayerDto {
             name: layer.name,
             kind: layer.kind.into(),
             opacity: layer.opacity,
+            fill_opacity: layer.fill_opacity,
             blend: layer.blend,
             visible: layer.visible,
             locked: layer.locked,
+            lock_transparency: layer.lock_transparency,
+            lock_position: layer.lock_position,
             has_mask: layer.has_mask,
+            clipping: layer.clipping,
+            mask_density: layer.mask_density,
+            mask_feather: layer.mask_feather,
+            mask_inverted: layer.mask_inverted,
+            mask_linked: layer.mask_linked,
+            mask_disabled: layer.mask_disabled,
             depth: layer.depth,
             subtitle: layer.subtitle,
             expanded: layer.expanded,
@@ -222,6 +234,8 @@ impl From<Layer> for LayerDto {
             vector: layer.vector.map(Into::into),
             text: layer.text.map(Into::into),
             styles: layer.styles.map(Into::into),
+            fill: layer.fill.map(Into::into),
+            vector_mask: layer.vector_mask.map(Into::into),
             effects: layer.effects.into_iter().map(Into::into).collect(),
             bounds_x,
             bounds_y,
@@ -450,6 +464,7 @@ impl From<FillDto> for Fill {
 
 impl From<PathStroke> for PathStrokeDto {
     fn from(stroke: PathStroke) -> Self {
+        let opacity = stroke.clamped_opacity();
         Self {
             color_argb: rgba_to_argb(stroke.color),
             width: stroke.width,
@@ -457,6 +472,7 @@ impl From<PathStroke> for PathStrokeDto {
             join: stroke.join.as_str().to_string(),
             dash: stroke.dash,
             gradient: stroke.gradient.map(Into::into),
+            opacity,
         }
     }
 }
@@ -476,6 +492,7 @@ impl From<PathStrokeDto> for PathStroke {
                 .map(|value| finite_or(value, 0.0).max(0.0))
                 .collect(),
             gradient: stroke.gradient.map(Into::into),
+            opacity: finite_or(stroke.opacity, 1.0).clamp(0.0, 1.0),
         }
     }
 }
@@ -495,12 +512,15 @@ fn parse_fill_rule(value: &str) -> FillRule {
 }
 
 impl From<VectorData> for VectorDataDto {
-    fn from(data: VectorData) -> Self {
+    fn from(mut data: VectorData) -> Self {
+        data.normalize_fills_strokes();
         Self {
             shape: data.shape.map(Into::into),
             path: data.path.into(),
             fill: data.fill.map(Into::into),
             stroke: data.stroke.map(Into::into),
+            fills: data.fills.into_iter().map(Into::into).collect(),
+            strokes: data.strokes.into_iter().map(Into::into).collect(),
             fill_rule: fill_rule_to_str(data.fill_rule).to_string(),
         }
     }
@@ -509,13 +529,17 @@ impl From<VectorData> for VectorDataDto {
 impl From<VectorDataDto> for VectorData {
     /// Une règle de remplissage inconnue retombe sur `nonzero`.
     fn from(data: VectorDataDto) -> Self {
-        Self {
+        let mut converted = Self {
             shape: data.shape.map(Into::into),
             path: data.path.into(),
             fill: data.fill.map(Into::into),
             stroke: data.stroke.map(Into::into),
+            fills: data.fills.into_iter().map(Into::into).collect(),
+            strokes: data.strokes.into_iter().map(Into::into).collect(),
             fill_rule: parse_fill_rule(&data.fill_rule),
-        }
+        };
+        converted.normalize_fills_strokes();
+        converted
     }
 }
 
@@ -564,23 +588,132 @@ impl From<StyleStrokeDto> for StyleStroke {
     }
 }
 
+impl From<InnerShadow> for InnerShadowDto {
+    fn from(shadow: InnerShadow) -> Self {
+        Self {
+            color_argb: rgba_to_argb(shadow.color),
+            offset_x: shadow.offset_x,
+            offset_y: shadow.offset_y,
+            blur: shadow.blur,
+            spread: shadow.spread,
+        }
+    }
+}
+
+impl From<InnerShadowDto> for InnerShadow {
+    fn from(shadow: InnerShadowDto) -> Self {
+        Self {
+            color: argb_to_rgba(shadow.color_argb),
+            offset_x: finite_or(shadow.offset_x, 0.0),
+            offset_y: finite_or(shadow.offset_y, 0.0),
+            blur: finite_or(shadow.blur, 0.0).max(0.0),
+            spread: finite_or(shadow.spread, 0.0).max(0.0),
+        }
+    }
+}
+
+impl From<Glow> for GlowDto {
+    fn from(glow: Glow) -> Self {
+        Self {
+            color_argb: rgba_to_argb(glow.color),
+            blur: glow.blur,
+            spread: glow.spread,
+        }
+    }
+}
+
+impl From<GlowDto> for Glow {
+    fn from(glow: GlowDto) -> Self {
+        Self {
+            color: argb_to_rgba(glow.color_argb),
+            blur: finite_or(glow.blur, 0.0).max(0.0),
+            spread: finite_or(glow.spread, 0.0),
+        }
+    }
+}
+
+impl From<Bevel> for BevelDto {
+    fn from(bevel: Bevel) -> Self {
+        Self {
+            size: bevel.size,
+            angle_degrees: bevel.angle_degrees,
+            altitude: bevel.altitude,
+            soften: bevel.soften,
+            highlight_color_argb: rgba_to_argb(bevel.highlight_color),
+            shadow_color_argb: rgba_to_argb(bevel.shadow_color),
+        }
+    }
+}
+
+impl From<BevelDto> for Bevel {
+    fn from(bevel: BevelDto) -> Self {
+        Self {
+            size: finite_or(bevel.size, 1.0).max(0.0),
+            angle_degrees: finite_or(bevel.angle_degrees, 135.0),
+            altitude: finite_or(bevel.altitude, 45.0).clamp(0.0, 90.0),
+            soften: finite_or(bevel.soften, 0.0).max(0.0),
+            highlight_color: argb_to_rgba(bevel.highlight_color_argb),
+            shadow_color: argb_to_rgba(bevel.shadow_color_argb),
+        }
+    }
+}
+
+impl From<Satin> for SatinDto {
+    fn from(satin: Satin) -> Self {
+        Self {
+            color_argb: rgba_to_argb(satin.color),
+            angle_degrees: satin.angle_degrees,
+            distance: satin.distance,
+            size: satin.size,
+            blur: satin.blur,
+        }
+    }
+}
+
+impl From<SatinDto> for Satin {
+    fn from(satin: SatinDto) -> Self {
+        Self {
+            color: argb_to_rgba(satin.color_argb),
+            angle_degrees: finite_or(satin.angle_degrees, 45.0),
+            distance: finite_or(satin.distance, 0.0).max(0.0),
+            size: finite_or(satin.size, 1.0).max(0.0),
+            blur: finite_or(satin.blur, 0.0).max(0.0),
+        }
+    }
+}
+
 impl From<LayerStyle> for LayerStyleDto {
-    fn from(style: LayerStyle) -> Self {
+    fn from(mut style: LayerStyle) -> Self {
+        style.normalize_strokes();
         Self {
             stroke: style.stroke.map(Into::into),
+            strokes: style.strokes.into_iter().map(Into::into).collect(),
             shadows: style.shadows.into_iter().map(Into::into).collect(),
             fill: style.fill.map(Into::into),
+            inner_shadows: style.inner_shadows.into_iter().map(Into::into).collect(),
+            outer_glow: style.outer_glow.map(Into::into),
+            inner_glow: style.inner_glow.map(Into::into),
+            bevel: style.bevel.map(Into::into),
+            satin: style.satin.map(Into::into),
         }
     }
 }
 
 impl From<LayerStyleDto> for LayerStyle {
     fn from(style: LayerStyleDto) -> Self {
-        Self {
+        let mut converted = Self {
             stroke: style.stroke.map(Into::into),
+            strokes: style.strokes.into_iter().map(Into::into).collect(),
             shadows: style.shadows.into_iter().map(Into::into).collect(),
             fill: style.fill.map(Into::into),
-        }
+            inner_shadows: style.inner_shadows.into_iter().map(Into::into).collect(),
+            outer_glow: style.outer_glow.map(Into::into),
+            inner_glow: style.inner_glow.map(Into::into),
+            bevel: style.bevel.map(Into::into),
+            satin: style.satin.map(Into::into),
+        };
+        converted.normalize_strokes();
+        converted
     }
 }
 
@@ -697,7 +830,10 @@ impl From<TextDataDto> for TextData {
             strikethrough: text.strikethrough,
             position: Vec2::new(finite_or(text.x, 0.0), finite_or(text.y, 0.0)),
             box_width: finite_or(text.box_width, pixelity_core::text::DEFAULT_TEXT_BOX_WIDTH),
-            box_height: finite_or(text.box_height, pixelity_core::text::DEFAULT_TEXT_BOX_HEIGHT),
+            box_height: finite_or(
+                text.box_height,
+                pixelity_core::text::DEFAULT_TEXT_BOX_HEIGHT,
+            ),
             overflow: TextOverflow::parse(&text.overflow).unwrap_or_default(),
             space_before: finite_or(text.space_before, 0.0),
             space_after: finite_or(text.space_after, 0.0),
@@ -707,9 +843,9 @@ impl From<TextDataDto> for TextData {
             hyphenation: text.hyphenation,
             direction: TextDirection::parse(&text.direction).unwrap_or_default(),
             origin: TextOrigin::parse(&text.origin).unwrap_or_default(),
-            point_origin: text.point_origin.map(|point| {
-                Vec2::new(finite_or(point.x, 0.0), finite_or(point.y, 0.0))
-            }),
+            point_origin: text
+                .point_origin
+                .map(|point| Vec2::new(finite_or(point.x, 0.0), finite_or(point.y, 0.0))),
             character_runs: text
                 .character_runs
                 .into_iter()
@@ -746,8 +882,7 @@ impl From<TextDataDto> for TextData {
                         start_indent: finite_or(run.style.start_indent, 0.0),
                         end_indent: finite_or(run.style.end_indent, 0.0),
                         hyphenation: run.style.hyphenation,
-                        direction: TextDirection::parse(&run.style.direction)
-                            .unwrap_or_default(),
+                        direction: TextDirection::parse(&run.style.direction).unwrap_or_default(),
                     },
                 })
                 .collect(),
@@ -1053,6 +1188,7 @@ mod tests {
             LayerKind::Text,
             LayerKind::Vector,
             LayerKind::Adjustment,
+            LayerKind::Fill,
         ] {
             let dto: LayerKindDto = kind.into();
             assert_eq!(LayerKind::from(dto), kind);
@@ -1327,8 +1463,12 @@ mod tests {
                 dash: vec![4.0, 2.0],
 
                 gradient: None,
+
+                opacity: 1.0,
             }),
             fill_rule: FillRule::EvenOdd,
+            fills: Vec::new(),
+            strokes: Vec::new(),
         }
     }
 
@@ -1343,7 +1483,7 @@ mod tests {
             tracking: 0.05,
             line_height: 1.3,
             ligatures: false,
-                position: Vec2::new(12.5, 24.75),
+            position: Vec2::new(12.5, 24.75),
             box_width: 300.0,
             box_height: 160.0,
             overflow: TextOverflow::Clip,
@@ -1409,6 +1549,18 @@ mod tests {
                 width: 3.0,
                 position: StrokePosition::Inside,
             }),
+            strokes: vec![
+                StyleStroke {
+                    color: Rgba8::new(0x80, 0x40, 0x20, 0xFF),
+                    width: 3.0,
+                    position: StrokePosition::Inside,
+                },
+                StyleStroke {
+                    color: Rgba8::new(10, 200, 30, 0xEE),
+                    width: 1.5,
+                    position: StrokePosition::Outside,
+                },
+            ],
             shadows: vec![DropShadow {
                 color: Rgba8::new(0, 0, 0, 0x80),
                 offset_x: 2.0,
@@ -1424,6 +1576,38 @@ mod tests {
                     color: Rgba8::new(9, 8, 7, 6),
                 }],
             }),
+            inner_shadows: vec![InnerShadow {
+                color: Rgba8::new(0, 0, 0, 0x99),
+                offset_x: 1.0,
+                offset_y: -2.0,
+                blur: 3.0,
+                spread: 0.5,
+            }],
+            outer_glow: Some(Glow {
+                color: Rgba8::new(255, 200, 10, 0xC0),
+                blur: 12.0,
+                spread: 2.0,
+            }),
+            inner_glow: Some(Glow {
+                color: Rgba8::new(10, 200, 255, 0xB0),
+                blur: 6.0,
+                spread: -1.0,
+            }),
+            bevel: Some(Bevel {
+                size: 5.0,
+                angle_degrees: 120.0,
+                altitude: 35.0,
+                soften: 1.5,
+                highlight_color: Rgba8::new(255, 255, 255, 200),
+                shadow_color: Rgba8::new(0, 0, 0, 180),
+            }),
+            satin: Some(Satin {
+                color: Rgba8::new(180, 120, 255, 150),
+                angle_degrees: 45.0,
+                distance: 4.0,
+                size: 9.0,
+                blur: 3.0,
+            }),
         }
     }
 
@@ -1434,16 +1618,42 @@ mod tests {
             .with_depth(2)
             .with_vector(sample_vector())
             .with_text(sample_text())
-            .with_styles(sample_style());
+            .with_styles(sample_style())
+            .with_fill(pixelity_core::Fill::Solid(pixelity_core::Rgba8::rgb(
+                12, 34, 56,
+            )))
+            .with_vector_mask(sample_vector());
         layer.opacity = 0.75;
         layer.blend = "Produit".to_string();
         layer.locked = true;
         layer.has_mask = true;
+        layer.fill_opacity = 0.6;
+        layer.clipping = true;
+        layer.lock_transparency = true;
+        layer.lock_position = true;
+        layer.mask_density = 0.75;
+        layer.mask_feather = 2.5;
+        layer.mask_inverted = true;
+        layer.mask_linked = false;
+        layer.mask_disabled = true;
         let dto: LayerDto = layer.clone().into();
+        assert_eq!(dto.fill_opacity, 0.6);
+        assert!(dto.clipping);
+        assert!(dto.lock_transparency);
+        assert!(dto.lock_position);
+        assert_eq!(dto.mask_density, 0.75);
+        assert_eq!(dto.mask_feather, 2.5);
+        assert!(dto.mask_inverted);
+        assert!(!dto.mask_linked);
+        assert!(dto.mask_disabled);
         assert_eq!(dto.kind, LayerKindDto::Vector);
         assert_eq!(dto.vector, Some(sample_vector().into()));
         assert_eq!(dto.text, Some(sample_text().into()));
         assert_eq!(dto.styles, Some(sample_style().into()));
+        let fill_dto = dto.fill.clone().expect("fill dto");
+        assert_eq!(fill_dto.kind, "solid");
+        assert_eq!(fill_dto.color_argb, Some(0xFF0C2238));
+        assert_eq!(dto.vector_mask, Some(sample_vector().into()));
 
         let vector_dto = dto.vector.clone().expect("vector dto");
         assert_eq!(vector_dto.shape.as_ref().unwrap().kind, "roundedRectangle");
@@ -1472,6 +1682,21 @@ mod tests {
         assert_eq!(style_dto.shadows[0].color_argb, 0x80000000);
         assert_eq!(style_dto.fill.as_ref().unwrap().kind, "radial");
         assert_eq!(style_dto.fill.as_ref().unwrap().radius, 42.0);
+        assert_eq!(style_dto.strokes.len(), 2);
+        assert_eq!(style_dto.strokes[1].width, 1.5);
+        assert_eq!(style_dto.inner_shadows.len(), 1);
+        assert_eq!(style_dto.inner_shadows[0].color_argb, 0x99000000);
+        let outer = style_dto.outer_glow.as_ref().unwrap();
+        assert_eq!(outer.color_argb, 0xC0FFC80A);
+        assert_eq!(outer.blur, 12.0);
+        let inner = style_dto.inner_glow.as_ref().unwrap();
+        assert_eq!(inner.spread, -1.0);
+        let bevel = style_dto.bevel.as_ref().unwrap();
+        assert_eq!(bevel.shadow_color_argb, 0xB4000000);
+        assert_eq!(bevel.altitude, 35.0);
+        let satin = style_dto.satin.as_ref().unwrap();
+        assert_eq!(satin.color_argb, 0x96B478FF);
+        assert_eq!(satin.size, 9.0);
 
         // Retour DTO → domaine : égalité exacte.
         let vector: VectorData = vector_dto.into();
@@ -1573,6 +1798,7 @@ mod tests {
             join: "inconnu".to_string(),
             dash: vec![2.0, -1.0],
             gradient: None,
+            opacity: 1.0,
         }
         .into();
         assert_eq!(stroke.cap, LineCap::Butt);
@@ -1597,6 +1823,8 @@ mod tests {
             fill: None,
             stroke: None,
             fill_rule: "inconnue".to_string(),
+            fills: Vec::new(),
+            strokes: Vec::new(),
         }
         .into();
         assert_eq!(vector.fill_rule, FillRule::NonZero);
@@ -1647,5 +1875,67 @@ mod tests {
         assert_eq!(text.box_height, 100.0);
         assert_eq!(text.overflow, TextOverflow::Clip);
         assert_eq!(text.origin, TextOrigin::Paragraph);
+    }
+
+    #[test]
+    fn vecteurs_enrichis_multi_listes_et_opacite_roundtrip() {
+        let solid = |argb: u32| FillDto {
+            kind: "solid".to_string(),
+            color_argb: Some(argb),
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        };
+        let stroke_dto = |color: u32, width: f32, opacity: f32| PathStrokeDto {
+            color_argb: color,
+            width,
+            cap: "round".to_string(),
+            join: "bevel".to_string(),
+            dash: vec![4.0, 2.0],
+            gradient: None,
+            opacity,
+        };
+        let vector_dto = VectorDataDto {
+            shape: None,
+            path: VectorPathDto {
+                subpaths: Vec::new(),
+            },
+            fill: Some(solid(0xFFFF0000)),
+            stroke: Some(stroke_dto(0xFF112233, 3.0, 0.4)),
+            fills: vec![solid(0xFFFF0000), solid(0xFF00FF00)],
+            strokes: vec![
+                stroke_dto(0xFF112233, 3.0, 0.4),
+                stroke_dto(0xFF445566, 1.5, 1.0),
+            ],
+            fill_rule: "evenodd".to_string(),
+        };
+        let domain: VectorData = vector_dto.into();
+        assert_eq!(domain.fills.len(), 2);
+        assert_eq!(domain.strokes.len(), 2);
+        assert_eq!(domain.stroke, Some(stroke_dto(0xFF112233, 3.0, 0.4).into()));
+        assert_eq!(domain.strokes[0].opacity, 0.4);
+        assert_eq!(domain.strokes[1].opacity, 1.0);
+        assert_eq!(domain.effective_fills().len(), 2);
+        assert_eq!(domain.effective_strokes().len(), 2);
+        assert!(domain.is_valid());
+
+        let back: VectorDataDto = domain.into();
+        assert_eq!(back.fills.len(), 2);
+        assert_eq!(back.strokes.len(), 2);
+        assert_eq!(back.strokes[0].opacity, 0.4);
+        assert_eq!(back.stroke.as_ref().unwrap().opacity, 0.4);
+        assert_eq!(back.fill.as_ref().unwrap().color_argb, Some(0xFFFF0000));
+
+        // Opacité non bornée / non finie : clampée côté mapping.
+        let clamped: PathStroke = stroke_dto(0xFF000000, 2.0, 3.0).into();
+        assert_eq!(clamped.opacity, 1.0);
+        let nan_stroke: PathStroke = PathStrokeDto {
+            opacity: f32::NAN,
+            ..stroke_dto(0xFF000000, 2.0, 1.0)
+        }
+        .into();
+        assert_eq!(nan_stroke.opacity, 1.0);
     }
 }

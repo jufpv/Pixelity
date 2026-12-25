@@ -796,3 +796,181 @@ fn exposant_de_retour_rgba8_stable() {
     assert!((recovered.g as i32 - original.g as i32).abs() <= 1);
     assert!((recovered.b as i32 - original.b as i32).abs() <= 1);
 }
+
+#[test]
+fn courbes_psd_a_points_par_canal() {
+    let mut store = ControlStore::new();
+    store.set_number("adj:test", "psd.curves.red.0.x", 0.0);
+    store.set_number("adj:test", "psd.curves.red.0.y", 1.0);
+    store.set_number("adj:test", "psd.curves.red.1.x", 1.0);
+    store.set_number("adj:test", "psd.curves.red.1.y", 0.0);
+    let op = resolve("curves", &store);
+    assert!(!op.is_neutral());
+
+    let pixel = LinRgba::from_straight(0.3, 0.4, 0.5, 1.0);
+    let out = op.apply_pixel(pixel);
+    let expected_red = srgb_to_linear(1.0 - linear_to_srgb(0.3));
+    assert!((out.r - expected_red).abs() < 1e-5, "rouge: {out:?}");
+    assert!((out.g - 0.4).abs() < 1e-5, "vert inchangé: {out:?}");
+    assert!((out.b - 0.5).abs() < 1e-5, "bleu inchangé: {out:?}");
+
+    // Le chemin tampon préconstruit les échantillonneurs et donne le même pixel.
+    let mut buffer = vec![pixel];
+    op.apply_buffer(&mut buffer, 1, 1);
+    assert!((buffer[0].r - out.r).abs() < 1e-5);
+    assert!((buffer[0].g - out.g).abs() < 1e-5);
+    assert!((buffer[0].b - out.b).abs() < 1e-5);
+
+    // Courbe composite : inversion RVB complète.
+    let mut composite = ControlStore::new();
+    composite.set_number("adj:test", "psd.curves.rgb.0.x", 0.0);
+    composite.set_number("adj:test", "psd.curves.rgb.0.y", 1.0);
+    composite.set_number("adj:test", "psd.curves.rgb.1.x", 1.0);
+    composite.set_number("adj:test", "psd.curves.rgb.1.y", 0.0);
+    let op = resolve("curves", &composite);
+    let out = op.apply_pixel(LinRgba::from_straight(0.3, 0.4, 0.5, 1.0));
+    assert!((out.r - srgb_to_linear(1.0 - linear_to_srgb(0.3))).abs() < 1e-5);
+    assert!((out.g - srgb_to_linear(1.0 - linear_to_srgb(0.4))).abs() < 1e-5);
+    assert!((out.b - srgb_to_linear(1.0 - linear_to_srgb(0.5))).abs() < 1e-5);
+}
+
+#[test]
+fn niveaux_psd_par_canal_et_composite() {
+    // Canal rouge : entrée [0, 0.6] étirée sur [0, 1], vert et bleu inchangés.
+    let mut store = ControlStore::new();
+    store.set_number("adj:test", "psd.levels.red.inBlack", 0.0);
+    store.set_number("adj:test", "psd.levels.red.inWhite", 0.6);
+    store.set_number("adj:test", "psd.levels.red.gamma", 1.0);
+    store.set_number("adj:test", "psd.levels.red.outBlack", 0.0);
+    store.set_number("adj:test", "psd.levels.red.outWhite", 1.0);
+    let op = resolve("levels", &store);
+    assert!(!op.is_neutral());
+    let out = op.apply_pixel(LinRgba::from_straight(0.6, 0.6, 0.6, 1.0));
+    assert!((out.r - 1.0).abs() < 1e-5, "rouge étiré: {out:?}");
+    assert!((out.g - 0.6).abs() < 1e-5);
+    assert!((out.b - 0.6).abs() < 1e-5);
+
+    // Composite : entrée [0.2, 0.8] sur tous les canaux.
+    let mut composite = ControlStore::new();
+    composite.set_number("adj:test", "psd.levels.rgb.inBlack", 0.2);
+    composite.set_number("adj:test", "psd.levels.rgb.inWhite", 0.8);
+    let op = resolve("levels", &composite);
+    let low = op.apply_pixel(LinRgba::from_straight(0.2, 0.2, 0.2, 1.0));
+    assert!(low.r.abs() < 1e-5 && low.g.abs() < 1e-5 && low.b.abs() < 1e-5);
+    let high = op.apply_pixel(LinRgba::from_straight(0.8, 0.8, 0.8, 1.0));
+    assert!((high.r - 1.0).abs() < 1e-5);
+    assert!((high.g - 1.0).abs() < 1e-5);
+    assert!((high.b - 1.0).abs() < 1e-5);
+}
+
+#[test]
+fn hsl_psd_maitre_et_plages_chromatiques() {
+    // Maître : saturation -1 sur une couleur donne un gris (R = V = B).
+    let mut store = ControlStore::new();
+    store.set_number("adj:test", "psd.hsl.master.saturation", -1.0);
+    let op = resolve("hsl", &store);
+    assert!(!op.is_neutral());
+    let out = op.apply_pixel(LinRgba::from_straight(0.8, 0.3, 0.1, 1.0));
+    assert!(
+        (out.r - out.g).abs() < 1e-5 && (out.g - out.b).abs() < 1e-5,
+        "{out:?}"
+    );
+
+    // Plage rouge : rotation de teinte de 120° sur un rouge pur, bleu inchangé.
+    let mut range = ControlStore::new();
+    range.set_number("adj:test", "psd.hsl.reds.hue", 120.0);
+    let op = resolve("hsl", &range);
+    let red = op.apply_pixel(LinRgba::from_straight(srgb_to_linear(1.0), 0.0, 0.0, 1.0));
+    assert!(red.g > red.r && red.g > 0.5, "rouge tourné: {red:?}");
+    let blue = op.apply_pixel(LinRgba::from_straight(0.0, 0.0, srgb_to_linear(1.0), 1.0));
+    assert!(blue.b > 0.95 && blue.r < 1e-5, "bleu inchangé: {blue:?}");
+}
+
+#[test]
+fn melangeur_de_canaux_psd_matrice_et_monochrome() {
+    // Échange rouge/vert via la matrice PSD 3×3.
+    let mut store = ControlStore::new();
+    store.set_number("adj:test", "psd.mixer.red.red", 0.0);
+    store.set_number("adj:test", "psd.mixer.red.green", 1.0);
+    let op = resolve("channelMixer", &store);
+    assert!(!op.is_neutral());
+    let out = op.apply_pixel(LinRgba::from_straight(0.2, 0.4, 0.6, 1.0));
+    assert!((out.r - 0.4).abs() < 1e-5, "{out:?}");
+    assert!((out.g - 0.4).abs() < 1e-5, "{out:?}");
+    assert!((out.b - 0.6).abs() < 1e-5, "{out:?}");
+
+    // Monochrome : coefficients gris PSD, sortie grise.
+    let mut mono = ControlStore::new();
+    mono.set_number("adj:test", "psd.mixer.monochrome", 1.0);
+    mono.set_number("adj:test", "psd.mixer.gray.red", 0.3);
+    mono.set_number("adj:test", "psd.mixer.gray.green", 0.59);
+    mono.set_number("adj:test", "psd.mixer.gray.blue", 0.11);
+    let op = resolve("channelMixer", &mono);
+    let out = op.apply_pixel(LinRgba::from_straight(0.2, 0.4, 0.6, 1.0));
+    let expected = 0.3 * 0.2 + 0.59 * 0.4 + 0.11 * 0.6;
+    assert!((out.r - expected).abs() < 1e-5, "{out:?}");
+    assert!((out.g - expected).abs() < 1e-5);
+    assert!((out.b - expected).abs() < 1e-5);
+}
+
+#[test]
+fn etalonnage_psd_plages_et_luminosite() {
+    // Ombres : +cyanRed pousse le rouge vers +0.25 sur un pixel sombre.
+    let mut store = ControlStore::new();
+    store.set_number("adj:test", "psd.colorBalance.shadows.cyanRed", 1.0);
+    store.set_number("adj:test", "psd.colorBalance.preserveLuminosity", 0.0);
+    let op = resolve("colorBalance", &store);
+    assert!(!op.is_neutral());
+    let dark = op.apply_pixel(LinRgba::from_straight(0.05, 0.05, 0.05, 1.0));
+    assert!(
+        (dark.r - 0.05 - 0.25 * (0.95f32).powi(2)).abs() < 1e-4,
+        "{dark:?}"
+    );
+    // Un pixel clair reste presque inchangé (poids des ombres faible).
+    let light = op.apply_pixel(LinRgba::from_straight(0.9, 0.9, 0.9, 1.0));
+    assert!((light.r - 0.9).abs() < 1e-2, "{light:?}");
+
+    // Préservation de la luminosité : le luma reste proche de l'original.
+    let mut preserve = ControlStore::new();
+    preserve.set_number("adj:test", "psd.colorBalance.midtones.yellowBlue", 1.0);
+    let op = resolve("colorBalance", &preserve);
+    let source = [0.2f32, 0.3, 0.4];
+    let out = op.apply_pixel(LinRgba::from_straight(0.2, 0.3, 0.4, 1.0));
+    let luma = |rgb: [f32; 3]| 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    assert!(
+        (luma([out.r, out.g, out.b]) - luma(source)).abs() < 1e-4,
+        "{out:?}"
+    );
+}
+
+#[test]
+fn noir_et_blanc_psd_six_plages() {
+    let red = ColorProfileSrgb::srgb_linear([1.0, 0.0, 0.0]);
+    let mut store = ControlStore::new();
+    store.set_number("adj:test", "psd.bw.red", 0.8);
+    let op = resolve("monochrome", &store);
+    assert!(!op.is_neutral());
+    let base = resolve("monochrome", &ControlStore::new());
+    let out = op.apply_pixel(LinRgba::from_straight(red[0], red[1], red[2], 1.0));
+    let baseline = base.apply_pixel(LinRgba::from_straight(red[0], red[1], red[2], 1.0));
+    assert!(
+        out.r > baseline.r + 0.05,
+        "rouge éclairci: {out:?} vs {baseline:?}"
+    );
+    assert!((out.r - out.g).abs() < 1e-6 && (out.g - out.b).abs() < 1e-6);
+
+    // Un gris n'est pas affecté par les curseurs chromatiques.
+    let gray = op.apply_pixel(LinRgba::from_straight(0.5, 0.5, 0.5, 1.0));
+    assert!((gray.r - 0.5).abs() < 1e-5, "{gray:?}");
+}
+
+struct ColorProfileSrgb;
+impl ColorProfileSrgb {
+    fn srgb_linear(encoded: [f32; 3]) -> [f32; 3] {
+        [
+            srgb_to_linear(encoded[0]),
+            srgb_to_linear(encoded[1]),
+            srgb_to_linear(encoded[2]),
+        ]
+    }
+}

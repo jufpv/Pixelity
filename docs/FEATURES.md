@@ -19,8 +19,8 @@ Chaque ligne décrit une **capacité fonctionnelle**, pas une interface à copie
 |---|---|---|---|---|
 | DOC-01 | Nouveau document (taille, résolution, profil, fond) | Android | MVP | presets sociaux/impression en V1 |
 | DOC-02 | Ouvrir une image ou un document | Android | MVP | SAF, contenu partagé |
-| DOC-03 | Enregistrer / enregistrer sous | Android | MVP | format natif `.imgn` |
-| DOC-04 | Autosave et reprise après crash | Android | V1 | journal WAL |
+| DOC-03 | Enregistrer / enregistrer sous | Android | MVP | format natif `.pixelity` (schéma `1.0` hérité de `.imgn`, conteneur ZIP versionné) ; `.imgn` legacy lu et converti par le convertisseur factice `.imgn` → `.pixelity` (sans transformation pixel) |
+| DOC-04 | Autosave et reprise après crash | Android | V1 | journal WAL `autosave.pixelity.wal` (repli lecture `autosave.imgn.wal`) |
 | DOC-05 | Modèles et mockups | Android | V2 | modèles propres |
 | DOC-06 | Édition depuis une galerie externe | Android | V2 | intent `ACTION_EDIT` |
 | DOC-07 | Multi-documents / onglets | Android | V1 |  |
@@ -28,9 +28,9 @@ Chaque ligne décrit une **capacité fonctionnelle**, pas une interface à copie
 | DOC-09 | Fichiers sidecar | — | HORS | spécifique au modèle macOS |
 | DOC-10 | RAW (large couverture) | Android | V2 | adaptateur optionnel, pas 750 formats |
 | DOC-11 | Calques vidéo | — | HORS |  |
-| DOC-12 | Import PSD | Android | V2 | spécification Adobe publique |
-| DOC-13 | Export PSD | Android | V2 | groupes + raster |
-| DOC-14 | Import SVG / PDF / AI / EPS | Android | V2 | AI/EPS : dépendance externe, à arbitrer |
+| DOC-12 | Import PSD | Android | V2 | convertisseur PSD/PSB → `.pixelity` **non livré** : Phase 1.5 close et jalon « Go convertisseur » validé (prérequis terminés), mais aucun code de convertisseur PSD et pas de détection `8BPS` (ADR-0037) |
+| DOC-13 | Export PSD | Android | V2 | convertisseur `.pixelity` → `.psd` (copie de compatibilité avec rapport d'avertissements) **non livré** : Phase 1.5 close et gate validé, lots P2.x non démarrés ; l'entrée PSD expérimentale de la feuille d'export reste refusée avant appel (ADR-0036) |
+| DOC-14 | Import SVG / PDF / AI / EPS | Android | V2 | SVG importé/exporté (sous-ensemble : formes, chemins, groupes, transformations, dégradés, contours, tirets, opacités ; import sans texte/image/`<use>`, export avec calques raster incorporés en PNG base64) ; PDF/AI/EPS non livrés ; import/export `.pixelity` disponibles |
 | DOC-15 | Export web optimisé (tailles, qualité) | Android | V1 |  |
 | DOC-16 | Découpe en tranches (slices) | Android | V2 |  |
 | DOC-17 | Impression | Android | V2 | service d'impression Android |
@@ -45,16 +45,16 @@ Chaque ligne décrit une **capacité fonctionnelle**, pas une interface à copie
 | LYR-01 | Calques raster | Android | MVP | tuiles 256² |
 | LYR-02 | Groupes et imbrication | Android | MVP |  |
 | LYR-03 | Opacité et modes de fusion | Android | MVP | 27 modes, formules documentées |
-| LYR-04 | Masques bitmap | Android | MVP |  |
-| LYR-05 | Masques vectoriels | Android | V1 |  |
-| LYR-06 | Masque d'écrêtage | Android | V1 |  |
+| LYR-04 | Masques bitmap | Android | MVP | densité, plume, inversion, lien et désactivation (`mask_density`, `mask_feather`, `mask_inverted`, `mask_linked`, `mask_disabled`) persistés et rendus CPU/GPU ; UI de dialogue masque bitmap |
+| LYR-05 | Masques vectoriels | Android | V1 | `Layer.vector_mask` (PP.4) : modèle, manifeste `.pixelity`, DTO/Dart, rendu CPU/GPU et export SVG pour les calques de remplissage, masque rectangle/ellipse/aucun via `FillLayerEditor` ; masque vectoriel générique appliqué aux calques non-`Fill` (Raster/Vector/Text/Group/Adjustment) en CPU/GPU avec densité/plume/inversion/désactivation et parité headless ; reste édition de nœuds d'un tracé personnalisé, motif raster |
+| LYR-06 | Masque d'écrêtage | Android | V1 | clipping (`clipping`) persisté modèle/archive/DTO/Dart, rendu CPU et GPU (parité headless), commande session/FFI et entrée de menu de calque |
 | LYR-07 | Masque depuis une sélection | Android | V1 |  |
-| LYR-08 | Styles de calque (contour, ombres, remplissage) | Android | V1 |  |
+| LYR-08 | Styles de calque (contour, ombres, remplissage) | Android | V1 | `LayerStyle` étendu (PP.5) : `strokes` multiples (legacy `stroke` conservé, `stroke_list`/`normalize_strokes`), `shadows`, `fill` uni/linéaire/radial, `inner_shadows`, `outer_glow`/`inner_glow`, `bevel`, `satin` ; rendu CPU `pixelity-render-cpu/src/styles.rs` ordre arrière→avant avec `fill_opacity` respecté (styles pleine force), GPU hérité via `CpuAssetCache` + parité `parite_styles_etendus`, archive `.pixelity` additive, DTO/FRB/Dart, panneau Styles (`style_panel.dart`) ; tests `pp5_extended_styles` (8) + `extended_styles_test` (2) ; limites : motifs/pattern non modélisés (repli proxy/avertissement convertisseur), SVG n'exporte pas les nouveaux effets ni contours/ombres existants, satin/biseau procéduraux approximatifs, styles de groupe non appliqués |
 | LYR-09 | Presets de style de calque | Android | V2 |  |
 | LYR-10 | Calques de réglage | Android | V1 |  |
 | LYR-11 | Remplacer l'image d'un calque | Android | V2 |  |
 | LYR-12 | Rastériser un calque | Android | V1 |  |
-| LYR-13 | Réordonner, renommer, verrouiller, couleur d'étiquette | Android | MVP |  |
+| LYR-13 | Réordonner, renommer, verrouiller, couleur d'étiquette | Android | MVP | verrouillages multiples `lock_transparency` et `lock_position` dans le modèle, le manifeste `.pixelity` et les DTO (PP.3) |
 | LYR-14 | Sélection au canevas (clic / alt-clic) | Android | V1 |  |
 | LYR-15 | Alignement, distribution, repères intelligents | Android | V1 |  |
 | LYR-16 | Déplacer / redimensionner / tourner / retourner | Android | MVP |  |
@@ -80,13 +80,13 @@ Chaque ligne décrit une **capacité fonctionnelle**, pas une interface à copie
 |---|---|---|---|---|
 | ADJ-01 | Balance des blancs | Android | MVP | pipette de gris |
 | ADJ-02 | Exposition, luminosité, contraste | Android | MVP |  |
-| ADJ-03 | Teinte, saturation, vibrance | Android | MVP | par bandes |
-| ADJ-04 | Niveaux | Android | V1 |  |
-| ADJ-05 | Courbes (RGB + canaux) | Android | MVP | spline monotone |
+| ADJ-03 | Teinte, saturation, vibrance | Android | MVP | par bandes ; contrôles structurés PSD `psd.hsl.*` (maître + 6 plages) résolus et rendus CPU/LUT GPU (PP.2) ; éditeur UI PSD livré (`psd_adjustment_editors.dart`), presse-papiers des réglages transportant `psd.*` ; goldens dédiés `pp2_psd_*` |
+| ADJ-04 | Niveaux | Android | V1 | contrôles structurés PSD `psd.levels.<canal>.<inBlack,inWhite,gamma,outBlack,outWhite>` (canaux rgb, red, green, blue) résolus et rendus CPU/LUT GPU (PP.2) ; éditeur UI PSD livré, presse-papiers `psd.*` ; goldens dédiés `pp2_psd_*.png` |
+| ADJ-05 | Courbes (RGB + canaux) | Android | MVP | spline monotone ; courbes PSD à points par canal `psd.curves.<canal>.<i>.{x,y}` (canaux rgb, red, green, blue) résolues et rendues CPU/LUT GPU (PP.2) ; éditeur UI PSD à points livré ; goldens dédiés `pp2_psd_curves.png` |
 | ADJ-06 | Clarté et texture sélectives | Android | V1 |  |
-| ADJ-07 | Color grading (lift/gamma/gain) | Android | V1 |  |
-| ADJ-08 | Mélangeur de canaux | Android | V2 |  |
-| ADJ-09 | Noir et blanc / monochrome | Android | V1 |  |
+| ADJ-07 | Color grading (lift/gamma/gain) | Android | V1 | étalonnage PSD ombres/moyens tons/hautes lumières `psd.colorBalance.*` résolu et rendu CPU/LUT GPU (PP.2) ; éditeur UI PSD livré, presse-papiers `psd.*` ; goldens dédiés `pp2_psd_*.png` |
+| ADJ-08 | Mélangeur de canaux | Android | V2 | mélangeur PSD `psd.mixer.*` (matrice RVB + gris monochrome) résolu et rendu CPU/LUT GPU (PP.2) ; éditeur UI PSD livré, presse-papiers `psd.*` ; goldens dédiés `pp2_psd_*.png` |
+| ADJ-09 | Noir et blanc / monochrome | Android | V1 | noir et blanc PSD six plages `psd.bw.*` résolu et rendu CPU/LUT GPU (PP.2) ; éditeur UI PSD livré, presse-papiers `psd.*` ; goldens dédiés `pp2_psd_*.png` |
 | ADJ-10 | Remplacement de couleur | Android | V2 |  |
 | ADJ-11 | Inversion | Android | V1 |  |
 | ADJ-12 | LUT 3D | Android | V2 | `.cube`, `.3dl` |
@@ -101,7 +101,7 @@ Chaque ligne décrit une **capacité fonctionnelle**, pas une interface à copie
 
 | ID | Fonction | Cible | Prio | Notes |
 |---|---|---|---|---|
-| CLR-01 | Profils ICC (sRGB, P3, Adobe RGB) | Android | V1 | `lcms2` |
+| CLR-01 | Profils ICC (sRGB, P3, Adobe RGB) | Android | V1 | `lcms2` ; ICC brut conservé dans `Document`/`SessionArchive`/`.pixelity`, conversion d'un ICC arbitraire non catalogué vers sRGB à l'import (ICC brut conservé, ICC invalide toléré), export avec ICC cible embarqué PNG/JPEG/WebP/TIFF (`encode_image_with_icc`, export FFI aligné) ; PP.1 |
 | CLR-02 | Changement de profil | Android | V1 |  |
 | CLR-03 | Profondeur de couleur (8/16 bits) | Android | V2 | interne f32 |
 | CLR-04 | Espace de travail linéaire | Android | MVP | invariant du moteur |
@@ -119,7 +119,7 @@ Chaque ligne décrit une **capacité fonctionnelle**, pas une interface à copie
 | EFF-06 | Stylisation | Android | V2 | M8 intégré : posterize/comic/oil/crystallize alignés + pile/UI ; M9 : `oil` 324,70 ms en 12 MP hôte (sommes glissantes), rayons extrêmes non mesurés |
 | EFF-07 | Demi-teintes | Android | V2 | M8 intégré : halftoneDots/halftoneLines + pile/UI ; pas de golden PNG/Android |
 | EFF-08 | Générateurs (bruit, nuages) | Android | V2 | M8 intégré : clouds (seed) / noise (graine par instance, 12 uniformes) + pile/UI ; pas de golden PNG |
-| EFF-09 | Remplissages (couleur, dégradé, motif) | Android | V1 | M8 : porté par les outils/calques de remplissage-dégradé existants ; pas d'effet `fill` ajouté ni motif/preset de remplissage M8 |
+| EFF-09 | Remplissages (couleur, dégradé, motif) | Android | V1 | M8 : porté par les outils/calques de remplissage-dégradé existants ; pas d'effet `fill` ajouté ni motif/preset de remplissage M8 ; PP.4 : `LayerKind::Fill` + `Layer.fill` (uni/linéaire/radial) et `Layer.vector_mask` (rectangle/ellipse/aucun) dans modèle/manifeste/FFI/Dart, rendu CPU/GPU, export SVG et `FillLayerEditor` ; masque vectoriel générique appliqué aux calques non-`Fill` (CPU/GPU, export SVG) ; PP.5 : remplissages multiples de vecteurs (`VectorData.fills`) et styles de calque étendus ; limites : édition de nœuds d'un tracé personnalisé, motifs/pattern non modélisés (repli proxy/avertissement convertisseur), motif raster |
 | EFF-10 | Presets d'effets | Android | V2 | M8 : 8 presets propres mono-effet dans le catalogue + UI détail (appliqués au brouillon de contrôles) ; pas de presets multi-effets, ni d'entrée d'historique « Preset — <nom> », ni presets utilisateur |
 | EFF-11 | Empilement non destructif d'effets | Android | V1 | M8 intégré Rust+FFI+Dart+UI + M9 : instances par calque, prépass avant opacité/masque/transformation/fusion, commandes ajout/toggle/move/remove/rasterize, contrôles par instance, undo/redo coalescé, `.imgn`/WAL, cache assets renderer, panneau pile, rendu tuilé avec `effect_halo` (remappages globaux plein buffer) ; rastérisation raster seulement |
 
@@ -156,16 +156,16 @@ Chaque ligne décrit une **capacité fonctionnelle**, pas une interface à copie
 | ID | Fonction | Cible | Prio | Notes |
 |---|---|---|---|---|
 | VEC-01 | Formes prêtes à l'emploi | Android | V1 | bibliothèque propre |
-| VEC-02 | Plume (points angulaires et lisses) | Android | V1 |  |
+| VEC-02 | Plume (points angulaires et lisses) | Android | V1 | vecteurs enrichis (PP.5) : `VectorData.fills`/`strokes` multiples additifs (legacy `fill`/`stroke` conservé, `effective_fills`/`effective_strokes`/`normalize_fills_strokes`), `PathStroke.opacity` dans `[0,1]` (défaut 1,0) ; rendu CPU multi-remplissages/multi-contours + opacité, GPU hérité via assets CPU + parité `parite_vecteurs_enrichis`, archive `.pixelity` additive, export SVG multi-`<path>`, DTO/FRB/Dart ; tests `enriched_vectors`, `imgn`, `svg_masks`, `pp5_enriched_vectors` (4), FFI/Dart ; limites : motifs/pattern hors modèle (proxy/avertissement), UI d'édition complète multi-remplissages/multi-contours pas encore livrée (les APIs legacy éditent le legacy et préservent les listes) |
 | VEC-03 | Plume libre | Android | V2 |  |
 | VEC-04 | Édition de tracés (nœuds, poignées) | Android | V1 |  |
 | VEC-05 | Opérations booléennes | Android | V2 |  |
 | VEC-06 | Texte sur tracé / circulaire | Android | V2 |  |
 | TYP-01 | Texte basique et édition | Android | V1 |  |
-| TYP-02 | Formatage (police, taille, crénage, interligne, ligatures, glyphes) | Android | V1 |  |
-| TYP-03 | Alignement et espacement | Android | V1 |  |
-| TYP-04 | Couleur du texte | Android | V1 |  |
-| TYP-05 | Presets de style de texte | Android | V2 |  |
+| TYP-02 | Formatage (police, taille, crénage, interligne, ligatures, glyphes) | Android | V1 | texte riche UI (PP.5) : `RichTextControls` (`rich_text_controls.dart`) accessible depuis les fenêtres Police/Graisse de la pilule Texte, plage UTF-16 début/longueur + « Tout le texte », surcharges `characterRuns` (police/corps/graisse/italique/couleur ARGB/interlettrage/crénage/baseline/échelles/ligatures/souligné/barré) et `paragraphRuns` (alignement/direction/césure/interligne/espacements/retraits), fusion/découpage des plages, suppression ciblée/totale via `updateTextLayer` ; tests `rich_text_ui_test.dart` (6) ; limite : pas de sélection canvas réelle exposée (plage saisie en début/longueur) |
+| TYP-03 | Alignement et espacement | Android | V1 | surcharges de paragraphe par plage (`paragraphRuns`) éditables via `RichTextControls` (PP.5) : alignement, direction, césure, interligne, espacements, retraits ; `TextParagraphStyleData.copyWith` absent côté modèle (helper local dans l'UI) |
+| TYP-04 | Couleur du texte | Android | V1 | couleur de plage dans `RichTextControls` (`characterRuns`, ARGB) ; tests `rich_text_ui_test.dart` (PP.5) |
+| TYP-05 | Presets de style de texte | Android | V2 | non livré (V2) ; le texte riche de plage est couvert par TYP-02/TYP-03 (PP.5) |
 | TYP-06 | Texte → contour / forme / pixels | Android | V1 |  |
 
 ## 10. Recadrage, taille, orientation
@@ -239,5 +239,22 @@ Chaque ligne décrit une **capacité fonctionnelle**, pas une interface à copie
 > **État au jalon M9** : l'inventaire conserve **146** lignes (25 MVP, 70 V1, 46 V2, 5 HORS), soit **141** fonctions hors HORS. Le tableau de bord [`docs/PARITY.md`](PARITY.md) recense **48 / 141** fonctions validées fonctionnellement à ce stade ; aucune validation complète supplémentaire n'est comptée pour M9.
 
 > **D1** : la cible est la **couverture totale** hors `HORS`. Les priorités expriment un **ordre d'implémentation**, pas un abandon.
+
+## 15. Matrice de capacités — Phase 1.5 (compatibilité PSD)
+
+> État factuel au 2026-12-25. La référence de planification complète reste `psd_compatibility.md` ; cette matrice résume ce qui est livré dans le dépôt et ce qui reste avant le convertisseur. **Phase 1.5 (P0-1..P0-4, PP.1–PP.6) close : la revue de sortie est réalisée et le jalon « Go convertisseur » est validé (prérequis terminés). Le convertisseur PSD (import et export, P2.x/P3.x) n'est pas livré : aucun code PSD n'a été écrit et aucun lot P2.x/P3.x n'a démarré.**
+
+| Capacité | État implémenté | Reste / limites | Référence |
+|---|---|---|---|
+| Format natif `.pixelity` | Extension canonique, MIME `application/x-pixelity`, schéma `1.0` hérité de `.imgn` (ZIP/DEFLATE déterministe, manifeste JSON, tuiles `.imgnr`, écriture atomique) ; SAUVEGARDE UI/FFI/Android `.pixelity` ; champs Phase 1.5 et PP.5 (styles étendus, vecteurs multi-remplissages/contours, texte riche) additifs et rétrocompatibles | `.imgn` reste lu en legacy via convertisseur factice sans transformation pixel ; pas de bump de schéma | ADR-0026, ADR-0036 |
+| ICC / couleur (PP.1) | ICC brut dans `Document`/`SessionArchive`/`.pixelity` ; `lcms2` `convert_icc_rgba8` ; ICC arbitraire converti vers sRGB à l'import (brut conservé) ; injection ICC PNG (`iCCP`), JPEG (`APP2`), WebP (`ICCP`), TIFF (`34675`) avec test aller-retour ; export FFI `export_document_bytes_with_icc` vers ICC cible brut arbitraire (`convert_to_icc_rgba8`/`convert_icc_to_icc_rgba8`) ; corpus ΔE00 élargi (2600 pixels, 25 paires de profils, ICC arbitraires) | Pas de 16/32 bits ni CMYK/Lab natifs ; profils Gray arbitraires via référence catalogue | ADR-0022, `psd_compatibility.md` §3.6.1 |
+| Réglages compatibles PSD (PP.2) | Contrôles structurés `psd.curves.*`, `psd.levels.*`, `psd.hsl.*`, `psd.mixer.*`, `psd.colorBalance.*`, `psd.bw.*` dans `ControlStore`, résolus dans `AdjustmentOp`, rendus CPU et LUT GPU, tests unitaires + parité GPU headless ; éditeurs UI PSD (`psd_adjustment_editors.dart`, test `psd_adjustment_ui_test.dart`) pour courbes, niveaux, HSL, mélangeur, balance couleur et noir et blanc ; goldens dédiés `pp2_psd_*` (7 PNG + assertions analytiques) ; presse-papiers des réglages transportant `psd.*` | Glisser-déposer des points sur le graphe | `psd_compatibility.md` §3.6.1/§3.6.6 |
+| Sémantique de calque PSD (PP.3) | `fill_opacity`, `clipping`, `mask_density`, `mask_feather`, `mask_inverted`, `mask_linked`, `mask_disabled`, `lock_transparency`, `lock_position` dans modèle/manifeste/DTO FFI/Dart ; opacité de remplissage + paramètres de masque rendus CPU/GPU ; clipping rendu CPU et GPU (parité headless) ; opacité de remplissage séparée des styles/effets (les styles gardent leur pleine force avec `fill_opacity` < 1) ; commandes session/FFI/Dart et UI (opacité de remplissage, écrêtage, dialogue masque bitmap) | Pas d'édition UI dédiée des verrouillages | ADR-0031, `psd_compatibility.md` §3.6.6 |
+| Calques de remplissage et masques vectoriels (PP.4) | `LayerKind::Fill`, `Layer.fill` (uni/linéaire/radial), `Layer.vector_mask` (rectangle/ellipse/aucun) dans modèle/arbre/manifeste/FFI/Dart ; rendu CPU/GPU (parité), export SVG ; commandes `AddFillLayer`/`SetLayerFill`/`SetLayerVectorMask` ; `FillLayerEditor` ; création depuis le dialogue d'ajout de calque ; masque vectoriel générique appliqué aux calques non-`Fill` (Raster/Vector/Text/Group/Adjustment) en CPU/GPU avec densité/plume/inversion/désactivation et parité headless ; export SVG des masques (`clipPath`/`mask`, densité/inversion) | Positionnement libre/édition des nœuds d'un tracé personnalisé, dégradés > 2 arrêts, motif raster | `psd_compatibility.md` §3.6.6 |
+| Styles, texte riche et vecteurs enrichis (PP.5) | **Styles étendus** : `LayerStyle.strokes` multiples (legacy `stroke` conservé, `stroke_list`/`normalize_strokes`), `inner_shadows`, `outer_glow`/`inner_glow`, `bevel`, `satin` en plus de `shadows`/`fill` (uni/linéaire/radial) ; rendu CPU `styles.rs` ordre arrière→avant + `fill_opacity` respecté, GPU hérité via `CpuAssetCache` + test `parite_styles_etendus`, archive `.pixelity` additive, DTO/FRB/Dart, panneau Styles (`style_panel.dart`) ; tests `pp5_extended_styles` (8) + `extended_styles_test` (2). **Texte riche UI** : `RichTextControls` depuis les fenêtres Police/Graisse, plage UTF-16 début/longueur + tout le texte, surcharges `characterRuns`/`paragraphRuns`, fusion/découpage/suppression via `updateTextLayer` ; tests `rich_text_ui_test.dart` (6). **Vecteurs enrichis** : `VectorData.fills`/`strokes` multiples additifs (legacy conservé, `effective_fills`/`effective_strokes`/`normalize_fills_strokes`), `PathStroke.opacity` `[0,1]`, rendu CPU multi-remplissages/multi-contours + opacité, GPU hérité + test `parite_vecteurs_enrichis`, archive additive, export SVG multi-`<path>`, DTO/FRB/Dart ; tests `enriched_vectors`, `imgn`, `svg_masks`, `pp5_enriched_vectors` (4), FFI/Dart | Motifs/pattern non modélisés (repli proxy/avertissement convertisseur) ; SVG n'exporte pas les nouveaux styles (ni contours/ombres existants) ; satin/biseau procéduraux approximatifs ; styles de groupe non appliqués ; texte riche sans sélection canvas réelle (plage saisie) et `TextParagraphStyleData.copyWith` absent (helper local) ; UI d'édition complète multi-remplissages/multi-contours pas encore livrée (APIs legacy préservent les listes) | ADR-0031, `psd_compatibility.md` §3.6.6 |
+| Sortie Phase 1.5 / gate (PP.6) | P0-1..P0-4 et PP.1–PP.5 fermés ; ADR-0036/0037 rédigées ; docs et matrice synchronisées (`FEATURES.md`, `ARCHITECTURE.md`, `M6.md`, `README.md`, `PARITY.md` généré depuis `tools/parity_status.json`) ; revue de sortie de Phase 1.5 réalisée et jalon « Go convertisseur » validé (prérequis terminés) | **Convertisseur PSD toujours non implémenté** : lots P2.x/P3.x à démarrer séparément, aucun code PSD écrit à ce stade | ADR-0036, ADR-0037, `docs/PARITY.md` |
+| SVG | Import vectoriel (formes, chemins, groupes, transformations, dégradés, contours, tirets, opacités ; pas de texte/image/`<use>`) et export SVG (calques vectoriels/texte/raster PNG base64, masques vectoriels/bitmap, multi-`<path>` pour vecteurs enrichis) livrés et branchés UI/FFI | Sous-ensemble seulement, pas de promesse SVG complet ; styles de calque non exportés | `core/pixelity-io/src/{svg,svg_export}.rs` |
+| Convertisseur d'export PSD (Phase 2) | **Non livré** : aucune écriture PSD, aucun code PSD ; entrée PSD expérimentale refusée avant appel dans la feuille d'export | Tous les lots P2.1–P2.7 restent à réaliser (gate « Go convertisseur » validé, démarrage non effectué) : copie de compatibilité, rapport d'avertissements, proxies raster, ICC/DPI, groupes `lsct`, etc. | ADR-0036, `psd_compatibility.md` §4 |
+| Convertisseur d'import PSD/PSB (Phase 3) | **Non livré** : aucun parseur/détection `8BPS`, aucun code PSD ; l'ouverture PSD échoue en `unsupported_format` ; pas de rapport d'import ni de politique destructive | Lots P3.1–P3.5 restent à réaliser (gate validé) : parseur complet PSD/PSB, rapport, politique Stricte/Compatibilité/Automatique, mapping natif + proxies/bake, fallback composite, sécurité/fuzzing | ADR-0037, `psd_compatibility.md` §5 |
 
 Voir [`docs/PARITY.md`](PARITY.md) pour le détail par domaine et [`docs/PERFORMANCE.md`](PERFORMANCE.md) pour les budgets et mesures.

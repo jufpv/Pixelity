@@ -28,7 +28,7 @@ pub mod vector;
 
 pub use cache::{TileCache, DEFAULT_CACHE_BUDGET};
 pub use renderer::{CpuRenderer, RenderStats};
-pub use styles::apply_styles_to_grid;
+pub use styles::{apply_styles_to_grid, apply_styles_to_grid_with_fill_opacity};
 pub use text::{
     bundled_font_count, rasterize_text_grid, rasterize_text_tile, text_bounds, text_to_path,
     FontRegistry, TextError,
@@ -48,15 +48,304 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use pixelity_core::effects::{apply_effect_stack, has_active_effects};
+use pixelity_core::render::attenuate_grid_alpha;
 use pixelity_core::{
-    Affine, ControlStore, ControlValue, DocModel, EffectInstance, LayerNode, LayerStyle, NodeId,
-    NodeKind, Rect, TextData, TileGrid, TileId, VectorData, TILE_SIZE,
+    Affine, ControlStore, ControlValue, DocModel, EffectInstance, Fill, FillRule, LayerNode,
+    LayerStyle, NodeId, NodeKind, PathNode, Rect, Rgba8, Subpath, TextData, Tile, TileGrid, TileId,
+    Vec2, VectorData, VectorPath, TILE_SIZE,
 };
+
+/// Prépare la grille de contenu d'un calque avant les effets : applique
+/// `fill_opacity` au contenu de base (sémantique PSD, styles/effets conservent
+/// leur pleine force) puis le style de calque éventuel.
+///
+/// Avec un style, [`apply_styles_to_grid_with_fill_opacity`] calcule la
+/// silhouette des ombres/contours depuis le contenu non atténué et n'atténue
+/// que le contenu composé. Sans style, la grille est directement atténuée si
+/// `fill_opacity < 1`.
+pub(crate) fn prepare_styled_grid(
+    grid: &TileGrid,
+    styles: Option<&LayerStyle>,
+    width: u32,
+    height: u32,
+    fill_opacity: f32,
+) -> Arc<TileGrid> {
+    let fill_opacity = if fill_opacity.is_finite() {
+        fill_opacity.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    match styles {
+        Some(style) => {
+            apply_styles_to_grid_with_fill_opacity(grid, style, width, height, fill_opacity)
+        }
+        None => {
+            if fill_opacity < 1.0 {
+                Arc::new(attenuate_grid_alpha(grid, fill_opacity))
+            } else {
+                Arc::new(grid.clone())
+            }
+        }
+    }
+}
+
+/// Construit le contenu vectoriel d'un calque de remplissage : son tracé
+/// provient du masque vectoriel (ou d'un rectangle plein canevas par défaut)
+/// et son remplissage de `node.fill`.
+pub(crate) fn fill_layer_vector(node: &LayerNode, width: u32, height: u32) -> Option<VectorData> {
+    let fill = node.fill.clone()?;
+    let (path, fill_rule) = match &node.vector_mask {
+        Some(mask) => (mask.resolved_path(), mask.fill_rule),
+        None => {
+            let path = if width == 0 || height == 0 {
+                VectorPath::new()
+            } else {
+                VectorPath {
+                    subpaths: vec![Subpath {
+                        nodes: vec![
+                            PathNode::corner(Vec2::new(0.0, 0.0)),
+                            PathNode::corner(Vec2::new(width as f32, 0.0)),
+                            PathNode::corner(Vec2::new(width as f32, height as f32)),
+                            PathNode::corner(Vec2::new(0.0, height as f32)),
+                        ],
+                        closed: true,
+                    }],
+                }
+            };
+            (path, FillRule::NonZero)
+        }
+    };
+    Some(VectorData {
+        shape: None,
+        path,
+        fill: Some(fill),
+        stroke: None,
+        fill_rule,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
+    })
+}
+
+/// Rastérise le masque vectoriel d'un calque non-Fill dans la grille bornée
+/// `width × height` (repère local du calque, même géométrie qu'un masque
+/// bitmap). Seul le tracé rempli compte : le remplissage est forcé blanc
+/// opaque sans contour, puis son canal alpha (couverture anti-aliasée) est
+/// recopié en niveaux de gris (`r = g = b = alpha`, `a = 255`) pour être lu
+/// comme un masque PSD par le compositeur et le shader GPU.
+pub(crate) fn rasterize_vector_mask_grid(mask: &VectorData, width: u32, height: u32) -> TileGrid {
+    let data = VectorData {
+        shape: None,
+        path: mask.resolved_path(),
+        fill: Some(Fill::Solid(Rgba8::WHITE)),
+        stroke: None,
+        fill_rule: mask.fill_rule,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
+    };
+    let rendered = rasterize_vector_grid(&data, width, height);
+    let mut coverage = TileGrid::new(width, height);
+    for (id, tile) in rendered.iter_tiles() {
+        let source = tile.as_bytes();
+        let mut out = Tile::transparent();
+        let mut any = false;
+        {
+            let destination = out.as_bytes_mut();
+            for (src, dst) in source.chunks_exact(4).zip(destination.chunks_exact_mut(4)) {
+                let alpha = src[3];
+                if alpha > 0 {
+                    dst[0] = alpha;
+                    dst[1] = alpha;
+                    dst[2] = alpha;
+                    dst[3] = 255;
+                    any = true;
+                }
+            }
+        }
+        if any {
+            coverage.set_tile(id, Arc::new(out));
+        }
+    }
+    coverage
+}
+
+/// Combine deux masques bruts en multipliant leurs couvertures (canal rouge).
+///
+/// Utilisé lorsqu'un même calque porte à la fois un masque bitmap et un
+/// masque vectoriel : la zone visible est l'intersection des deux, puis les
+/// paramètres PSD (densité, inversion, plume) s'appliquent au produit.
+fn combine_mask_grids(bitmap: &TileGrid, vector: &TileGrid) -> TileGrid {
+    let width = bitmap.width().max(vector.width());
+    let height = bitmap.height().max(vector.height());
+    let mut combined = TileGrid::new(width, height);
+    let mut ids = BTreeSet::new();
+    for (id, _) in bitmap.iter_tiles() {
+        ids.insert(id);
+    }
+    for (id, _) in vector.iter_tiles() {
+        ids.insert(id);
+    }
+    for id in ids {
+        let (Some(bitmap_tile), Some(vector_tile)) = (bitmap.tile(id), vector.tile(id)) else {
+            // Absence de tuile dans l'un des masques = couverture nulle.
+            continue;
+        };
+        let left = bitmap_tile.as_bytes();
+        let right = vector_tile.as_bytes();
+        let mut out = Tile::transparent();
+        let mut any = false;
+        {
+            let destination = out.as_bytes_mut();
+            for ((a, b), dst) in left
+                .chunks_exact(4)
+                .zip(right.chunks_exact(4))
+                .zip(destination.chunks_exact_mut(4))
+            {
+                let product = (u16::from(a[0]) * u16::from(b[0]) + 127) / 255;
+                let value = product as u8;
+                if value > 0 {
+                    dst[0] = value;
+                    dst[1] = value;
+                    dst[2] = value;
+                    dst[3] = 255;
+                    any = true;
+                }
+            }
+        }
+        if any {
+            combined.set_tile(id, Arc::new(out));
+        }
+    }
+    combined
+}
+
+/// Clé de cache d'un masque effectif (susceptible d'être combiné).
+#[derive(Clone, Debug)]
+struct MaskCacheKey {
+    vector: VectorData,
+    bitmap: Option<Arc<TileGrid>>,
+}
+
+impl PartialEq for MaskCacheKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.vector == other.vector
+            && match (&self.bitmap, &other.bitmap) {
+                (Some(left), Some(right)) => Arc::ptr_eq(left, right),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+/// Cache incrémental des masques vectoriels rastérisés (éventuellement
+/// combinés au masque bitmap du même calque).
+#[derive(Default)]
+pub(crate) struct VectorMaskAssets {
+    width: u32,
+    height: u32,
+    keys: BTreeMap<NodeId, MaskCacheKey>,
+    masks: BTreeMap<NodeId, Arc<TileGrid>>,
+    built: u64,
+}
+
+impl VectorMaskAssets {
+    /// Vide le cache.
+    pub fn clear(&mut self) {
+        self.width = 0;
+        self.height = 0;
+        self.keys.clear();
+        self.masks.clear();
+    }
+
+    /// Grilles effectives par identifiant de nœud.
+    pub fn masks(&self) -> &BTreeMap<NodeId, Arc<TileGrid>> {
+        &self.masks
+    }
+
+    /// Nombre de masques effectifs construits depuis la création.
+    pub fn built_count(&self) -> u64 {
+        self.built
+    }
+
+    /// Prépare les masques effectifs des nœuds du sous-arbre, en réutilisant
+    /// les `Arc` dont la source (données vectorielles et pointeur du masque
+    /// bitmap) est inchangée.
+    pub fn prepare(&mut self, root: &LayerNode, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            self.clear();
+            return;
+        }
+        if self.width != width || self.height != height {
+            self.keys.clear();
+            self.masks.clear();
+            self.width = width;
+            self.height = height;
+        }
+        let old_keys = std::mem::take(&mut self.keys);
+        let old_masks = std::mem::take(&mut self.masks);
+        let mut keys = BTreeMap::new();
+        let mut masks = BTreeMap::new();
+        let mut built = 0u64;
+        prepare_mask_node(
+            root, width, height, &old_keys, &old_masks, &mut keys, &mut masks, &mut built,
+        );
+        self.keys = keys;
+        self.masks = masks;
+        self.built = self.built.saturating_add(built);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_mask_node(
+    node: &LayerNode,
+    width: u32,
+    height: u32,
+    old_keys: &BTreeMap<NodeId, MaskCacheKey>,
+    old_masks: &BTreeMap<NodeId, Arc<TileGrid>>,
+    keys: &mut BTreeMap<NodeId, MaskCacheKey>,
+    masks: &mut BTreeMap<NodeId, Arc<TileGrid>>,
+    built: &mut u64,
+) {
+    if node.vector_mask_applies() {
+        if let Some(vector) = &node.vector_mask {
+            let key = MaskCacheKey {
+                vector: vector.clone(),
+                bitmap: node.mask.clone(),
+            };
+            let reused = (old_keys.get(&node.id) == Some(&key))
+                .then(|| old_masks.get(&node.id).cloned())
+                .flatten();
+            let effective = match reused {
+                Some(mask) => mask,
+                None => {
+                    let vector_grid = Arc::new(rasterize_vector_mask_grid(vector, width, height));
+                    let effective = match &node.mask {
+                        Some(bitmap) => Arc::new(combine_mask_grids(bitmap, &vector_grid)),
+                        None => vector_grid,
+                    };
+                    *built += 1;
+                    effective
+                }
+            };
+            masks.insert(node.id.clone(), effective);
+            keys.insert(node.id.clone(), key);
+        }
+    }
+    for child in &node.children {
+        prepare_mask_node(
+            child, width, height, old_keys, old_masks, keys, masks, built,
+        );
+    }
+}
 
 /// Clé d'un asset préparé pour un calque (source + style + effets).
 #[derive(Clone, Debug)]
 struct PreparedKey {
     kind: PreparedKind,
+    /// Opacité de remplissage PSD intégrée au contenu de base lors de la
+    /// préparation ; sa modification invalide l'asset.
+    fill_opacity: f32,
     effects: Vec<EffectInstance>,
     effect_controls: ControlStore,
 }
@@ -124,6 +413,7 @@ impl PartialEq for PreparedKind {
 impl PartialEq for PreparedKey {
     fn eq(&self, other: &Self) -> bool {
         self.kind == other.kind
+            && self.fill_opacity.to_bits() == other.fill_opacity.to_bits()
             && self.effects == other.effects
             && self.effect_controls == other.effect_controls
     }
@@ -172,6 +462,7 @@ pub struct CpuAssetCache {
     keys: BTreeMap<NodeId, PreparedKey>,
     assets: BTreeMap<NodeId, Arc<TileGrid>>,
     source_space: BTreeSet<NodeId>,
+    masks: VectorMaskAssets,
     built: u64,
 }
 
@@ -202,6 +493,7 @@ impl CpuAssetCache {
         self.keys.clear();
         self.assets.clear();
         self.source_space.clear();
+        self.masks.clear();
     }
 
     /// Calques dont l'asset est déjà rastérisé dans le repère source (leur
@@ -209,6 +501,17 @@ impl CpuAssetCache {
     /// locale supplémentaire).
     pub fn source_space_nodes(&self) -> &BTreeSet<NodeId> {
         &self.source_space
+    }
+
+    /// Masques vectoriels effectifs déjà préparés (rastérisés, et combinés au
+    /// masque bitmap éventuel), par identifiant de nœud.
+    pub fn effective_masks(&self) -> &BTreeMap<NodeId, Arc<TileGrid>> {
+        self.masks.masks()
+    }
+
+    /// Nombre de masques effectifs construits depuis la création du cache.
+    pub fn masks_built_count(&self) -> u64 {
+        self.masks.built_count()
     }
 
     /// Prépare les grilles finales (style + effets compris) des calques du
@@ -227,6 +530,7 @@ impl CpuAssetCache {
             self.keys.clear();
             self.assets.clear();
             self.source_space.clear();
+            self.masks.clear();
             self.width = doc.source_width;
             self.height = doc.source_height;
             return (&self.assets, &self.source_space);
@@ -235,6 +539,7 @@ impl CpuAssetCache {
             self.keys.clear();
             self.assets.clear();
             self.source_space.clear();
+            self.masks.clear();
             self.width = doc.source_width;
             self.height = doc.source_height;
         }
@@ -260,8 +565,25 @@ impl CpuAssetCache {
         self.assets = assets;
         self.keys = keys;
         self.source_space = source_space;
+        self.masks
+            .prepare(&doc.root, doc.source_width, doc.source_height);
         self.built = self.built.saturating_add(built);
         (&self.assets, &self.source_space)
+    }
+
+    /// Variante préparant aussi les masques vectoriels effectifs et retournant
+    /// les trois cartes (assets, repère source, masques) en un seul emprunt.
+    #[allow(clippy::type_complexity)]
+    pub fn prepare_with_source_space_and_masks(
+        &mut self,
+        doc: &DocModel,
+    ) -> (
+        &BTreeMap<NodeId, Arc<TileGrid>>,
+        &BTreeSet<NodeId>,
+        &BTreeMap<NodeId, Arc<TileGrid>>,
+    ) {
+        let _ = self.prepare_with_source_space(doc);
+        (&self.assets, &self.source_space, self.masks.masks())
     }
 }
 
@@ -283,6 +605,11 @@ fn prepare_node(
     let effect_controls = prepared_effect_controls(&node.effects, &doc.effect_controls);
     let width = doc.source_width;
     let height = doc.source_height;
+    let fill_opacity = if node.fill_opacity.is_finite() {
+        node.fill_opacity.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     let finish_effects = |grid: Arc<TileGrid>| -> Arc<TileGrid> {
         if active_effects {
             Arc::new(apply_effect_stack(
@@ -299,13 +626,18 @@ fn prepare_node(
     match node.kind {
         NodeKind::Vector => {
             if let Some(data) = &node.vector {
-                let mapping = vector_asset_mapping(data, node.mask.is_some(), world_transform);
+                let mapping = vector_asset_mapping(
+                    data,
+                    node.mask.is_some() || node.vector_mask_applies(),
+                    world_transform,
+                );
                 let key = PreparedKey {
                     kind: PreparedKind::Vector {
                         data: data.clone(),
                         styles: node.styles.clone(),
                         mapping,
                     },
+                    fill_opacity,
                     effects: node.effects.clone(),
                     effect_controls,
                 };
@@ -326,10 +658,63 @@ fn prepare_node(
                             rasterize_vector_grid_transformed(data, world_transform, width, height)
                         }
                     };
-                    let styled = match &node.styles {
-                        Some(style) => apply_styles_to_grid(&grid, style, width, height),
-                        None => Arc::new(grid),
+                    let styled = prepare_styled_grid(
+                        &grid,
+                        node.styles.as_ref(),
+                        width,
+                        height,
+                        fill_opacity,
+                    );
+                    let finished = finish_effects(styled);
+                    if !finished.is_empty() {
+                        if matches!(mapping, VectorAssetMapping::Baked(_)) {
+                            source_space.insert(node.id.clone());
+                        }
+                        assets.insert(node.id.clone(), finished);
+                    }
+                    keys.insert(node.id.clone(), key);
+                    *built += 1;
+                }
+            }
+        }
+        NodeKind::Fill => {
+            if let Some(data) = fill_layer_vector(node, width, height) {
+                let data = &data;
+                let mapping = vector_asset_mapping(data, node.mask.is_some(), world_transform);
+                let key = PreparedKey {
+                    kind: PreparedKind::Vector {
+                        data: data.clone(),
+                        styles: node.styles.clone(),
+                        mapping,
+                    },
+                    fill_opacity,
+                    effects: node.effects.clone(),
+                    effect_controls,
+                };
+                if old_keys.get(&node.id) == Some(&key) {
+                    if let Some(existing) = old_assets.get(&node.id) {
+                        assets.insert(node.id.clone(), Arc::clone(existing));
+                    }
+                    if old_source_space.contains(&node.id) {
+                        source_space.insert(node.id.clone());
+                    }
+                    keys.insert(node.id.clone(), key);
+                } else {
+                    let grid = match mapping {
+                        VectorAssetMapping::Local => {
+                            rasterize_vector_asset(data, width, height, !active_effects)
+                        }
+                        VectorAssetMapping::Baked(_) => {
+                            rasterize_vector_grid_transformed(data, world_transform, width, height)
+                        }
                     };
+                    let styled = prepare_styled_grid(
+                        &grid,
+                        node.styles.as_ref(),
+                        width,
+                        height,
+                        fill_opacity,
+                    );
                     let finished = finish_effects(styled);
                     if !finished.is_empty() {
                         if matches!(mapping, VectorAssetMapping::Baked(_)) {
@@ -355,6 +740,7 @@ fn prepare_node(
                         styles: node.styles.clone(),
                         path: path_vector.clone(),
                     },
+                    fill_opacity,
                     effects: node.effects.clone(),
                     effect_controls,
                 };
@@ -368,10 +754,13 @@ fn prepare_node(
                     let path_ref = resolved_path.as_ref();
                     let fonts = FontRegistry::bundled();
                     let grid = rasterize_text_grid(text, path_ref, width, height, fonts);
-                    let styled = match &node.styles {
-                        Some(style) => apply_styles_to_grid(&grid, style, width, height),
-                        None => Arc::new(grid),
-                    };
+                    let styled = prepare_styled_grid(
+                        &grid,
+                        node.styles.as_ref(),
+                        width,
+                        height,
+                        fill_opacity,
+                    );
                     let finished = finish_effects(styled);
                     if !finished.is_empty() {
                         assets.insert(node.id.clone(), finished);
@@ -389,6 +778,7 @@ fn prepare_node(
                         base: base.clone(),
                         styles: node.styles.clone(),
                     },
+                    fill_opacity,
                     effects: node.effects.clone(),
                     effect_controls,
                 };
@@ -399,10 +789,13 @@ fn prepare_node(
                     keys.insert(node.id.clone(), key);
                 } else {
                     let base_grid = base.unwrap_or_else(|| Arc::new(TileGrid::new(width, height)));
-                    let styled = match &node.styles {
-                        Some(style) => apply_styles_to_grid(&base_grid, style, width, height),
-                        None => base_grid,
-                    };
+                    let styled = prepare_styled_grid(
+                        &base_grid,
+                        node.styles.as_ref(),
+                        width,
+                        height,
+                        fill_opacity,
+                    );
                     let finished = finish_effects(styled);
                     if !finished.is_empty() {
                         assets.insert(node.id.clone(), finished);

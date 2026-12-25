@@ -1,8 +1,10 @@
-//! Conteneur natif `.imgn` : ZIP versionné et sans perte (M6).
+//! Conteneur natif historique `.imgn` (désormais `.pixelity`) : ZIP versionné
+//! et sans perte (M6). Le schéma `1.0` est partagé entre l'ancienne extension
+//! `.imgn` (lue et convertie via [`crate::legacy_imgn`]) et `.pixelity`.
 //!
 //! Contrat public consommé par le pont FFI et le journal WAL.
 //!
-//! # Format `.imgn` — schéma `1.0`
+//! # Format `.pixelity` / `.imgn` — schéma `1.0`
 //!
 //! Un conteneur ZIP (compression DEFLATE pour toutes les entrées, horodatage
 //! fixe `1980-01-01 00:00:00`, ordre d'écriture déterministe) contenant :
@@ -93,16 +95,15 @@ use std::sync::Arc;
 
 use pixelity_app::archive::PersistedPreferences;
 use pixelity_app::SessionArchive;
-use pixelity_core::text::{
-    DEFAULT_TEXT_BOX_HEIGHT, DEFAULT_TEXT_BOX_WIDTH,
-};
+use pixelity_core::text::{DEFAULT_TEXT_BOX_HEIGHT, DEFAULT_TEXT_BOX_WIDTH};
 use pixelity_core::{
-    AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, ControlStore, ControlValue, CropSpec,
-    Document, DropShadow, EffectInstance, Fill, FillRule, GradientStop, Layer, LayerKind,
-    LayerStyle, LineCap, LineJoin, PathNode, PathStroke, Rect, Rgba8, ShapeGeometry, ShapeKind,
-    StrokePosition, StyleStroke, Subpath, TextAlign, TextCharacterRun, TextCharacterStyle,
-    TextData, TextDirection, TextOrigin, TextOverflow, TextParagraphRun, TextParagraphStyle,
-    TextRange, Tile, TileGrid, TileId, Vec2, VectorData, VectorPath, TILE_BYTES,
+    AdjustmentInfo, Affine, AppliedAdjustment, Bevel, ContentMap, ControlStore, ControlValue,
+    CropSpec, Document, DropShadow, EffectInstance, Fill, FillRule, Glow, GradientStop,
+    InnerShadow, Layer, LayerKind, LayerStyle, LineCap, LineJoin, PathNode, PathStroke, Rect,
+    Rgba8, Satin, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath, TextAlign,
+    TextCharacterRun, TextCharacterStyle, TextData, TextDirection, TextOrigin, TextOverflow,
+    TextParagraphRun, TextParagraphStyle, TextRange, Tile, TileGrid, TileId, Vec2, VectorData,
+    VectorPath, TILE_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -214,6 +215,9 @@ struct CanvasManifest {
     resolution: f32,
     color_space: String,
     bit_depth: u8,
+    /// Profil ICC brut éventuel (additif, absent des anciennes archives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icc_profile: Option<Vec<u8>>,
     seed: u32,
     dirty: bool,
 }
@@ -224,10 +228,28 @@ struct LayerManifest {
     name: String,
     kind: String,
     opacity: f32,
+    #[serde(default = "default_one")]
+    fill_opacity: f32,
     blend: String,
     visible: bool,
     locked: bool,
+    #[serde(default)]
+    lock_transparency: bool,
+    #[serde(default)]
+    lock_position: bool,
     has_mask: bool,
+    #[serde(default)]
+    clipping: bool,
+    #[serde(default = "default_one")]
+    mask_density: f32,
+    #[serde(default)]
+    mask_feather: f32,
+    #[serde(default)]
+    mask_inverted: bool,
+    #[serde(default = "default_true")]
+    mask_linked: bool,
+    #[serde(default)]
+    mask_disabled: bool,
     depth: u32,
     subtitle: Option<String>,
     expanded: bool,
@@ -239,6 +261,10 @@ struct LayerManifest {
     text: Option<TextDataManifest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     styles: Option<LayerStyleManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fill: Option<FillManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vector_mask: Option<VectorDataManifest>,
     /// Pile ordonnée d'effets non destructifs (M8). `serde(default)` assure la
     /// lecture des archives antérieures à M8, où la clé est absente.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -254,6 +280,14 @@ struct EffectInstanceManifest {
 }
 
 fn default_effect_enabled() -> bool {
+    true
+}
+
+fn default_one() -> f32 {
+    1.0
+}
+
+fn default_true() -> bool {
     true
 }
 
@@ -334,6 +368,8 @@ struct PathStrokeManifest {
     dash: Vec<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     gradient: Option<FillManifest>,
+    #[serde(default = "default_one")]
+    opacity: f32,
 }
 
 fn default_fill_rule() -> String {
@@ -350,6 +386,10 @@ struct VectorDataManifest {
     fill: Option<FillManifest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stroke: Option<PathStrokeManifest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fills: Vec<FillManifest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    strokes: Vec<PathStrokeManifest>,
     #[serde(default = "default_fill_rule")]
     fill_rule: String,
 }
@@ -371,13 +411,51 @@ struct StyleStrokeManifest {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+struct GlowManifest {
+    color: RgbaManifest,
+    blur: f32,
+    spread: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct BevelManifest {
+    size: f32,
+    angle_degrees: f32,
+    altitude: f32,
+    soften: f32,
+    highlight_color: RgbaManifest,
+    shadow_color: RgbaManifest,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct SatinManifest {
+    color: RgbaManifest,
+    angle_degrees: f32,
+    distance: f32,
+    size: f32,
+    blur: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct LayerStyleManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stroke: Option<StyleStrokeManifest>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    strokes: Vec<StyleStrokeManifest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shadows: Vec<DropShadowManifest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fill: Option<FillManifest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    inner_shadows: Vec<DropShadowManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    outer_glow: Option<GlowManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inner_glow: Option<GlowManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bevel: Option<BevelManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    satin: Option<SatinManifest>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -595,6 +673,7 @@ impl From<&Document> for CanvasManifest {
             resolution: document.resolution,
             color_space: document.color_space.clone(),
             bit_depth: document.bit_depth,
+            icc_profile: document.icc_profile.clone(),
             seed: document.seed,
             dirty: document.dirty,
         }
@@ -610,6 +689,7 @@ impl From<CanvasManifest> for Document {
             resolution: canvas.resolution,
             color_space: canvas.color_space,
             bit_depth: canvas.bit_depth,
+            icc_profile: canvas.icc_profile,
             seed: canvas.seed,
             dirty: canvas.dirty,
         }
@@ -649,10 +729,19 @@ impl From<&Layer> for LayerManifest {
             name: layer.name.clone(),
             kind: layer.kind.as_str().to_string(),
             opacity: layer.opacity,
+            fill_opacity: layer.fill_opacity,
             blend: layer.blend.clone(),
             visible: layer.visible,
             locked: layer.locked,
+            lock_transparency: layer.lock_transparency,
+            lock_position: layer.lock_position,
             has_mask: layer.has_mask,
+            clipping: layer.clipping,
+            mask_density: layer.mask_density,
+            mask_feather: layer.mask_feather,
+            mask_inverted: layer.mask_inverted,
+            mask_linked: layer.mask_linked,
+            mask_disabled: layer.mask_disabled,
             depth: layer.depth,
             subtitle: layer.subtitle.clone(),
             expanded: layer.expanded,
@@ -670,6 +759,11 @@ impl From<&Layer> for LayerManifest {
                 .styles
                 .as_ref()
                 .map(|styles| LayerStyleManifest::from(styles.clone())),
+            fill: layer.fill.clone().map(FillManifest::from),
+            vector_mask: layer
+                .vector_mask
+                .as_ref()
+                .map(|mask| VectorDataManifest::from(mask.clone())),
             effects: layer
                 .effects
                 .iter()
@@ -710,10 +804,19 @@ impl TryFrom<LayerManifest> for Layer {
             name: layer.name,
             kind,
             opacity: layer.opacity,
+            fill_opacity: layer.fill_opacity.clamp(0.0, 1.0),
             blend: layer.blend,
             visible: layer.visible,
             locked: layer.locked,
+            lock_transparency: layer.lock_transparency,
+            lock_position: layer.lock_position,
             has_mask: layer.has_mask,
+            clipping: layer.clipping,
+            mask_density: layer.mask_density.clamp(0.0, 1.0),
+            mask_feather: layer.mask_feather.max(0.0),
+            mask_inverted: layer.mask_inverted,
+            mask_linked: layer.mask_linked,
+            mask_disabled: layer.mask_disabled,
             depth: layer.depth,
             subtitle: layer.subtitle,
             expanded: layer.expanded,
@@ -722,6 +825,8 @@ impl TryFrom<LayerManifest> for Layer {
             vector: layer.vector.map(TryInto::try_into).transpose()?,
             text: layer.text.map(TryInto::try_into).transpose()?,
             styles: layer.styles.map(TryInto::try_into).transpose()?,
+            fill: layer.fill.map(Fill::from),
+            vector_mask: layer.vector_mask.map(TryInto::try_into).transpose()?,
             effects: layer
                 .effects
                 .into_iter()
@@ -905,6 +1010,7 @@ impl From<FillManifest> for Fill {
 
 impl From<PathStroke> for PathStrokeManifest {
     fn from(stroke: PathStroke) -> Self {
+        let opacity = stroke.clamped_opacity();
         Self {
             color: stroke.color.into(),
             width: stroke.width,
@@ -912,6 +1018,7 @@ impl From<PathStroke> for PathStrokeManifest {
             join: stroke.join.as_str().to_string(),
             dash: stroke.dash,
             gradient: stroke.gradient.map(Into::into),
+            opacity,
         }
     }
 }
@@ -924,6 +1031,11 @@ impl TryFrom<PathStrokeManifest> for PathStroke {
             .ok_or_else(|| corrupt(format!("extrémité de contour inconnue : {}", stroke.cap)))?;
         let join = LineJoin::parse(&stroke.join)
             .ok_or_else(|| corrupt(format!("jonction de contour inconnue : {}", stroke.join)))?;
+        let opacity = if stroke.opacity.is_finite() {
+            stroke.opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         Ok(Self {
             color: stroke.color.into(),
             width: stroke.width,
@@ -931,17 +1043,21 @@ impl TryFrom<PathStrokeManifest> for PathStroke {
             join,
             dash: stroke.dash,
             gradient: stroke.gradient.map(Into::into),
+            opacity,
         })
     }
 }
 
 impl From<VectorData> for VectorDataManifest {
-    fn from(data: VectorData) -> Self {
+    fn from(mut data: VectorData) -> Self {
+        data.normalize_fills_strokes();
         Self {
             shape: data.shape.map(Into::into),
             path: data.path.into(),
             fill: data.fill.map(Into::into),
             stroke: data.stroke.map(Into::into),
+            fills: data.fills.into_iter().map(Into::into).collect(),
+            strokes: data.strokes.into_iter().map(Into::into).collect(),
             fill_rule: match data.fill_rule {
                 FillRule::NonZero => "nonzero".to_string(),
                 FillRule::EvenOdd => "evenodd".to_string(),
@@ -959,13 +1075,21 @@ impl TryFrom<VectorDataManifest> for VectorData {
             "evenodd" => FillRule::EvenOdd,
             other => return Err(corrupt(format!("règle de remplissage inconnue : {other}"))),
         };
-        Ok(Self {
+        let mut converted = Self {
             shape: data.shape.map(TryInto::try_into).transpose()?,
             path: data.path.into(),
             fill: data.fill.map(Into::into),
             stroke: data.stroke.map(TryInto::try_into).transpose()?,
+            fills: data.fills.into_iter().map(Into::into).collect(),
+            strokes: data
+                .strokes
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<Vec<_>, _>>()?,
             fill_rule,
-        })
+        };
+        converted.normalize_fills_strokes();
+        Ok(converted)
     }
 }
 
@@ -1021,12 +1145,113 @@ impl TryFrom<StyleStrokeManifest> for StyleStroke {
     }
 }
 
+impl From<InnerShadow> for DropShadowManifest {
+    fn from(shadow: InnerShadow) -> Self {
+        Self {
+            color: shadow.color.into(),
+            offset_x: shadow.offset_x,
+            offset_y: shadow.offset_y,
+            blur: shadow.blur,
+            spread: shadow.spread,
+        }
+    }
+}
+
+impl From<DropShadowManifest> for InnerShadow {
+    fn from(shadow: DropShadowManifest) -> Self {
+        Self {
+            color: shadow.color.into(),
+            offset_x: shadow.offset_x,
+            offset_y: shadow.offset_y,
+            blur: shadow.blur,
+            spread: shadow.spread,
+        }
+    }
+}
+
+impl From<Glow> for GlowManifest {
+    fn from(glow: Glow) -> Self {
+        Self {
+            color: glow.color.into(),
+            blur: glow.blur,
+            spread: glow.spread,
+        }
+    }
+}
+
+impl From<GlowManifest> for Glow {
+    fn from(glow: GlowManifest) -> Self {
+        Self {
+            color: glow.color.into(),
+            blur: glow.blur,
+            spread: glow.spread,
+        }
+    }
+}
+
+impl From<Bevel> for BevelManifest {
+    fn from(bevel: Bevel) -> Self {
+        Self {
+            size: bevel.size,
+            angle_degrees: bevel.angle_degrees,
+            altitude: bevel.altitude,
+            soften: bevel.soften,
+            highlight_color: bevel.highlight_color.into(),
+            shadow_color: bevel.shadow_color.into(),
+        }
+    }
+}
+
+impl From<BevelManifest> for Bevel {
+    fn from(bevel: BevelManifest) -> Self {
+        Self {
+            size: bevel.size,
+            angle_degrees: bevel.angle_degrees,
+            altitude: bevel.altitude,
+            soften: bevel.soften,
+            highlight_color: bevel.highlight_color.into(),
+            shadow_color: bevel.shadow_color.into(),
+        }
+    }
+}
+
+impl From<Satin> for SatinManifest {
+    fn from(satin: Satin) -> Self {
+        Self {
+            color: satin.color.into(),
+            angle_degrees: satin.angle_degrees,
+            distance: satin.distance,
+            size: satin.size,
+            blur: satin.blur,
+        }
+    }
+}
+
+impl From<SatinManifest> for Satin {
+    fn from(satin: SatinManifest) -> Self {
+        Self {
+            color: satin.color.into(),
+            angle_degrees: satin.angle_degrees,
+            distance: satin.distance,
+            size: satin.size,
+            blur: satin.blur,
+        }
+    }
+}
+
 impl From<LayerStyle> for LayerStyleManifest {
-    fn from(style: LayerStyle) -> Self {
+    fn from(mut style: LayerStyle) -> Self {
+        style.normalize_strokes();
         Self {
             stroke: style.stroke.map(Into::into),
+            strokes: style.strokes.into_iter().map(Into::into).collect(),
             shadows: style.shadows.into_iter().map(Into::into).collect(),
             fill: style.fill.map(Into::into),
+            inner_shadows: style.inner_shadows.into_iter().map(Into::into).collect(),
+            outer_glow: style.outer_glow.map(Into::into),
+            inner_glow: style.inner_glow.map(Into::into),
+            bevel: style.bevel.map(Into::into),
+            satin: style.satin.map(Into::into),
         }
     }
 }
@@ -1035,11 +1260,23 @@ impl TryFrom<LayerStyleManifest> for LayerStyle {
     type Error = IoError;
 
     fn try_from(style: LayerStyleManifest) -> Result<Self, Self::Error> {
-        Ok(Self {
+        let mut converted = Self {
             stroke: style.stroke.map(TryInto::try_into).transpose()?,
+            strokes: style
+                .strokes
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<Vec<_>, _>>()?,
             shadows: style.shadows.into_iter().map(Into::into).collect(),
             fill: style.fill.map(Into::into),
-        })
+            inner_shadows: style.inner_shadows.into_iter().map(Into::into).collect(),
+            outer_glow: style.outer_glow.map(Into::into),
+            inner_glow: style.inner_glow.map(Into::into),
+            bevel: style.bevel.map(Into::into),
+            satin: style.satin.map(Into::into),
+        };
+        converted.normalize_strokes();
+        Ok(converted)
     }
 }
 
@@ -1169,7 +1406,9 @@ impl TryFrom<TextDataManifest> for TextData {
                 .ok_or_else(|| corrupt(format!("direction de texte inconnue : {value}")))?,
             None => TextDirection::Ltr,
         };
-        let legacy_max_width = text.max_width.filter(|value| value.is_finite() && *value > 0.0);
+        let legacy_max_width = text
+            .max_width
+            .filter(|value| value.is_finite() && *value > 0.0);
         let origin = match text.origin.as_deref() {
             Some(value) => TextOrigin::parse(value)
                 .ok_or_else(|| corrupt(format!("origine de texte inconnue : {value}")))?,
@@ -1209,10 +1448,18 @@ impl TryFrom<TextDataManifest> for TextData {
             .collect::<Vec<_>>();
         let mut paragraph_runs = Vec::with_capacity(text.paragraph_runs.len());
         for run in text.paragraph_runs {
-            let run_align = TextAlign::parse(&run.style.align)
-                .ok_or_else(|| corrupt(format!("alignement de paragraphe inconnu : {}", run.style.align)))?;
-            let run_direction = TextDirection::parse(&run.style.direction)
-                .ok_or_else(|| corrupt(format!("direction de paragraphe inconnue : {}", run.style.direction)))?;
+            let run_align = TextAlign::parse(&run.style.align).ok_or_else(|| {
+                corrupt(format!(
+                    "alignement de paragraphe inconnu : {}",
+                    run.style.align
+                ))
+            })?;
+            let run_direction = TextDirection::parse(&run.style.direction).ok_or_else(|| {
+                corrupt(format!(
+                    "direction de paragraphe inconnue : {}",
+                    run.style.direction
+                ))
+            })?;
             paragraph_runs.push(TextParagraphRun {
                 range: TextRange::new(run.range.start, run.range.length),
                 style: TextParagraphStyle {
@@ -1457,7 +1704,7 @@ fn decode_manifest(text: &str) -> IoResult<Manifest> {
     if major != 1 {
         return Err(IoError::new(
             "unsupported_schema",
-            format!("Version de schéma .imgn non supportée : {schema} (majeure attendue : 1)."),
+            format!("Version de schéma .pixelity non supportée : {schema} (majeure attendue : 1)."),
         ));
     }
     let manifest: Manifest = serde_json::from_value(value)
@@ -1879,7 +2126,7 @@ fn read_grid(
 // API publique
 // ---------------------------------------------------------------------------
 
-/// Sérialise une archive de session en octets `.imgn`.
+/// Sérialise une archive de session en octets `.pixelity` (schéma `.imgn` 1.0).
 pub fn write_archive(archive: &SessionArchive) -> IoResult<Vec<u8>> {
     if is_archive_empty(archive) {
         return Err(IoError::new(
@@ -1925,7 +2172,7 @@ fn checked_segment(id: &str) -> IoResult<String> {
     Ok(encoded)
 }
 
-/// Relit une archive de session depuis des octets `.imgn`.
+/// Relit une archive de session depuis des octets `.pixelity` / `.imgn`.
 pub fn read_archive(bytes: &[u8]) -> IoResult<SessionArchive> {
     if bytes.is_empty() {
         return Err(IoError::new(
@@ -2171,7 +2418,7 @@ fn write_file_atomic(path: &Path, bytes: &[u8]) -> IoResult<()> {
     Ok(())
 }
 
-/// Écrit un fichier `.imgn` de façon atomique (temporaire + fsync + rename).
+/// Écrit un fichier `.pixelity` (ou `.imgn` legacy) de façon atomique (temporaire + fsync + rename).
 pub fn write_archive_file(path: &Path, archive: &SessionArchive) -> IoResult<()> {
     let bytes = write_archive(archive)?;
     write_file_atomic(path, &bytes)
@@ -2233,7 +2480,7 @@ pub fn read_preferences_file(path: &Path) -> IoResult<Option<PersistedPreference
     decode_preferences(&bytes).map(Some)
 }
 
-/// Lit un fichier `.imgn`.
+/// Lit un fichier `.pixelity` / `.imgn`.
 pub fn read_archive_file(path: &Path) -> IoResult<SessionArchive> {
     let bytes = fs::read(path).map_err(|error| {
         io_error(format!(

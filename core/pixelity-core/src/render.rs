@@ -25,6 +25,17 @@
 //! transformation que le calque ; les masques de groupe sont lus aux
 //! coordonnées source.
 //!
+//! ## Masques vectoriels
+//!
+//! Pour un calque non-Fill, `vector_mask` est rastérisé par l'adaptateur en
+//! une grille de couverture locale (tracé rempli, alpha anti-aliasé en canal
+//! rouge) transmise via [`EffectTileSource::masks`]. Il s'applique avec les
+//! mêmes paramètres que le masque bitmap (`mask_density`, `mask_feather`,
+//! `mask_inverted`, `mask_disabled`). Si le calque porte aussi un masque
+//! bitmap, les deux couvertures brutes sont **multipliées** avant l'application
+//! des paramètres PSD. Un calque `Fill` conserve son comportement : son
+//! `vector_mask` est sa forme, pas un masque séparé.
+//!
 //! ## Profil colorimétrique (M5)
 //!
 //! Les tuiles stockent toujours des `Rgba8` dans le profil du document
@@ -92,6 +103,21 @@
 //! M3/M4 est conservé. `compose_tile_prepared` permet à l'adaptateur CPU de
 //! fournir des grilles déjà préparées (styles, texte, vecteurs et effets) avec
 //! son cache propre.
+//!
+//! ## Opacité de remplissage PSD (PP.3)
+//!
+//! `fill_opacity` atténue **uniquement le contenu de base** du calque : il est
+//! intégré à la grille de contenu avant les styles et les effets non
+//! destructifs, qui s'appliquent ensuite à pleine force. Les adaptateurs qui
+//! préparent des assets (styles, vecteurs, texte, effets) appliquent donc
+//! `fill_opacity` à la grille de base et signalent les nœuds concernés
+//! ([`EffectTileSource::fill_opacity_applied`] ou ensemble retourné par la
+//! préparation interne) afin que le compositeur ne multiplie pas une seconde
+//! fois le facteur. Un calque raster sans style ni effet, lu directement depuis
+//! `node.content`, conserve le chemin historique : le compositeur applique
+//! `fill_opacity` au moment de la composition. Dans tous les cas l'alpha du
+//! contenu de base (y compris pour l'écrêtage) reflète le contenu atténué,
+//! tandis que les styles/effets gardent leur pleine intensité.
 //!
 //! [`AdjustmentOp::tile_halo`]: crate::adjustments::AdjustmentOp::tile_halo
 //! [`AdjustmentOp::apply_buffer_at`]: crate::adjustments::AdjustmentOp::apply_buffer_at
@@ -202,29 +228,99 @@ pub fn prepare_effect_assets(
     doc: &DocModel,
     base_assets: Option<&BTreeMap<NodeId, Arc<TileGrid>>>,
 ) -> BTreeMap<NodeId, Arc<TileGrid>> {
+    prepare_effect_assets_tracked(doc, base_assets).0
+}
+
+/// Variante interne de [`prepare_effect_assets`] retournant aussi l'ensemble
+/// des nœuds dont la grille a déjà intégré `fill_opacity` (avant effets).
+fn prepare_effect_assets_tracked(
+    doc: &DocModel,
+    base_assets: Option<&BTreeMap<NodeId, Arc<TileGrid>>>,
+) -> (BTreeMap<NodeId, Arc<TileGrid>>, BTreeSet<NodeId>) {
     let mut assets = base_assets.cloned().unwrap_or_default();
+    let mut fill_attenuated = BTreeSet::new();
     if doc.source_width == 0 || doc.source_height == 0 {
-        return assets;
+        return (assets, fill_attenuated);
     }
-    collect_effect_assets(&doc.root, doc, &mut assets);
-    assets
+    collect_effect_assets(&doc.root, doc, &mut assets, &mut fill_attenuated);
+    (assets, fill_attenuated)
+}
+
+/// Atténue l'alpha d'une grille de contenu de base (sans changer les
+/// couleurs droites) par `factor`, borné à `[0, 1]`.
+///
+/// Sémantique PSD `fill_opacity` : le facteur est appliqué à la grille de
+/// contenu **avant** les styles et les effets de calque. Les pixels d'alpha
+/// nul restent absents de la grille creuse ; une grille non bornée conserve
+/// sa nature et ses bornes de contenu.
+pub fn attenuate_grid_alpha(grid: &TileGrid, factor: f32) -> TileGrid {
+    let factor = if factor.is_finite() {
+        factor.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    if factor >= 1.0 {
+        return grid.clone();
+    }
+    let mut out = if grid.is_unbounded() {
+        TileGrid::new_unbounded()
+    } else {
+        TileGrid::new(grid.width(), grid.height())
+    };
+    if factor <= 0.0 {
+        return out;
+    }
+    for (id, tile) in grid.iter_tiles() {
+        let source = tile.as_bytes();
+        let mut next = Tile::transparent();
+        let mut any = false;
+        {
+            let destination = next.as_bytes_mut();
+            for (src, dst) in source.chunks_exact(4).zip(destination.chunks_exact_mut(4)) {
+                let alpha = ((src[3] as f32) * factor).round().clamp(0.0, 255.0) as u8;
+                if alpha == 0 {
+                    continue;
+                }
+                dst[0] = src[0];
+                dst[1] = src[1];
+                dst[2] = src[2];
+                dst[3] = alpha;
+                any = true;
+            }
+        }
+        if any {
+            out.set_tile(id, Arc::new(next));
+        }
+    }
+    if grid.is_unbounded() {
+        let bounds = grid.content_rect();
+        out.set_content_bounds((!bounds.is_empty()).then_some(bounds));
+    }
+    out
 }
 
 fn collect_effect_assets(
     node: &LayerNode,
     doc: &DocModel,
     assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
+    fill_attenuated: &mut BTreeSet<NodeId>,
 ) {
     if matches!(
         node.kind,
         NodeKind::Raster | NodeKind::Vector | NodeKind::Text
     ) && has_active_effects(&node.effects)
     {
-        let base = assets
+        let raw_base = assets
             .get(&node.id)
             .cloned()
             .or_else(|| node.content.tiles().cloned())
             .unwrap_or_else(|| Arc::new(TileGrid::new(doc.source_width, doc.source_height)));
+        let fill_opacity = node.fill_opacity.clamp(0.0, 1.0);
+        let base = if fill_opacity < 1.0 {
+            Arc::new(attenuate_grid_alpha(&raw_base, fill_opacity))
+        } else {
+            raw_base
+        };
         let transformed = apply_effect_stack(
             &node.effects,
             &doc.effect_controls,
@@ -233,9 +329,10 @@ fn collect_effect_assets(
             doc.source_height,
         );
         assets.insert(node.id.clone(), Arc::new(transformed));
+        fill_attenuated.insert(node.id.clone());
     }
     for child in &node.children {
-        collect_effect_assets(child, doc, assets);
+        collect_effect_assets(child, doc, assets, fill_attenuated);
     }
 }
 
@@ -245,8 +342,15 @@ fn collect_effect_assets(
 /// visible dans cette zone). Les tuiles de bord sont complétées de transparent.
 /// Les effets de calque sont appliqués en prépass (voir [`prepare_effect_assets`]).
 pub fn compose_tile(doc: &DocModel, tile: TileId) -> Option<Tile> {
-    let prepared = prepare_effect_assets(doc, None);
-    compose_tile_inner(doc, tile, Some(&prepared), None, None)
+    let (prepared, fill_attenuated) = prepare_effect_assets_tracked(doc, None);
+    compose_tile_inner(
+        doc,
+        tile,
+        Some(&prepared),
+        None,
+        None,
+        Some(&fill_attenuated),
+    )
 }
 
 /// Compose une tuile du document avec des contenus préparés par l'adaptateur
@@ -261,8 +365,15 @@ pub fn compose_tile_with_assets(
     tile: TileId,
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
 ) -> Option<Tile> {
-    let prepared = prepare_effect_assets(doc, Some(assets));
-    compose_tile_inner(doc, tile, Some(&prepared), None, None)
+    let (prepared, fill_attenuated) = prepare_effect_assets_tracked(doc, Some(assets));
+    compose_tile_inner(
+        doc,
+        tile,
+        Some(&prepared),
+        None,
+        None,
+        Some(&fill_attenuated),
+    )
 }
 
 /// Compose une tuile à partir de grilles **déjà préparées** (effets compris).
@@ -275,7 +386,7 @@ pub fn compose_tile_prepared(
     tile: TileId,
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
 ) -> Option<Tile> {
-    compose_tile_inner(doc, tile, Some(assets), None, None)
+    compose_tile_inner(doc, tile, Some(assets), None, None, None)
 }
 
 /// Variante de [`compose_tile_prepared`] avec transformations grille → local
@@ -286,7 +397,7 @@ pub fn compose_tile_prepared_with_source_space(
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
     source_space: &BTreeSet<NodeId>,
 ) -> Option<Tile> {
-    compose_tile_inner(doc, tile, Some(assets), None, Some(source_space))
+    compose_tile_inner(doc, tile, Some(assets), None, Some(source_space), None)
 }
 
 /// Source paresseuse de tuiles de calques portant des effets non destructifs.
@@ -304,6 +415,21 @@ pub trait EffectTileSource: Sync {
     /// Tuile finale `tile` du calque `node_id` après application de ses effets
     /// sur `base`. `None` signifie tuile transparente.
     fn effect_tile(&self, node_id: &NodeId, base: &TileGrid, tile: TileId) -> Option<Arc<Tile>>;
+
+    /// Masques vectoriels déjà rastérisés (et combinés au masque bitmap
+    /// éventuel), par identifiant de nœud. `None` par défaut : seuls les
+    /// masques bitmap du modèle sont appliqués.
+    fn masks(&self) -> Option<&BTreeMap<NodeId, Arc<TileGrid>>> {
+        None
+    }
+
+    /// Vrai si la grille fournie dans `assets` pour ce nœud a déjà intégré
+    /// `fill_opacity` (appliqué au contenu de base avant styles/effets).
+    /// Par défaut `false` : le compositeur applique alors `fill_opacity` au
+    /// moment de la composition (calques raster lus directement).
+    fn fill_opacity_applied(&self, _node_id: &NodeId) -> bool {
+        false
+    }
 }
 
 /// Compose une tuile avec des grilles préparées et une source paresseuse
@@ -314,7 +440,7 @@ pub fn compose_tile_with_effect_source(
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
     effect_source: &dyn EffectTileSource,
 ) -> Option<Tile> {
-    compose_tile_inner(doc, tile, Some(assets), Some(effect_source), None)
+    compose_tile_inner(doc, tile, Some(assets), Some(effect_source), None, None)
 }
 
 /// Variante de [`compose_tile_with_effect_source`] avec transformations
@@ -332,6 +458,7 @@ pub fn compose_tile_with_effect_source_and_source_space(
         Some(assets),
         Some(effect_source),
         Some(source_space),
+        None,
     )
 }
 
@@ -341,6 +468,7 @@ fn compose_tile_inner(
     assets: Option<&BTreeMap<NodeId, Arc<TileGrid>>>,
     effect_source: Option<&dyn EffectTileSource>,
     source_space: Option<&BTreeSet<NodeId>>,
+    fill_attenuated: Option<&BTreeSet<NodeId>>,
 ) -> Option<Tile> {
     let mut buffer = vec![LinRgba::TRANSPARENT; TILE_PIXELS];
     let canvas = Rect::from_size(doc.width, doc.height);
@@ -349,6 +477,7 @@ fn compose_tile_inner(
         return None;
     }
 
+    let masks = effect_source.and_then(EffectTileSource::masks);
     let mut ctx = TileContext {
         rect: tile.rect(),
         width: TILE_SIZE as usize,
@@ -359,17 +488,20 @@ fn compose_tile_inner(
         profile: doc.profile,
         any_source: false,
         assets,
+        masks,
         effect_source,
         source_space,
+        fill_attenuated,
     };
     composite_children(
         &doc.root.children,
         &mut buffer,
         &mut ctx,
         doc.root.opacity,
-        doc.root.mask.as_deref(),
+        MaskRef::from_node(&doc.root, masks),
         doc.root.visible,
         doc.root.transform,
+        None,
     );
 
     if !ctx.any_source {
@@ -394,8 +526,8 @@ fn compose_tile_inner(
 /// Fonction séquentielle volontairement simple : les mesures de performance et
 /// le viewport passent par `pixelity-render-cpu`.
 pub fn compose_document(doc: &DocModel) -> Frame {
-    let prepared = prepare_effect_assets(doc, None);
-    compose_document_prepared(doc, &prepared)
+    let (prepared, fill_attenuated) = prepare_effect_assets_tracked(doc, None);
+    compose_document_with_fill_attenuated(doc, &prepared, Some(&fill_attenuated))
 }
 
 /// Compose tout le document à l'échelle 1:1 avec des contenus préparés
@@ -404,8 +536,8 @@ pub fn compose_document_with_assets(
     doc: &DocModel,
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
 ) -> Frame {
-    let prepared = prepare_effect_assets(doc, Some(assets));
-    compose_document_prepared(doc, &prepared)
+    let (prepared, fill_attenuated) = prepare_effect_assets_tracked(doc, Some(assets));
+    compose_document_with_fill_attenuated(doc, &prepared, Some(&fill_attenuated))
 }
 
 /// Compose tout le document à partir de grilles déjà préparées (effets
@@ -413,6 +545,14 @@ pub fn compose_document_with_assets(
 pub fn compose_document_prepared(
     doc: &DocModel,
     assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+) -> Frame {
+    compose_document_with_fill_attenuated(doc, assets, None)
+}
+
+fn compose_document_with_fill_attenuated(
+    doc: &DocModel,
+    assets: &BTreeMap<NodeId, Arc<TileGrid>>,
+    fill_attenuated: Option<&BTreeSet<NodeId>>,
 ) -> Frame {
     let width = doc.width;
     let height = doc.height;
@@ -422,7 +562,8 @@ pub fn compose_document_prepared(
     for row in 0..rows {
         for column in 0..columns {
             let id = TileId::new(column, row);
-            let Some(tile) = compose_tile_inner(doc, id, Some(assets), None, None) else {
+            let Some(tile) = compose_tile_inner(doc, id, Some(assets), None, None, fill_attenuated)
+            else {
                 continue;
             };
             let x0 = column * TILE_SIZE;
@@ -490,8 +631,22 @@ struct TileContext<'a> {
     profile: ColorProfile,
     any_source: bool,
     assets: Option<&'a BTreeMap<NodeId, Arc<TileGrid>>>,
+    masks: Option<&'a BTreeMap<NodeId, Arc<TileGrid>>>,
     effect_source: Option<&'a dyn EffectTileSource>,
     source_space: Option<&'a BTreeSet<NodeId>>,
+    /// Nœuds dont l'asset a déjà intégré `fill_opacity` (préparation core).
+    fill_attenuated: Option<&'a BTreeSet<NodeId>>,
+}
+
+impl TileContext<'_> {
+    /// Vrai si la grille préparée du nœud a déjà subi `fill_opacity`.
+    fn fill_opacity_applied(&self, node_id: &NodeId) -> bool {
+        self.fill_attenuated
+            .is_some_and(|nodes| nodes.contains(node_id))
+            || self
+                .effect_source
+                .is_some_and(|source| source.fill_opacity_applied(node_id))
+    }
 }
 
 /// Accès uniforme aux tuiles d'un calque : grille préparée ordinaire ou
@@ -624,13 +779,83 @@ fn mask_bilinear(mask: &crate::tile::TileGrid, x: f32, y: f32) -> f32 {
     top + (bottom - top) * ty
 }
 
-/// Masque lu à des coordonnées locales déjà transformées.
-#[inline]
-fn mask_at_local(mask: &crate::tile::TileGrid, exact: bool, x: f32, y: f32) -> f32 {
-    if exact {
-        mask_exact(mask, x.floor() as i32, y.floor() as i32)
-    } else {
-        mask_bilinear(mask, x, y)
+/// Masque lu à des coordonnées locales déjà transformées, avec les
+/// paramètres PSD (densité, inversion, plume).
+#[derive(Clone, Copy)]
+struct MaskRef<'a> {
+    grid: &'a crate::tile::TileGrid,
+    density: f32,
+    feather: f32,
+    inverted: bool,
+}
+
+impl<'a> MaskRef<'a> {
+    fn from_node(
+        node: &'a LayerNode,
+        prepared: Option<&'a BTreeMap<NodeId, Arc<TileGrid>>>,
+    ) -> Option<Self> {
+        node.effective_mask(prepared).map(|grid| Self {
+            grid,
+            density: node.mask_density.clamp(0.0, 1.0),
+            feather: if node.mask_feather.is_finite() {
+                node.mask_feather.max(0.0)
+            } else {
+                0.0
+            },
+            inverted: node.mask_inverted,
+        })
+    }
+
+    #[inline]
+    fn apply_params(&self, raw: f32) -> f32 {
+        let value = if self.inverted { 1.0 - raw } else { raw };
+        (1.0 - self.density + self.density * value).clamp(0.0, 1.0)
+    }
+
+    /// Échantillonne la grille brute (avec plume éventuelle) puis applique
+    /// inversion et densité.
+    fn sample(&self, exact: bool, x: f32, y: f32) -> f32 {
+        if self.feather <= 0.0 {
+            let raw = if exact {
+                mask_exact(self.grid, x.floor() as i32, y.floor() as i32)
+            } else {
+                mask_bilinear(self.grid, x, y)
+            };
+            return self.apply_params(raw);
+        }
+        let r = self.feather;
+        let weights = [1.0f32, 2.0, 1.0];
+        let mut sum = 0.0;
+        for (iy, wy) in weights.iter().enumerate() {
+            for (ix, wx) in weights.iter().enumerate() {
+                let dx = (ix as i32 - 1) as f32 * r;
+                let dy = (iy as i32 - 1) as f32 * r;
+                sum += wx * wy * mask_bilinear(self.grid, x + dx, y + dy);
+            }
+        }
+        self.apply_params(sum / 16.0)
+    }
+
+    /// Variante pour le chemin chaud : la tuile du masque est déjà chargée
+    /// (absence de tuile = valeur brute 0), la plume utilise l'échantillonnage
+    /// bilinéaire complet.
+    #[inline]
+    fn sample_raw_tile(
+        &self,
+        tile: Option<&Tile>,
+        local_x: u32,
+        local_y: u32,
+        x: f32,
+        y: f32,
+    ) -> f32 {
+        if self.feather <= 0.0 {
+            let raw = tile.map_or(0.0, |tile| {
+                tile.get(local_x, local_y).r as f32 * (1.0 / 255.0)
+            });
+            self.apply_params(raw)
+        } else {
+            self.sample(false, x, y)
+        }
     }
 }
 
@@ -651,6 +876,11 @@ fn local_point(inverse: Affine, x: f32, y: f32) -> (f32, f32) {
 /// boucle appelle directement `to_linear_premultiplied` (chemin historique,
 /// sans branche de profil par pixel) et conserve le budget de composition ;
 /// pour les autres profils, chaque pixel passe par le profil du document.
+#[inline]
+fn clip_alpha(clip_mask: Option<&[LinRgba]>, index: usize) -> f32 {
+    clip_mask.map_or(1.0, |mask| mask[index].a.clamp(0.0, 1.0))
+}
+
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn composite_raster_fast<const SRGB: bool>(
@@ -660,11 +890,12 @@ fn composite_raster_fast<const SRGB: bool>(
     tile_rect: Rect,
     buffer_width: usize,
     opacity: f32,
-    mask: Option<&crate::tile::TileGrid>,
-    parent: Option<&crate::tile::TileGrid>,
+    mask: Option<MaskRef<'_>>,
+    parent: Option<MaskRef<'_>>,
     profile: ColorProfile,
     use_normal: bool,
     blend: BlendMode,
+    clip_mask: Option<&[LinRgba]>,
 ) {
     for y in rect.y..rect.bottom() {
         let local_y = (y - tile_rect.y) as u32;
@@ -678,27 +909,47 @@ fn composite_raster_fast<const SRGB: bool>(
             let doc_tile = TileId::of_pixel(x as u32, y as u32);
             let source_local_x = x as u32 % TILE_SIZE;
 
-            let mut factor = opacity;
-            if let Some(mask_tiles) = mask {
-                if mask_cached.map(|(id, _)| id) != Some(doc_tile) {
-                    mask_cached = Some((doc_tile, mask_tiles.tile(doc_tile).map(|tile| &**tile)));
+            let index = row + local_x as usize;
+            let mut factor = opacity * clip_alpha(clip_mask, index);
+            let pixel_x = x as f32 + 0.5;
+            let pixel_y = y as f32 + 0.5;
+            if let Some(mask_ref) = mask {
+                if mask_ref.feather <= 0.0 {
+                    if mask_cached.map(|(id, _)| id) != Some(doc_tile) {
+                        mask_cached =
+                            Some((doc_tile, mask_ref.grid.tile(doc_tile).map(|tile| &**tile)));
+                    }
+                    let tile = mask_cached.and_then(|(_, tile)| tile);
+                    factor *= mask_ref.sample_raw_tile(
+                        tile,
+                        source_local_x,
+                        source_local_y,
+                        pixel_x,
+                        pixel_y,
+                    );
+                } else {
+                    factor *= mask_ref.sample(false, pixel_x, pixel_y);
                 }
-                let Some(Some(mask_value)) = mask_cached.map(|(_, tile)| tile) else {
-                    // Une tuile absente du masque vaut noir (alpha 0) : c'est
-                    // le cas des zones hors du rectangle recadré.
-                    continue;
-                };
-                factor *= mask_value.get(source_local_x, source_local_y).r as f32 * (1.0 / 255.0);
             }
-            if let Some(parent_tiles) = parent {
-                if parent_cached.map(|(id, _)| id) != Some(doc_tile) {
-                    parent_cached =
-                        Some((doc_tile, parent_tiles.tile(doc_tile).map(|tile| &**tile)));
+            if let Some(parent_mask) = parent {
+                if parent_mask.feather <= 0.0 {
+                    if parent_cached.map(|(id, _)| id) != Some(doc_tile) {
+                        parent_cached = Some((
+                            doc_tile,
+                            parent_mask.grid.tile(doc_tile).map(|tile| &**tile),
+                        ));
+                    }
+                    let tile = parent_cached.and_then(|(_, tile)| tile);
+                    factor *= parent_mask.sample_raw_tile(
+                        tile,
+                        source_local_x,
+                        source_local_y,
+                        pixel_x,
+                        pixel_y,
+                    );
+                } else {
+                    factor *= parent_mask.sample(false, pixel_x, pixel_y);
                 }
-                let Some(Some(mask_value)) = parent_cached.map(|(_, tile)| tile) else {
-                    continue;
-                };
-                factor *= mask_value.get(source_local_x, source_local_y).r as f32 * (1.0 / 255.0);
             }
             if factor <= 0.0 {
                 continue;
@@ -723,7 +974,6 @@ fn composite_raster_fast<const SRGB: bool>(
             } else {
                 source.with_alpha(factor)
             };
-            let index = row + local_x as usize;
             let backdrop = buffer[index];
             buffer[index] = if use_normal {
                 normal(backdrop, source)
@@ -734,20 +984,67 @@ fn composite_raster_fast<const SRGB: bool>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn composite_children(
     children: &[LayerNode],
     buffer: &mut [LinRgba],
     ctx: &mut TileContext<'_>,
     parent_opacity: f32,
-    parent_mask: Option<&crate::tile::TileGrid>,
+    parent_mask: Option<MaskRef<'_>>,
     parent_visible: bool,
     parent_transform: Affine,
+    clip_mask: Option<&[LinRgba]>,
 ) {
     if !parent_visible || parent_opacity <= 0.0 {
         return;
     }
-    for index in (0..children.len()).rev() {
+    let mut index = children.len();
+    while index > 0 {
+        index -= 1;
         let child = &children[index];
+        let mut cluster_start = index;
+        if !child.clipping {
+            while cluster_start > 0 && children[cluster_start - 1].clipping {
+                cluster_start -= 1;
+            }
+        }
+        if cluster_start < index {
+            // Groupe écrêté : le calque de base est rendu normalement, puis
+            // les calques écrêtés au-dessus sont composés avec l'alpha de la
+            // base comme facteur de masque (sémantique PSD).
+            let mut base_alpha = vec![LinRgba::TRANSPARENT; ctx.width * ctx.height];
+            composite_node(
+                child,
+                &mut base_alpha,
+                ctx,
+                parent_opacity,
+                parent_mask,
+                parent_transform,
+                None,
+            );
+            composite_node(
+                child,
+                buffer,
+                ctx,
+                parent_opacity,
+                parent_mask,
+                parent_transform,
+                clip_mask,
+            );
+            for clipped_index in (cluster_start..index).rev() {
+                composite_node(
+                    &children[clipped_index],
+                    buffer,
+                    ctx,
+                    parent_opacity,
+                    parent_mask,
+                    parent_transform,
+                    Some(&base_alpha),
+                );
+            }
+            index = cluster_start;
+            continue;
+        }
         if let NodeKind::Adjustment = child.kind {
             if let Some(op) = child.adjustment.as_ref() {
                 if !op.is_neutral() && op.tile_halo() > 0 {
@@ -763,6 +1060,7 @@ fn composite_children(
                         parent_opacity,
                         parent_mask,
                         parent_transform,
+                        clip_mask,
                     );
                     continue;
                 }
@@ -775,6 +1073,7 @@ fn composite_children(
             parent_opacity,
             parent_mask,
             parent_transform,
+            clip_mask,
         );
     }
 }
@@ -790,8 +1089,9 @@ fn composite_adjustment_with_halo(
     buffer: &mut [LinRgba],
     ctx: &mut TileContext<'_>,
     parent_opacity: f32,
-    parent_mask: Option<&crate::tile::TileGrid>,
+    parent_mask: Option<MaskRef<'_>>,
     parent_transform: Affine,
+    clip_mask: Option<&[LinRgba]>,
 ) {
     if !node.visible || node.opacity <= 0.0 {
         return;
@@ -827,8 +1127,10 @@ fn composite_adjustment_with_halo(
         profile: ctx.profile,
         any_source: false,
         assets: ctx.assets,
+        masks: ctx.masks,
         effect_source: ctx.effect_source,
         source_space: ctx.source_space,
+        fill_attenuated: ctx.fill_attenuated,
     };
     composite_children(
         lower,
@@ -838,6 +1140,7 @@ fn composite_adjustment_with_halo(
         parent_mask,
         true,
         parent_transform,
+        clip_mask,
     );
     if !ext_ctx.any_source {
         return;
@@ -859,7 +1162,7 @@ fn composite_adjustment_with_halo(
     let combined_exact = combined.is_integer_translation();
     let parent_inverse = parent_transform.inverse().unwrap_or(Affine::IDENTITY);
     let parent_exact = view_integer && parent_inverse.is_integer_translation();
-    let mask_grid = node.mask.as_deref();
+    let mask_grid = MaskRef::from_node(node, ctx.masks);
     let blend = if node.blend == BlendMode::PassThrough {
         BlendMode::Normal
     } else {
@@ -877,19 +1180,19 @@ fn composite_adjustment_with_halo(
             if original.a <= 0.0 {
                 continue;
             }
-            let mut factor = opacity;
+            let mut factor = opacity * clip_alpha(clip_mask, index);
             if let Some(mask) = mask_grid {
                 let (mask_x, mask_y) = if combined_identity {
                     (x as f32, y as f32)
                 } else {
                     combined.apply(x as f32 + 0.5, y as f32 + 0.5)
                 };
-                factor *= mask_at_local(mask, combined_exact, mask_x, mask_y);
+                factor *= mask.sample(combined_exact, mask_x, mask_y);
             }
             if let Some(parent_grid) = parent_mask {
                 let (source_x, source_y) = view_point(view, view_identity, x, y);
                 let (mask_x, mask_y) = local_point(parent_inverse, source_x, source_y);
-                factor *= mask_at_local(parent_grid, parent_exact, mask_x, mask_y);
+                factor *= parent_grid.sample(parent_exact, mask_x, mask_y);
             }
             if factor <= 0.0 {
                 continue;
@@ -942,13 +1245,15 @@ fn blend_adjustment_pixel(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn composite_node(
     node: &LayerNode,
     buffer: &mut [LinRgba],
     ctx: &mut TileContext<'_>,
     parent_opacity: f32,
-    parent_mask: Option<&crate::tile::TileGrid>,
+    parent_mask: Option<MaskRef<'_>>,
     parent_transform: Affine,
+    clip_mask: Option<&[LinRgba]>,
 ) {
     if !node.visible || node.opacity <= 0.0 {
         return;
@@ -957,9 +1262,11 @@ fn composite_node(
     // Transformation cumulée espace local du nœud → source.
     let total_transform = parent_transform * node.transform;
     match node.kind {
-        NodeKind::Raster | NodeKind::Vector | NodeKind::Text => {
+        NodeKind::Raster | NodeKind::Vector | NodeKind::Text | NodeKind::Fill => {
             let assets = ctx.assets;
-            let grid = match assets.and_then(|assets| assets.get(&node.id)) {
+            let asset = assets.and_then(|assets| assets.get(&node.id));
+            let content_pre_attenuated = asset.is_some() && ctx.fill_opacity_applied(&node.id);
+            let grid = match asset {
                 Some(tiles) => tiles,
                 None => {
                     let Some(tiles) = node.content.tiles() else {
@@ -985,6 +1292,15 @@ fn composite_node(
             let rect = tile_rect.intersection(&ctx.canvas);
             let blend = node.blend;
             let use_normal = matches!(blend, BlendMode::Normal | BlendMode::PassThrough);
+            // `fill_opacity` est déjà intégré aux assets préparés (appliqué au
+            // contenu de base avant styles/effets) ; pour une lecture directe
+            // de `node.content`, il reste appliqué ici.
+            let fill_factor = if content_pre_attenuated {
+                1.0
+            } else {
+                node.fill_opacity.clamp(0.0, 1.0)
+            };
+            let content_opacity = (opacity * fill_factor).clamp(0.0, 1.0);
             let view = ctx.view;
             let view_identity = view.is_identity();
             let view_integer = view.is_integer_translation();
@@ -1006,7 +1322,7 @@ fn composite_node(
             let grid_unbounded = tiles.is_unbounded();
             let grid_width = tiles.width() as i32;
             let grid_height = tiles.height() as i32;
-            let mask = node.mask.as_deref();
+            let mask = MaskRef::from_node(node, ctx.masks);
             let parent = parent_mask;
             let parent_inverse = parent_transform.inverse().unwrap_or(Affine::IDENTITY);
             let parent_exact = view_integer && parent_inverse.is_integer_translation();
@@ -1031,12 +1347,13 @@ fn composite_node(
                         rect,
                         tile_rect,
                         buffer_width,
-                        opacity,
+                        content_opacity,
                         mask,
                         parent,
                         profile,
                         use_normal,
                         blend,
+                        clip_mask,
                     );
                 } else {
                     composite_raster_fast::<false>(
@@ -1045,12 +1362,13 @@ fn composite_node(
                         rect,
                         tile_rect,
                         buffer_width,
-                        opacity,
+                        content_opacity,
                         mask,
                         parent,
                         profile,
                         use_normal,
                         blend,
+                        clip_mask,
                     );
                 }
                 return;
@@ -1072,34 +1390,33 @@ fn composite_node(
                         continue;
                     }
 
-                    let mut factor = opacity;
-                    if let Some(parent_tiles) = parent {
-                        if parent_exact {
-                            let (local_x, local_y) =
-                                local_point(parent_inverse, source_x, source_y);
+                    let mut factor = content_opacity * clip_alpha(clip_mask, index);
+                    if let Some(parent_mask) = parent {
+                        let (local_x, local_y) = local_point(parent_inverse, source_x, source_y);
+                        if parent_exact && parent_mask.feather <= 0.0 {
                             let mask_x = local_x.floor() as i32;
                             let mask_y = local_y.floor() as i32;
                             if mask_x < 0 || mask_y < 0 {
-                                continue;
+                                factor *= parent_mask.apply_params(0.0);
+                            } else {
+                                let mask_tile = TileId::of_pixel(mask_x as u32, mask_y as u32);
+                                if parent_cached.map(|(id, _)| id) != Some(mask_tile) {
+                                    parent_cached = Some((
+                                        mask_tile,
+                                        parent_mask.grid.tile(mask_tile).map(|tile| &**tile),
+                                    ));
+                                }
+                                let tile = parent_cached.and_then(|(_, tile)| tile);
+                                factor *= parent_mask.sample_raw_tile(
+                                    tile,
+                                    mask_x as u32 % TILE_SIZE,
+                                    mask_y as u32 % TILE_SIZE,
+                                    local_x,
+                                    local_y,
+                                );
                             }
-                            let mask_tile = TileId::of_pixel(mask_x as u32, mask_y as u32);
-                            if parent_cached.map(|(id, _)| id) != Some(mask_tile) {
-                                parent_cached = Some((
-                                    mask_tile,
-                                    parent_tiles.tile(mask_tile).map(|tile| &**tile),
-                                ));
-                            }
-                            let Some(Some(mask_value)) = parent_cached.map(|(_, tile)| tile) else {
-                                continue;
-                            };
-                            factor *= mask_value
-                                .get(mask_x as u32 % TILE_SIZE, mask_y as u32 % TILE_SIZE)
-                                .r as f32
-                                * (1.0 / 255.0);
                         } else {
-                            let (local_x, local_y) =
-                                local_point(parent_inverse, source_x, source_y);
-                            factor *= mask_bilinear(parent_tiles, local_x, local_y);
+                            factor *= parent_mask.sample(false, local_x, local_y);
                         }
                     }
                     if factor <= 0.0 {
@@ -1123,19 +1440,30 @@ fn composite_node(
                         }
                         let (content_local_x, content_local_y) =
                             TileId::local_pixel(content_x, content_y);
-                        if let Some(mask_tiles) = mask {
-                            let mask_tile = TileId::of_pixel_signed(content_x, content_y);
-                            if mask_cached.map(|(id, _)| id) != Some(mask_tile) {
-                                mask_cached = Some((
-                                    mask_tile,
-                                    mask_tiles.tile(mask_tile).map(|tile| &**tile),
-                                ));
+                        if let Some(mask_ref) = mask {
+                            if mask_ref.feather <= 0.0 {
+                                let mask_tile = TileId::of_pixel_signed(content_x, content_y);
+                                if mask_cached.map(|(id, _)| id) != Some(mask_tile) {
+                                    mask_cached = Some((
+                                        mask_tile,
+                                        mask_ref.grid.tile(mask_tile).map(|tile| &**tile),
+                                    ));
+                                }
+                                let tile = mask_cached.and_then(|(_, tile)| tile);
+                                factor *= mask_ref.sample_raw_tile(
+                                    tile,
+                                    content_local_x,
+                                    content_local_y,
+                                    content_x as f32 + 0.5,
+                                    content_y as f32 + 0.5,
+                                );
+                            } else {
+                                factor *= mask_ref.sample(
+                                    false,
+                                    content_x as f32 + 0.5,
+                                    content_y as f32 + 0.5,
+                                );
                             }
-                            let Some(Some(mask_value)) = mask_cached.map(|(_, tile)| tile) else {
-                                continue;
-                            };
-                            factor *= mask_value.get(content_local_x, content_local_y).r as f32
-                                * (1.0 / 255.0);
                             if factor <= 0.0 {
                                 continue;
                             }
@@ -1173,8 +1501,8 @@ fn composite_node(
                         if sampled.a <= 0.0 {
                             continue;
                         }
-                        if let Some(mask_tiles) = mask {
-                            factor *= mask_bilinear(mask_tiles, content_x, content_y);
+                        if let Some(mask_ref) = mask {
+                            factor *= mask_ref.sample(false, content_x, content_y);
                             if factor <= 0.0 {
                                 continue;
                             }
@@ -1197,7 +1525,7 @@ fn composite_node(
         NodeKind::Group => {
             let flattened = matches!(node.blend, BlendMode::Normal | BlendMode::PassThrough)
                 && node.opacity >= 1.0
-                && node.mask.is_none()
+                && node.effective_mask(ctx.masks).is_none()
                 && parent_mask.is_none();
             if flattened {
                 composite_children(
@@ -1208,6 +1536,7 @@ fn composite_node(
                     None,
                     node.visible,
                     total_transform,
+                    clip_mask,
                 );
             } else {
                 let buffer_width = ctx.width;
@@ -1222,11 +1551,12 @@ fn composite_node(
                     None,
                     node.visible,
                     total_transform,
+                    clip_mask,
                 );
                 let view = ctx.view;
                 let view_identity = view.is_identity();
                 let view_integer = view.is_integer_translation();
-                let node_mask = node.mask.as_deref();
+                let node_mask = MaskRef::from_node(node, ctx.masks);
                 let node_inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
                 let node_exact = view_integer && node_inverse.is_integer_translation();
                 let parent_inverse = parent_transform.inverse().unwrap_or(Affine::IDENTITY);
@@ -1250,11 +1580,11 @@ fn composite_node(
                         let mut factor = opacity;
                         if let Some(mask) = node_mask {
                             let (mask_x, mask_y) = local_point(node_inverse, source_x, source_y);
-                            factor *= mask_at_local(mask, node_exact, mask_x, mask_y);
+                            factor *= mask.sample(node_exact, mask_x, mask_y);
                         }
                         if let Some(mask) = parent_mask {
                             let (mask_x, mask_y) = local_point(parent_inverse, source_x, source_y);
-                            factor *= mask_at_local(mask, parent_exact, mask_x, mask_y);
+                            factor *= mask.sample(parent_exact, mask_x, mask_y);
                         }
                         let source = inner[index];
                         if source.a <= 0.0 || factor <= 0.0 {
@@ -1293,7 +1623,7 @@ fn composite_node(
             let buffer_width = ctx.width;
             let buffer_height = ctx.height;
             let rect = tile_rect.intersection(&ctx.canvas);
-            let mask_grid = node.mask.as_deref();
+            let mask_grid = MaskRef::from_node(node, ctx.masks);
             let blend = if node.blend == BlendMode::PassThrough {
                 BlendMode::Normal
             } else {
@@ -1317,19 +1647,19 @@ fn composite_node(
                     if original.a <= 0.0 {
                         continue;
                     }
-                    let mut factor = opacity;
+                    let mut factor = opacity * clip_alpha(clip_mask, index);
                     if let Some(mask) = mask_grid {
                         let (mask_x, mask_y) = if combined_identity {
                             (x as f32, y as f32)
                         } else {
                             combined.apply(x as f32 + 0.5, y as f32 + 0.5)
                         };
-                        factor *= mask_at_local(mask, combined_exact, mask_x, mask_y);
+                        factor *= mask.sample(combined_exact, mask_x, mask_y);
                     }
                     if let Some(parent_grid) = parent_mask {
                         let (source_x, source_y) = view_point(view, view_identity, x, y);
                         let (mask_x, mask_y) = local_point(parent_inverse, source_x, source_y);
-                        factor *= mask_at_local(parent_grid, parent_exact, mask_x, mask_y);
+                        factor *= parent_grid.sample(parent_exact, mask_x, mask_y);
                     }
                     if factor <= 0.0 {
                         continue;
@@ -2374,5 +2704,93 @@ mod tests {
         // Les constructeurs M3/M4 n'associent aucun opérateur.
         let legacy = DocModel::from_layers(16, 16, &layers, &ContentMap::new(), 1);
         assert!(legacy.find("adj-a").unwrap().adjustment.is_none());
+    }
+
+    #[test]
+    fn opacite_de_remplissage_distincte_de_l_opacite() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(256, 256, Rgba8::WHITE));
+
+        // Opacité 1 × remplissage 0,5 = alpha 0,5.
+        let mut layer = Layer::new("l", "L", LayerKind::Raster).with_fill_opacity(0.5);
+        let doc = model_with(vec![layer.clone()], content.clone());
+        assert_eq!(pixel(&compose_document(&doc), 10, 10).a, 128);
+
+        // Opacité 0,5 × remplissage 0,5 = alpha 0,25 (facteurs distincts et
+        // multiplicatifs dans le chemin actuel sans style séparé).
+        layer.opacity = 0.5;
+        let doc = model_with(vec![layer], content);
+        let alpha = pixel(&compose_document(&doc), 10, 10).a;
+        assert!((63..=65).contains(&alpha), "alpha inattendu : {alpha}");
+    }
+
+    #[test]
+    fn parametres_de_masque_densite_inversion_desactivation_et_plume() {
+        let mut content = ContentMap::new();
+        content.set_raster("l", solid(256, 256, Rgba8::WHITE));
+        let mask = Arc::new(crate::tile::TileGrid::from_fn(256, 256, |x, _| {
+            if x < 128 {
+                Rgba8::WHITE
+            } else {
+                Rgba8::BLACK
+            }
+        }));
+        content.set_mask("l", mask);
+
+        // Densité 0,5 : le blanc reste opaque, le noir devient semi-transparent.
+        let layer = Layer::new("l", "L", LayerKind::Raster).with_mask_settings(0.5, 0.0, false);
+        let frame = compose_document(&model_with(vec![layer], content.clone()));
+        assert_eq!(pixel(&frame, 10, 10).a, 255);
+        assert!((127..=129).contains(&pixel(&frame, 200, 10).a));
+
+        // Inversion : le côté noir devient opaque et le côté blanc disparaît.
+        let layer = Layer::new("l", "L", LayerKind::Raster).with_mask_settings(1.0, 0.0, true);
+        let frame = compose_document(&model_with(vec![layer], content.clone()));
+        assert_eq!(pixel(&frame, 10, 10).a, 0);
+        assert_eq!(pixel(&frame, 200, 10).a, 255);
+
+        // Masque désactivé : le calque est entièrement visible.
+        let mut layer = Layer::new("l", "L", LayerKind::Raster);
+        layer.mask_disabled = true;
+        let frame = compose_document(&model_with(vec![layer], content.clone()));
+        assert_eq!(pixel(&frame, 200, 10).a, 255);
+
+        // Plume : le bord du masque est adouci au lieu d'être binaire.
+        let layer = Layer::new("l", "L", LayerKind::Raster).with_mask_settings(1.0, 2.0, false);
+        let frame = compose_document(&model_with(vec![layer], content));
+        let edge = pixel(&frame, 127, 10).a;
+        assert!(edge > 0 && edge < 255, "bord plume non adouci : {edge}");
+        assert_eq!(pixel(&frame, 120, 10).a, 255);
+        assert_eq!(pixel(&frame, 140, 10).a, 0);
+    }
+
+    #[test]
+    fn clipping_limite_les_calques_au_alpha_de_la_base() {
+        let mut content = ContentMap::new();
+        content.set_raster(
+            "base",
+            Arc::new(crate::tile::TileGrid::from_fn(256, 256, |x, _| {
+                if x < 128 {
+                    Rgba8::WHITE
+                } else {
+                    Rgba8::TRANSPARENT
+                }
+            })),
+        );
+        content.set_raster("clip", solid(256, 256, Rgba8::rgb(20, 90, 220)));
+
+        let clipped = Layer::new("clip", "Écrêté", LayerKind::Raster).with_clipping(true);
+        let base = Layer::new("base", "Base", LayerKind::Raster);
+        let frame = compose_document(&model_with(
+            vec![clipped.clone(), base.clone()],
+            content.clone(),
+        ));
+        assert_eq!(pixel(&frame, 64, 64), Rgba8::rgb(20, 90, 220));
+        assert_eq!(pixel(&frame, 200, 64).a, 0);
+
+        // Sans clipping, le calque supérieur couvre tout le canevas.
+        let clipped = Layer::new("clip", "Écrêté", LayerKind::Raster);
+        let frame = compose_document(&model_with(vec![clipped, base], content));
+        assert_eq!(pixel(&frame, 200, 64), Rgba8::rgb(20, 90, 220));
     }
 }

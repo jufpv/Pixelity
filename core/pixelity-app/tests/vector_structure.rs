@@ -114,8 +114,13 @@ fn archive_with_grouped_vectors() -> SessionArchive {
             join: LineJoin::Round,
             dash: vec![3.0, 1.0],
             gradient: None,
+
+            opacity: 1.0,
         }),
         fill_rule: FillRule::EvenOdd,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     let other_vector = VectorData {
         shape: Some(other_shape),
@@ -123,6 +128,9 @@ fn archive_with_grouped_vectors() -> SessionArchive {
         fill: Some(Fill::Solid(Rgba8::rgb(0, 0, 255))),
         stroke: None,
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     SessionArchive {
         schema_version: 1,
@@ -133,6 +141,7 @@ fn archive_with_grouped_vectors() -> SessionArchive {
             resolution: 72.0,
             color_space: "sRGB".to_string(),
             bit_depth: 8,
+            icc_profile: None,
             dirty: false,
             seed: 1,
         }),
@@ -253,6 +262,9 @@ fn fusion_transmet_la_regle_de_remplissage_du_calque_au_noyau() {
                 fill: None,
                 stroke: None,
                 fill_rule: FillRule::EvenOdd,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             },
             name: Some("Formes".to_string()),
         })
@@ -299,6 +311,9 @@ fn add_three_node_vector(state: &mut SessionState) -> String {
                 fill: Some(Fill::Solid(Rgba8::WHITE)),
                 stroke: None,
                 fill_rule: FillRule::NonZero,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             },
             name: Some("Tracé".to_string()),
         })
@@ -431,6 +446,9 @@ fn noeuds_et_commandes_vectorielles_rejettent_les_donnees_invalides() {
         fill: None,
         stroke: None,
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     bad.path.subpaths[0].nodes[0].point.x = f32::NAN;
     let error = state
@@ -670,8 +688,13 @@ fn dirty_rect_d_un_contour_couvre_le_debordement_du_stroke() {
                     join: LineJoin::Round,
                     dash: Vec::new(),
                     gradient: None,
+
+                    opacity: 1.0,
                 }),
                 fill_rule: FillRule::NonZero,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             },
             name: Some("Trait".to_string()),
         })
@@ -688,6 +711,8 @@ fn dirty_rect_d_un_contour_couvre_le_debordement_du_stroke() {
                 join: LineJoin::Round,
                 dash: Vec::new(),
                 gradient: None,
+
+                opacity: 1.0,
             }),
         })
         .expect("contour");

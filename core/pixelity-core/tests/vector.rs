@@ -987,6 +987,8 @@ fn styles_remplissages_et_libelles() {
             spread: 0.5,
         }],
         fill: Some(solid),
+
+        ..LayerStyle::default()
     };
     assert!(!style.is_empty());
     assert!(style.is_valid());

@@ -1,6 +1,6 @@
 [package]
 name = "pixelity-io"
-description = "Pixelity — codecs, métadonnées et conteneur natif .imgn."
+description = "Pixelity — codecs, métadonnées et conteneur natif .pixelity."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

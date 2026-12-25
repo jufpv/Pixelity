@@ -7,6 +7,7 @@ import '../../../core/widgets.dart';
 import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
+import 'fill_layer_editor.dart';
 import 'layer_thumbnail_cache.dart';
 
 /// Largeur nécessaire pour envelopper la ligne de calque la plus large
@@ -294,6 +295,14 @@ class _LayerTile extends StatelessWidget {
         _editBlendMode(context, session, layer);
       case 'opacity':
         _editOpacity(context, session, layer);
+      case 'fillOpacity':
+        _editFillOpacity(context, session, layer);
+      case 'clipping':
+        session.setLayerClipping(layer.id, !layer.clipping);
+      case 'mask':
+        _editMaskSettings(context, session, layer);
+      case 'editFill':
+        showFillLayerEditorDialog(context, session);
       case 'duplicate':
         session.duplicateLayer(layer.id);
       case 'rename':
@@ -324,7 +333,7 @@ class _LayerTile extends StatelessWidget {
         Offset.zero & overlay.size,
       ),
       color: Pal.surfaceHigh,
-      constraints: const BoxConstraints(maxHeight: 390, maxWidth: 260),
+      constraints: const BoxConstraints(maxHeight: 480, maxWidth: 260),
       items: _menuItems(),
     );
     if (action == null || !anchorContext.mounted) return;
@@ -433,6 +442,89 @@ class _LayerTile extends StatelessWidget {
           ],
         ),
       ),
+      const PopupMenuItem(
+        key: ValueKey('layer-menu-action-fill-opacity'),
+        value: 'fillOpacity',
+        height: 34,
+        child: Row(
+          children: [
+            Icon(Icons.opacity, size: 15, color: Pal.textDim),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Opacité de remplissage',
+                style: TextStyle(fontSize: 12),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+      PopupMenuItem(
+        key: const ValueKey('layer-menu-action-clipping'),
+        value: 'clipping',
+        height: 34,
+        child: Row(
+          children: [
+            Icon(Icons.content_cut_outlined, size: 15, color: Pal.textDim),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'Écrêter au calque inférieur',
+                style: TextStyle(fontSize: 12),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (layer.clipping)
+              const Icon(Icons.check, size: 14, color: Pal.accent),
+          ],
+        ),
+      ),
+      const PopupMenuItem(
+        key: ValueKey('layer-menu-action-mask'),
+        value: 'mask',
+        height: 34,
+        child: Row(
+          children: [
+            Icon(Icons.gradient_outlined, size: 15, color: Pal.textDim),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Masque bitmap…',
+                style: TextStyle(fontSize: 12),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (layer.kind == LayerKind.fill)
+        const PopupMenuItem(
+          key: ValueKey('layer-menu-action-fill'),
+          value: 'editFill',
+          height: 34,
+          child: Row(
+            children: [
+              Icon(
+                Icons.format_color_fill_outlined,
+                size: 15,
+                color: Pal.textDim,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Modifier le remplissage…',
+                  style: TextStyle(fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
       const PopupMenuItem(
         key: ValueKey('layer-menu-action-duplicate'),
         value: 'duplicate',
@@ -606,6 +698,7 @@ class _LayerTypeBadge extends StatelessWidget {
     LayerKind.text => (Icons.title, 'Texte'),
     LayerKind.adjustment => (Icons.tune, 'Réglage'),
     LayerKind.group => (Icons.folder_outlined, 'Groupe'),
+    LayerKind.fill => (Icons.format_color_fill_outlined, 'Remplissage'),
   };
 
   @override
@@ -723,10 +816,185 @@ Future<void> _editOpacity(
   if (value != null) session.setLayerOpacity(layer.id, value);
 }
 
+Future<void> _editFillOpacity(
+  BuildContext context,
+  PixelitySession session,
+  PixelityLayer layer,
+) async {
+  final value = await showDialog<double>(
+    context: context,
+    builder: (_) => _LayerOpacityDialog(
+      initialOpacity: layer.fillOpacity,
+      title: 'Opacité de remplissage',
+      sliderKey: 'layer-fill-opacity-slider',
+    ),
+  );
+  if (value != null) session.setLayerFillOpacity(layer.id, value);
+}
+
+Future<void> _editMaskSettings(
+  BuildContext context,
+  PixelitySession session,
+  PixelityLayer layer,
+) async {
+  final settings = await showDialog<_MaskSettings>(
+    context: context,
+    builder: (_) => _LayerMaskDialog(
+      density: layer.maskDensity,
+      feather: layer.maskFeather,
+      inverted: layer.maskInverted,
+      linked: layer.maskLinked,
+      disabled: layer.maskDisabled,
+    ),
+  );
+  if (settings == null) return;
+  session.setLayerMaskSettings(
+    layer.id,
+    density: settings.density,
+    feather: settings.feather,
+    inverted: settings.inverted,
+    linked: settings.linked,
+    disabled: settings.disabled,
+  );
+}
+
+class _MaskSettings {
+  const _MaskSettings({
+    required this.density,
+    required this.feather,
+    required this.inverted,
+    required this.linked,
+    required this.disabled,
+  });
+
+  final double density;
+  final double feather;
+  final bool inverted;
+  final bool linked;
+  final bool disabled;
+}
+
+class _LayerMaskDialog extends StatefulWidget {
+  const _LayerMaskDialog({
+    required this.density,
+    required this.feather,
+    required this.inverted,
+    required this.linked,
+    required this.disabled,
+  });
+
+  final double density;
+  final double feather;
+  final bool inverted;
+  final bool linked;
+  final bool disabled;
+
+  @override
+  State<_LayerMaskDialog> createState() => _LayerMaskDialogState();
+}
+
+class _LayerMaskDialogState extends State<_LayerMaskDialog> {
+  late double _density = widget.density.clamp(0.0, 1.0);
+  late double _feather = widget.feather.isFinite && widget.feather > 0
+      ? widget.feather
+      : 0.0;
+  late bool _inverted = widget.inverted;
+  late bool _linked = widget.linked;
+  late bool _disabled = widget.disabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Masque bitmap'),
+      content: SizedBox(
+        width: 280,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Densité ${(_density * 100).round()} %',
+                key: const ValueKey('layer-mask-density-value'),
+              ),
+              Slider(
+                key: const ValueKey('layer-mask-density-slider'),
+                value: _density,
+                onChanged: (value) => setState(() => _density = value),
+              ),
+              Text(
+                'Plume ${_feather.toStringAsFixed(1)} px',
+                key: const ValueKey('layer-mask-feather-value'),
+              ),
+              Slider(
+                key: const ValueKey('layer-mask-feather-slider'),
+                value: _feather.clamp(0.0, 64.0),
+                max: 64.0,
+                onChanged: (value) => setState(() => _feather = value),
+              ),
+              SwitchListTile(
+                key: const ValueKey('layer-mask-inverted-switch'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Inverser', style: TextStyle(fontSize: 12)),
+                value: _inverted,
+                onChanged: (value) => setState(() => _inverted = value),
+              ),
+              SwitchListTile(
+                key: const ValueKey('layer-mask-linked-switch'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Lier au calque',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: _linked,
+                onChanged: (value) => setState(() => _linked = value),
+              ),
+              SwitchListTile(
+                key: const ValueKey('layer-mask-disabled-switch'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Désactiver', style: TextStyle(fontSize: 12)),
+                value: _disabled,
+                onChanged: (value) => setState(() => _disabled = value),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(
+            context,
+            _MaskSettings(
+              density: _density,
+              feather: _feather,
+              inverted: _inverted,
+              linked: _linked,
+              disabled: _disabled,
+            ),
+          ),
+          child: const Text('Appliquer'),
+        ),
+      ],
+    );
+  }
+}
+
 class _LayerOpacityDialog extends StatefulWidget {
-  const _LayerOpacityDialog({required this.initialOpacity});
+  const _LayerOpacityDialog({
+    required this.initialOpacity,
+    this.title = 'Opacité',
+    this.sliderKey = 'layer-opacity-slider',
+  });
 
   final double initialOpacity;
+  final String title;
+  final String sliderKey;
 
   @override
   State<_LayerOpacityDialog> createState() => _LayerOpacityDialogState();
@@ -738,7 +1006,7 @@ class _LayerOpacityDialogState extends State<_LayerOpacityDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Opacité'),
+      title: Text(widget.title),
       content: SizedBox(
         width: 260,
         child: Column(
@@ -751,7 +1019,7 @@ class _LayerOpacityDialogState extends State<_LayerOpacityDialog> {
               ),
             ),
             Slider(
-              key: const ValueKey('layer-opacity-slider'),
+              key: ValueKey(widget.sliderKey),
               value: _value,
               onChanged: (v) => setState(() => _value = v),
             ),

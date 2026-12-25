@@ -5,19 +5,24 @@
 
 use pixelity_core::{Layer, LayerStyle, Rect, Rgba8, TextData};
 
-/// Marge visuelle ajoutée par les contours et ombres d'un style de calque.
+/// Marge visuelle ajoutée par les contours, ombres et lueurs externes d'un
+/// style de calque (les effets internes ne débordent pas de la silhouette).
 pub(crate) fn layer_style_extent(style: Option<&LayerStyle>) -> i32 {
     let Some(style) = style else {
         return 0;
     };
     let mut margin = 0.0f32;
-    if let Some(stroke) = &style.stroke {
+    for stroke in style.stroke_list() {
         margin = margin.max(stroke.width.abs());
     }
     for shadow in &style.shadows {
         let reach = shadow.offset_x.abs().max(shadow.offset_y.abs())
             + shadow.spread.abs()
             + shadow.blur.abs() * 2.0;
+        margin = margin.max(reach);
+    }
+    if let Some(glow) = &style.outer_glow {
+        let reach = glow.spread.max(0.0) + glow.blur.abs() * 2.0;
         margin = margin.max(reach);
     }
     if margin.is_finite() {
@@ -33,14 +38,14 @@ pub(crate) fn layer_style_extent(style: Option<&LayerStyle>) -> i32 {
 pub(crate) fn layer_visual_margin(layer: &Layer) -> i32 {
     let mut margin = 0.0f32;
     if let Some(vector) = layer.vector.as_ref() {
-        if let Some(stroke) = vector.stroke.as_ref() {
-            if stroke.width.is_finite() && stroke.width > 0.0 {
+        for stroke in vector.effective_strokes() {
+            if stroke.is_valid() && stroke.width > 0.0 {
                 margin = margin.max(stroke.width * 0.5 + 1.0);
             }
         }
     }
     if let Some(style) = layer.styles.as_ref() {
-        if let Some(stroke) = style.stroke.as_ref() {
+        for stroke in style.stroke_list() {
             if stroke.width.is_finite() && stroke.width > 0.0 {
                 margin = margin.max(stroke.width + 1.0);
             }
@@ -48,6 +53,10 @@ pub(crate) fn layer_visual_margin(layer: &Layer) -> i32 {
         for shadow in &style.shadows {
             let offset = shadow.offset_x.abs().max(shadow.offset_y.abs());
             margin = margin.max(offset + shadow.blur + shadow.spread + 1.0);
+        }
+        if let Some(glow) = &style.outer_glow {
+            let reach = glow.spread.max(0.0) + glow.blur.abs() * 1.5 + 1.0;
+            margin = margin.max(reach);
         }
     }
     if !margin.is_finite() || margin <= 0.0 {

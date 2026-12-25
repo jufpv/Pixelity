@@ -156,6 +156,7 @@ class MainActivity : FlutterActivity() {
                                         "image/svg+xml",
                                         "application/octet-stream",
                                         "application/zip",
+                                        "application/x-pixelity",
                                         "application/x-imgn",
                                         "application/imgn",
                                     ),

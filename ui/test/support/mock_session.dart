@@ -16,7 +16,7 @@ import 'mock_thumbnail.dart';
 /// La production utilise `FfiSession` (cœur Rust). `MockSession` reste la
 /// référence de parité pour les tests d'interface et les captures, sans dépendre
 /// de la bibliothèque native.
-class MockSession extends PixelitySessionBase {
+class MockSession extends PixelitySessionBase implements ControlEntrySource {
   MockSession() {
     _seedDocument();
   }
@@ -819,6 +819,81 @@ class MockSession extends PixelitySessionBase {
   }
 
   @override
+  void setLayerFillOpacity(String id, double value) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.fillOpacity = value.clamp(0, 1);
+    _document?.dirty = true;
+    notifyListeners();
+  }
+
+  @override
+  void setLayerClipping(String id, bool clipping) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.clipping = clipping;
+    pushHistory(
+      clipping ? 'Écrêtage activé' : 'Écrêtage désactivé',
+      Icons.content_cut_outlined,
+    );
+  }
+
+  @override
+  void setLayerMaskSettings(
+    String id, {
+    double density = 1,
+    double feather = 0,
+    bool inverted = false,
+    bool linked = true,
+    bool disabled = false,
+  }) {
+    final l = _layer(id);
+    if (l == null) return;
+    l.maskDensity = density.clamp(0, 1);
+    l.maskFeather = feather.isFinite && feather > 0 ? feather : 0;
+    l.maskInverted = inverted;
+    l.maskLinked = linked;
+    l.maskDisabled = disabled;
+    pushHistory('Masque — ${l.name}', Icons.gradient_outlined);
+  }
+
+  @override
+  void addFillLayer(FillData fill, {VectorData? vectorMask, String? name}) {
+    final layer = PixelityLayer(
+      id: 'l-${++_seq}',
+      name: name ?? 'Remplissage',
+      kind: LayerKind.fill,
+      fill: fill,
+      vectorMask: vectorMask,
+    );
+    _layers.insert(0, layer);
+    _selectedLayerId = layer.id;
+    pushHistory(
+      'Remplissage — ${layer.name}',
+      Icons.format_color_fill_outlined,
+    );
+  }
+
+  @override
+  void setLayerFill(String layerId, FillData? fill) {
+    final layer = _layer(layerId);
+    if (layer == null || layer.kind != LayerKind.fill) return;
+    layer.fill = fill;
+    pushHistory(
+      'Remplissage — ${layer.name}',
+      Icons.format_color_fill_outlined,
+    );
+  }
+
+  @override
+  void setLayerVectorMask(String layerId, VectorData? mask) {
+    final layer = _layer(layerId);
+    if (layer == null) return;
+    layer.vectorMask = mask;
+    pushHistory('Masque vectoriel — ${layer.name}', Icons.gradient_outlined);
+  }
+
+  @override
   void renameLayer(String id, String name) {
     final l = _layer(id);
     if (l == null) return;
@@ -1270,6 +1345,35 @@ class MockSession extends PixelitySessionBase {
   String _key(String ownerId, String controlId) => '$ownerId/$controlId';
 
   @override
+  Iterable<ControlEntryValue> controlEntriesOf(String ownerId) {
+    final prefix = '$ownerId/';
+    final entries = <ControlEntryValue>[];
+    for (final entry in _values.entries) {
+      if (!entry.key.startsWith(prefix)) continue;
+      final controlId = entry.key.substring(prefix.length);
+      final value = entry.value;
+      if (value is num) {
+        entries.add(
+          ControlEntryValue(
+            ownerId: ownerId,
+            controlId: controlId,
+            number: value,
+          ),
+        );
+      } else if (value is String) {
+        entries.add(
+          ControlEntryValue(
+            ownerId: ownerId,
+            controlId: controlId,
+            choice: value,
+          ),
+        );
+      }
+    }
+    return entries;
+  }
+
+  @override
   num numberValue(String ownerId, ControlSpec control) {
     final v = _values[_key(ownerId, control.id)];
     if (v is num) return v;
@@ -1350,6 +1454,8 @@ class MockSession extends PixelitySessionBase {
             path: data.path,
             fill: FillData.solid(color),
             stroke: data.stroke,
+            fills: data.fills,
+            strokes: data.strokes,
             fillRule: data.fillRule,
           );
           changed = true;
@@ -1369,7 +1475,10 @@ class MockSession extends PixelitySessionBase {
                 cap: stroke.cap,
                 join: stroke.join,
                 dash: stroke.dash,
+                opacity: stroke.opacity,
               ),
+              fills: data.fills,
+              strokes: data.strokes,
               fillRule: data.fillRule,
             );
             changed = true;
@@ -1388,6 +1497,8 @@ class MockSession extends PixelitySessionBase {
                 cap: 'round',
                 join: 'round',
               ),
+              fills: data.fills,
+              strokes: data.strokes,
               fillRule: data.fillRule,
             );
             changed = true;
@@ -1402,6 +1513,8 @@ class MockSession extends PixelitySessionBase {
               path: data.path,
               fill: data.fill,
               stroke: null,
+              fills: data.fills,
+              strokes: data.strokes,
               fillRule: data.fillRule,
             );
             changed = true;
@@ -1419,7 +1532,10 @@ class MockSession extends PixelitySessionBase {
                 join: data.stroke!.join,
                 dash: data.stroke!.dash,
                 gradient: data.stroke!.gradient,
+                opacity: data.stroke!.opacity,
               ),
+              fills: data.fills,
+              strokes: data.strokes,
               fillRule: data.fillRule,
             );
             changed = true;
@@ -1441,6 +1557,8 @@ class MockSession extends PixelitySessionBase {
                   ? shapeStrokeGradient?.toFillData(vectorDataBounds(data))
                   : null,
             ),
+            fills: data.fills,
+            strokes: data.strokes,
             fillRule: data.fillRule,
           );
           changed = true;
@@ -1458,6 +1576,8 @@ class MockSession extends PixelitySessionBase {
                   : data.path,
               fill: data.fill,
               stroke: data.stroke,
+              fills: data.fills,
+              strokes: data.strokes,
               fillRule: data.fillRule,
             );
             changed = true;
@@ -1492,6 +1612,37 @@ class MockSession extends PixelitySessionBase {
     _values.removeWhere((k, _) => k.startsWith('$ownerId/'));
     notifyListeners();
   }
+
+  @override
+  void setControls(
+    String ownerId, {
+    Map<String, num> numbers = const {},
+    Map<String, String> choices = const {},
+    Iterable<String> remove = const [],
+  }) {
+    var changed = false;
+    for (final controlId in remove) {
+      changed = _values.remove(_key(ownerId, controlId)) != null || changed;
+    }
+    for (final entry in numbers.entries) {
+      _values[_key(ownerId, entry.key)] = entry.value;
+      _syncEffectValue(ownerId, entry.key, entry.value);
+      changed = true;
+    }
+    for (final entry in choices.entries) {
+      _values[_key(ownerId, entry.key)] = entry.value;
+      _syncEffectValue(ownerId, entry.key, entry.value);
+      changed = true;
+    }
+    if (changed) {
+      _document?.dirty = true;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void removeControl(String ownerId, String controlId) =>
+      setControls(ownerId, remove: [controlId]);
 
   // --- réglages appliqués -------------------------------------------------
   @override
@@ -1929,6 +2080,8 @@ class MockSession extends PixelitySessionBase {
         path: data.path,
         fill: fill,
         stroke: data.stroke,
+        fills: data.fills,
+        strokes: data.strokes,
         fillRule: data.fillRule,
       ),
       label: 'Modifier le tracé — ${layer.name}',
@@ -1950,6 +2103,8 @@ class MockSession extends PixelitySessionBase {
         path: data.path,
         fill: data.fill,
         stroke: stroke,
+        fills: data.fills,
+        strokes: data.strokes,
         fillRule: data.fillRule,
       ),
       label: 'Modifier le tracé — ${layer.name}',
@@ -2063,6 +2218,7 @@ class MockSession extends PixelitySessionBase {
             join: stroke.join,
             dash: stroke.dash,
             gradient: _fillInverse(stroke.gradient, world),
+            opacity: stroke.opacity,
           );
     _replaceVectorData(
       layerId,
@@ -2071,6 +2227,8 @@ class MockSession extends PixelitySessionBase {
         path: combined,
         fill: fill == null ? existing.fill : _fillInverse(fill, world),
         stroke: nextStroke,
+        fills: existing.fills,
+        strokes: existing.strokes,
         fillRule: existing.fillRule,
       ),
       label: 'Modifier le tracé — ${layer.name}',
@@ -2105,6 +2263,8 @@ class MockSession extends PixelitySessionBase {
         path: path,
         fill: data.fill,
         stroke: data.stroke,
+        fills: data.fills,
+        strokes: data.strokes,
         fillRule: data.fillRule,
       );
     }
@@ -2178,6 +2338,8 @@ class MockSession extends PixelitySessionBase {
         path: VectorPathData(updatedSubpaths),
         fill: data.fill,
         stroke: data.stroke,
+        fills: data.fills,
+        strokes: data.strokes,
         fillRule: data.fillRule,
       ),
       notify: false,
@@ -2244,6 +2406,8 @@ class MockSession extends PixelitySessionBase {
         path: VectorPathData(updatedSubpaths),
         fill: data.fill,
         stroke: data.stroke,
+        fills: data.fills,
+        strokes: data.strokes,
         fillRule: data.fillRule,
       ),
       label: 'Modifier le tracé — ${layer.name}',
@@ -2297,6 +2461,8 @@ class MockSession extends PixelitySessionBase {
         path: VectorPathData(updatedSubpaths),
         fill: data.fill,
         stroke: data.stroke,
+        fills: data.fills,
+        strokes: data.strokes,
         fillRule: data.fillRule,
       ),
       label: 'Modifier le tracé — ${layer.name}',
@@ -2379,6 +2545,8 @@ class MockSession extends PixelitySessionBase {
         path: VectorPathData(updatedSubpaths),
         fill: data.fill,
         stroke: data.stroke,
+        fills: data.fills,
+        strokes: data.strokes,
         fillRule: data.fillRule,
       ),
       label: 'Modifier le tracé — ${layer.name}',
@@ -3414,7 +3582,7 @@ class MockSession extends PixelitySessionBase {
   Future<Uint8List?> saveNativeDocument() async {
     final doc = _document;
     if (doc == null) return null;
-    return Uint8List.fromList('IMGN1:${doc.name}'.codeUnits);
+    return Uint8List.fromList('PIXELITY1:${doc.name}'.codeUnits);
   }
 
   @override

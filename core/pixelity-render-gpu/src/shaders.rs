@@ -358,12 +358,21 @@ struct Layer {
     params0: vec4<f32>,
     params1: vec4<f32>,
     params2: vec4<f32>,
+    mask_params: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var backdrop_tex: texture_2d<f32>;
 @group(0) @binding(2) var content_tex: texture_2d<f32>;
 @group(0) @binding(3) var mask_tex: texture_2d<f32>;
+@group(0) @binding(4) var clip_tex: texture_2d<f32>;
+
+fn load_clip_alpha(coord: vec2<i32>) -> f32 {
+    let dimensions = vec2<i32>(textureDimensions(clip_tex));
+    let x = min(max(coord.x, 0), dimensions.x - 1);
+    let y = min(max(coord.y, 0), dimensions.y - 1);
+    return clamp(textureLoad(clip_tex, vec2<i32>(x, y), 0).a, 0.0, 1.0);
+}
 
 fn load_content(x: i32, y: i32) -> vec4<f32> {
     let width = i32(round(layer.params0.x));
@@ -417,11 +426,34 @@ fn sample_mask_bilinear(point: vec2<f32>) -> f32 {
     return mix(top, bottom, ty);
 }
 
+fn layer_mask_effective(value: f32) -> f32 {
+    var v = value;
+    if (layer.mask_params.z > 0.5) {
+        v = 1.0 - v;
+    }
+    return clamp(1.0 - layer.mask_params.x + layer.mask_params.x * v, 0.0, 1.0);
+}
+
+fn sample_layer_mask_feather(point: vec2<f32>) -> f32 {
+    let r = layer.mask_params.y;
+    let a = sample_mask_bilinear(point + vec2<f32>(-r, -r));
+    let b = sample_mask_bilinear(point + vec2<f32>(0.0, -r));
+    let c = sample_mask_bilinear(point + vec2<f32>(r, -r));
+    let d = sample_mask_bilinear(point + vec2<f32>(-r, 0.0));
+    let e = sample_mask_bilinear(point);
+    let f = sample_mask_bilinear(point + vec2<f32>(r, 0.0));
+    let g = sample_mask_bilinear(point + vec2<f32>(-r, r));
+    let h = sample_mask_bilinear(point + vec2<f32>(0.0, r));
+    let i = sample_mask_bilinear(point + vec2<f32>(r, r));
+    return (a + 2.0 * b + c + 2.0 * d + 4.0 * e + 2.0 * f + g + 2.0 * h + i) / 16.0;
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let pixel = in.position.xy;
     let coord = vec2<i32>(i32(floor(pixel.x)), i32(floor(pixel.y)));
     let backdrop = textureLoad(backdrop_tex, coord, 0);
+    let clip_alpha = load_clip_alpha(coord);
 
     if (layer.params2.y > 0.5) {
         let sx = layer.source0.x * pixel.x + layer.source0.y * pixel.y + layer.source0.z;
@@ -444,21 +476,25 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let ix = i32(floor(cx));
         let iy = i32(floor(cy));
         sample = load_content(ix, iy);
-        if (has_mask) {
-            mask_value = load_mask(i32(floor(mx)), i32(floor(my)));
-        }
     } else {
         let point = vec2<f32>(cx, cy);
         sample = sample_content_bilinear(point);
-        if (has_mask) {
+    }
+    if (has_mask) {
+        if (layer.mask_params.y > 0.0) {
+            mask_value = sample_layer_mask_feather(vec2<f32>(mx, my));
+        } else if (exact) {
+            mask_value = load_mask(i32(floor(mx)), i32(floor(my)));
+        } else {
             mask_value = sample_mask_bilinear(vec2<f32>(mx, my));
         }
+        mask_value = layer_mask_effective(mask_value);
     }
 
     if (sample.a <= 0.0 || mask_value <= 0.0) {
         return backdrop;
     }
-    let factor = clamp(layer.params1.z * mask_value, 0.0, 1.0);
+    let factor = clamp(layer.params1.z * mask_value * clip_alpha, 0.0, 1.0);
     if (factor <= 0.0) {
         return backdrop;
     }
@@ -474,12 +510,21 @@ struct Group {
     mask1: vec4<f32>,
     params: vec4<f32>,
     flags: vec4<f32>,
+    mask_params: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> group: Group;
 @group(0) @binding(1) var backdrop_tex: texture_2d<f32>;
 @group(0) @binding(2) var group_tex: texture_2d<f32>;
 @group(0) @binding(3) var mask_tex: texture_2d<f32>;
+@group(0) @binding(4) var clip_tex: texture_2d<f32>;
+
+fn load_clip_alpha(coord: vec2<i32>) -> f32 {
+    let dimensions = vec2<i32>(textureDimensions(clip_tex));
+    let x = min(max(coord.x, 0), dimensions.x - 1);
+    let y = min(max(coord.y, 0), dimensions.y - 1);
+    return clamp(textureLoad(clip_tex, vec2<i32>(x, y), 0).a, 0.0, 1.0);
+}
 
 fn load_mask(x: i32, y: i32) -> f32 {
     let width = i32(round(group.params.x));
@@ -490,12 +535,49 @@ fn load_mask(x: i32, y: i32) -> f32 {
     return textureLoad(mask_tex, vec2<i32>(x, y), 0).r;
 }
 
+fn sample_group_mask_bilinear(point: vec2<f32>) -> f32 {
+    let fx = point.x - 0.5;
+    let fy = point.y - 0.5;
+    let floor_x = floor(fx);
+    let floor_y = floor(fy);
+    let tx = fx - floor_x;
+    let ty = fy - floor_y;
+    let i0 = i32(floor_x);
+    let j0 = i32(floor_y);
+    let top = mix(load_mask(i0, j0), load_mask(i0 + 1, j0), tx);
+    let bottom = mix(load_mask(i0, j0 + 1), load_mask(i0 + 1, j0 + 1), tx);
+    return mix(top, bottom, ty);
+}
+
+fn sample_group_mask_feather(point: vec2<f32>) -> f32 {
+    let r = group.mask_params.y;
+    let a = sample_group_mask_bilinear(point + vec2<f32>(-r, -r));
+    let b = sample_group_mask_bilinear(point + vec2<f32>(0.0, -r));
+    let c = sample_group_mask_bilinear(point + vec2<f32>(r, -r));
+    let d = sample_group_mask_bilinear(point + vec2<f32>(-r, 0.0));
+    let e = sample_group_mask_bilinear(point);
+    let f = sample_group_mask_bilinear(point + vec2<f32>(r, 0.0));
+    let g = sample_group_mask_bilinear(point + vec2<f32>(-r, r));
+    let h = sample_group_mask_bilinear(point + vec2<f32>(0.0, r));
+    let i = sample_group_mask_bilinear(point + vec2<f32>(r, r));
+    return (a + 2.0 * b + c + 2.0 * d + 4.0 * e + 2.0 * f + g + 2.0 * h + i) / 16.0;
+}
+
+fn group_mask_effective(value: f32) -> f32 {
+    var v = value;
+    if (group.mask_params.z > 0.5) {
+        v = 1.0 - v;
+    }
+    return clamp(1.0 - group.mask_params.x + group.mask_params.x * v, 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let pixel = in.position.xy;
     let coord = vec2<i32>(i32(floor(pixel.x)), i32(floor(pixel.y)));
     let backdrop = textureLoad(backdrop_tex, coord, 0);
     let inner = textureLoad(group_tex, coord, 0);
+    let clip_alpha = load_clip_alpha(coord);
     if (inner.a <= 0.0) {
         return backdrop;
     }
@@ -503,23 +585,16 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if (group.flags.x > 0.5) {
         let mx = group.mask0.x * pixel.x + group.mask0.y * pixel.y + group.mask0.z;
         let my = group.mask1.x * pixel.x + group.mask1.y * pixel.y + group.mask1.z;
-        if (group.params.w > 0.5) {
+        if (group.mask_params.y > 0.0) {
+            mask_value = sample_group_mask_feather(vec2<f32>(mx, my));
+        } else if (group.params.w > 0.5) {
             mask_value = load_mask(i32(floor(mx)), i32(floor(my)));
         } else {
-            let fx = mx - 0.5;
-            let fy = my - 0.5;
-            let floor_x = floor(fx);
-            let floor_y = floor(fy);
-            let tx = fx - floor_x;
-            let ty = fy - floor_y;
-            let i0 = i32(floor_x);
-            let j0 = i32(floor_y);
-            let top = mix(load_mask(i0, j0), load_mask(i0 + 1, j0), tx);
-            let bottom = mix(load_mask(i0, j0 + 1), load_mask(i0 + 1, j0 + 1), tx);
-            mask_value = mix(top, bottom, ty);
+            mask_value = sample_group_mask_bilinear(vec2<f32>(mx, my));
         }
+        mask_value = group_mask_effective(mask_value);
     }
-    let factor = clamp(group.params.z * mask_value, 0.0, 1.0);
+    let factor = clamp(group.params.z * mask_value * clip_alpha, 0.0, 1.0);
     if (factor <= 0.0) {
         return backdrop;
     }
@@ -535,12 +610,21 @@ struct Adjustment {
     mask1: vec4<f32>,
     params: vec4<f32>,
     flags: vec4<f32>,
+    mask_params: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> adjustment: Adjustment;
 @group(0) @binding(1) var backdrop_tex: texture_2d<f32>;
 @group(0) @binding(2) var mask_tex: texture_2d<f32>;
 @group(0) @binding(3) var lut_tex: texture_3d<f32>;
+@group(0) @binding(4) var clip_tex: texture_2d<f32>;
+
+fn load_clip_alpha(coord: vec2<i32>) -> f32 {
+    let dimensions = vec2<i32>(textureDimensions(clip_tex));
+    let x = min(max(coord.x, 0), dimensions.x - 1);
+    let y = min(max(coord.y, 0), dimensions.y - 1);
+    return clamp(textureLoad(clip_tex, vec2<i32>(x, y), 0).a, 0.0, 1.0);
+}
 
 fn load_mask(x: i32, y: i32) -> f32 {
     let width = i32(round(adjustment.params.x));
@@ -583,37 +667,66 @@ fn sample_lut(rgb: vec3<f32>) -> vec3<f32> {
     return mix(y0, y1, t.z);
 }
 
+fn sample_adjustment_mask_bilinear(point: vec2<f32>) -> f32 {
+    let fx = point.x - 0.5;
+    let fy = point.y - 0.5;
+    let floor_x = floor(fx);
+    let floor_y = floor(fy);
+    let tx = fx - floor_x;
+    let ty = fy - floor_y;
+    let i0 = i32(floor_x);
+    let j0 = i32(floor_y);
+    let top = mix(load_mask(i0, j0), load_mask(i0 + 1, j0), tx);
+    let bottom = mix(load_mask(i0, j0 + 1), load_mask(i0 + 1, j0 + 1), tx);
+    return mix(top, bottom, ty);
+}
+
+fn sample_adjustment_mask_feather(point: vec2<f32>) -> f32 {
+    let r = adjustment.mask_params.y;
+    let a = sample_adjustment_mask_bilinear(point + vec2<f32>(-r, -r));
+    let b = sample_adjustment_mask_bilinear(point + vec2<f32>(0.0, -r));
+    let c = sample_adjustment_mask_bilinear(point + vec2<f32>(r, -r));
+    let d = sample_adjustment_mask_bilinear(point + vec2<f32>(-r, 0.0));
+    let e = sample_adjustment_mask_bilinear(point);
+    let f = sample_adjustment_mask_bilinear(point + vec2<f32>(r, 0.0));
+    let g = sample_adjustment_mask_bilinear(point + vec2<f32>(-r, r));
+    let h = sample_adjustment_mask_bilinear(point + vec2<f32>(0.0, r));
+    let i = sample_adjustment_mask_bilinear(point + vec2<f32>(r, r));
+    return (a + 2.0 * b + c + 2.0 * d + 4.0 * e + 2.0 * f + g + 2.0 * h + i) / 16.0;
+}
+
+fn adjustment_mask_effective(value: f32) -> f32 {
+    var v = value;
+    if (adjustment.mask_params.z > 0.5) {
+        v = 1.0 - v;
+    }
+    return clamp(1.0 - adjustment.mask_params.x + adjustment.mask_params.x * v, 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let pixel = in.position.xy;
     let coord = vec2<i32>(i32(floor(pixel.x)), i32(floor(pixel.y)));
     let original = textureLoad(backdrop_tex, coord, 0);
+    let clip_alpha = load_clip_alpha(coord);
     if (original.a <= 0.0) {
         return original;
     }
     let straight = clamp(original.rgb / original.a, vec3<f32>(0.0), vec3<f32>(1.0));
     let adjusted_rgb = sample_lut(straight);
-    var factor = adjustment.params.z;
+    var factor = adjustment.params.z * clip_alpha;
     if (adjustment.flags.x > 0.5) {
         let mx = adjustment.mask0.x * pixel.x + adjustment.mask0.y * pixel.y + adjustment.mask0.z;
         let my = adjustment.mask1.x * pixel.x + adjustment.mask1.y * pixel.y + adjustment.mask1.z;
         var mask_value = 0.0;
-        if (adjustment.params.w > 0.5) {
+        if (adjustment.mask_params.y > 0.0) {
+            mask_value = sample_adjustment_mask_feather(vec2<f32>(mx, my));
+        } else if (adjustment.params.w > 0.5) {
             mask_value = load_mask(i32(floor(mx)), i32(floor(my)));
         } else {
-            let fx = mx - 0.5;
-            let fy = my - 0.5;
-            let floor_x = floor(fx);
-            let floor_y = floor(fy);
-            let tx = fx - floor_x;
-            let ty = fy - floor_y;
-            let i0 = i32(floor_x);
-            let j0 = i32(floor_y);
-            let top = mix(load_mask(i0, j0), load_mask(i0 + 1, j0), tx);
-            let bottom = mix(load_mask(i0, j0 + 1), load_mask(i0 + 1, j0 + 1), tx);
-            mask_value = mix(top, bottom, ty);
+            mask_value = sample_adjustment_mask_bilinear(vec2<f32>(mx, my));
         }
-        factor *= mask_value;
+        factor *= adjustment_mask_effective(mask_value);
     }
     if (factor <= 0.0) {
         return original;

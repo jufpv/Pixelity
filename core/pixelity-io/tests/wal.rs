@@ -37,6 +37,7 @@ fn archive_named(name: &str) -> SessionArchive {
             resolution: 72.0,
             color_space: "sRGB".to_string(),
             bit_depth: 8,
+            icc_profile: None,
             dirty: name != "gen-1",
             seed: 1,
         }),
@@ -192,7 +193,7 @@ fn record_via_trait_et_repli_sur_trame_precedente() {
     assert_eq!(payload, write_archive(&archive).unwrap());
     assert_eq!(journal.recover_archive().unwrap(), Some(archive.clone()));
 
-    // Une trame au CRC valide mais au payload non-.imgn : recover_last la voit,
+    // Une trame au CRC valide mais au payload non-archive : recover_last la voit,
     // recover_archive remonte à l'archive précédente.
     journal.append_bytes(6, b"pas une archive imgn").unwrap();
     let (generation, payload) = journal.recover_last().unwrap().unwrap();
@@ -250,7 +251,7 @@ fn soak_court_commandes_et_reprise_wal() {
         journal.append(index + 1, &archive).expect("append soak");
         expected.push(archive);
 
-        // Trame au CRC valide mais hors format .imgn : la reprise l'ignore et
+        // Trame au CRC valide mais hors format .pixelity : la reprise l'ignore et
         // retrouve l'archive précédente.
         if index % 12 == 5 {
             journal

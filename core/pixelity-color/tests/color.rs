@@ -3,7 +3,8 @@
 
 use pixelity_app::ports::{ColorEngine, DecodedImage, IccProfile};
 use pixelity_color::{
-    convert_rgba8, icc_bytes, transform_rgba8, ColorProfile, LcmsColorEngine, ProfileId,
+    convert_icc_rgba8, convert_rgba8, icc_bytes, transform_rgba8, ColorProfile, LcmsColorEngine,
+    ProfileId,
 };
 use pixelity_core::{compare_images, linear_to_srgb_u8};
 
@@ -310,4 +311,553 @@ fn profil_id_alias_et_moteur_port() {
         .transform(&mut image, &invalid_profile)
         .expect_err("profil invalide");
     assert_eq!(error.code, "icc_parse");
+}
+
+/// Corpus synthétique élargi (2600 pixels) : roue chromatique 24×24 (576),
+/// cube RVB 10×10×10 (1000), quatre dégradés de 128 (512), rampes de gris et
+/// de teints de peau (2×128 = 256) et transparence 16×16 (256) avec alpha
+/// nul, partiel et opaque. Tous les pixels sont RGBA8 non prémultipliés.
+fn enlarged_corpus() -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(2600 * 4);
+    let mut push = |r: u8, g: u8, b: u8, a: u8| {
+        pixels.extend_from_slice(&[r, g, b, a]);
+    };
+    // Roue chromatique : teinte en x, valeur en y, saturation maximale.
+    for y in 0..24u32 {
+        for x in 0..24u32 {
+            let [r, g, b] = hsv_to_rgb(
+                x as f32 * 360.0 / 24.0,
+                1.0,
+                0.15 + 0.85 * (y as f32 / 23.0),
+            );
+            push(r, g, b, 255);
+        }
+    }
+    // Cube RVB : 10 niveaux par canal de 0 à 255.
+    for r in 0..10u32 {
+        for g in 0..10u32 {
+            for b in 0..10u32 {
+                push(
+                    (r * 255 / 9) as u8,
+                    (g * 255 / 9) as u8,
+                    (b * 255 / 9) as u8,
+                    255,
+                );
+            }
+        }
+    }
+    // Dégradés : rouge→bleu, vert→magenta, noir→jaune, cyan→rouge.
+    for i in 0..128u32 {
+        let v = (i * 255 / 127) as u8;
+        push(v, 0, 255 - v, 255);
+    }
+    for i in 0..128u32 {
+        let v = (i * 255 / 127) as u8;
+        push(255 - v, v, 255 - v, 255);
+    }
+    for i in 0..128u32 {
+        let v = (i * 255 / 127) as u8;
+        push(v, v, 0, 255);
+    }
+    for i in 0..128u32 {
+        let v = (i * 255 / 127) as u8;
+        push(v, 255 - v, 128, 255);
+    }
+    // Rampe de gris.
+    for i in 0..128u32 {
+        let v = (i * 255 / 127) as u8;
+        push(v, v, v, 255);
+    }
+    // Teints de peau clairs → foncés.
+    for i in 0..128u32 {
+        let t = i as f32 / 127.0;
+        let r = (250.0 + (88.0 - 250.0) * t).round() as u8;
+        let g = (214.0 + (56.0 - 214.0) * t).round() as u8;
+        let b = (186.0 + (42.0 - 186.0) * t).round() as u8;
+        push(r, g, b, 255);
+    }
+    // Transparence : ligne y = 0 entièrement transparente (couleurs variées),
+    // cas alpha = 1, puis alpha partiel croissant jusqu'à 255.
+    for y in 0..16u32 {
+        for x in 0..16u32 {
+            let [r, g, b] = hsv_to_rgb(
+                x as f32 * 360.0 / 16.0,
+                0.85,
+                0.25 + 0.75 * (y as f32 / 15.0),
+            );
+            let alpha = if y == 0 {
+                0
+            } else if y == 1 && x == 0 {
+                1
+            } else {
+                (x * 17) as u8
+            };
+            push(r, g, b, alpha);
+        }
+    }
+    assert_eq!(pixels.len(), 2600 * 4);
+    pixels
+}
+
+/// Référence pure vers sRGB qui laisse strictement inchangés les pixels
+/// transparents, comme le chemin `lcms2`.
+fn pure_to_srgb_alpha_aware(pixels: &[u8], profile: ColorProfile) -> Vec<u8> {
+    let mut out = Vec::with_capacity(pixels.len());
+    for pixel in pixels.chunks_exact(4) {
+        if pixel[3] == 0 {
+            out.extend_from_slice(pixel);
+            continue;
+        }
+        let [r, g, b] = profile.decode_rgb_to_linear_srgb(
+            pixel[0] as f32 / 255.0,
+            pixel[1] as f32 / 255.0,
+            pixel[2] as f32 / 255.0,
+        );
+        out.extend_from_slice(&[
+            linear_to_srgb_u8(r),
+            linear_to_srgb_u8(g),
+            linear_to_srgb_u8(b),
+            pixel[3],
+        ]);
+    }
+    out
+}
+
+fn assert_alpha_and_transparence(
+    source: &[u8],
+    converted: &[u8],
+    from: ColorProfile,
+    to: ColorProfile,
+) {
+    assert_eq!(converted.len(), source.len());
+    for (index, (before, after)) in source
+        .chunks_exact(4)
+        .zip(converted.chunks_exact(4))
+        .enumerate()
+    {
+        assert_eq!(
+            before[3], after[3],
+            "{from:?}→{to:?} : alpha du pixel {index} modifié"
+        );
+        if before[3] == 0 {
+            assert_eq!(
+                before, after,
+                "{from:?}→{to:?} : pixel transparent {index} modifié"
+            );
+        }
+    }
+}
+
+#[test]
+fn corpus_elargi_tous_profils_alpha_et_transparence() {
+    let corpus = enlarged_corpus();
+    let transparent = corpus.chunks_exact(4).filter(|pixel| pixel[3] == 0).count();
+    let partial = corpus
+        .chunks_exact(4)
+        .filter(|pixel| pixel[3] > 0 && pixel[3] < 255)
+        .count();
+    assert!(
+        transparent >= 30,
+        "corpus élargi : {transparent} pixels transparents, 30 attendus"
+    );
+    assert!(
+        partial >= 128,
+        "corpus élargi : {partial} pixels à alpha partiel, 128 attendus"
+    );
+
+    // Toutes les paires ordonnées des 5 profils du catalogue (25 paires,
+    // identité comprise) : dimensions, alpha, transparence et déterminisme.
+    let mut changed_pairs = 0usize;
+    for from in ColorProfile::ALL {
+        for to in ColorProfile::ALL {
+            let converted = convert_rgba8(&corpus, from, to)
+                .unwrap_or_else(|error| panic!("{from:?}→{to:?} : {error}"));
+            assert_alpha_and_transparence(&corpus, &converted, from, to);
+            if from == to {
+                assert_eq!(converted, corpus, "{from:?} : identité exacte attendue");
+            } else {
+                let differs = corpus
+                    .chunks_exact(4)
+                    .zip(converted.chunks_exact(4))
+                    .any(|(before, after)| before != after);
+                assert!(
+                    differs,
+                    "{from:?}→{to:?} : la conversion n'a modifié aucun pixel"
+                );
+                changed_pairs += 1;
+            }
+            // Deux conversions successives du même tampon donnent le même
+            // résultat (déterminisme de `lcms2` et du chemin Gray pur).
+            let again = convert_rgba8(&corpus, from, to).expect("seconde conversion");
+            assert_eq!(converted, again, "{from:?}→{to:?} : non déterministe");
+        }
+    }
+    assert_eq!(changed_pairs, 20);
+}
+
+#[test]
+fn corpus_elargi_pure_contre_lcms2_et_metriques() {
+    let corpus = enlarged_corpus();
+    let mut report = Vec::new();
+    for profile in ColorProfile::ALL {
+        let reference = pure_to_srgb_alpha_aware(&corpus, profile);
+        let lcms = convert_rgba8(&corpus, profile, ColorProfile::Srgb)
+            .unwrap_or_else(|error| panic!("{profile:?}→sRGB : {error}"));
+        assert_alpha_and_transparence(&corpus, &lcms, profile, ColorProfile::Srgb);
+        let metrics = compare_images(&reference, &lcms).expect("métriques ΔE00");
+        assert_eq!(
+            metrics.pixels, 2600,
+            "{profile:?} : nombre de pixels comparés"
+        );
+        report.push(format!(
+            "{profile:?}: ΔE00 moyen={:.3} p95={:.3} max={:.3}",
+            metrics.delta_e_mean, metrics.delta_e_p95, metrics.delta_e_max
+        ));
+        // Seuils documentés repris du corpus M5 (ΔE00 moyen ≤ 1,0 et max
+        // ≤ 3,0) : l'écart entre la conversion pure (f32) et Little CMS
+        // (16 bits internes) provient uniquement de la quantification.
+        // ProPhoto RGB est également borné, le corpus élargi confirmant
+        // l'absence de dérive sur ses primaires hors sRGB.
+        assert!(
+            metrics.delta_e_mean <= 1.0,
+            "{profile:?} ΔE00 moyen {:.3} > 1,0 ({})",
+            metrics.delta_e_mean,
+            report.join("; ")
+        );
+        assert!(
+            metrics.delta_e_max <= 3.0,
+            "{profile:?} ΔE00 max {:.3} > 3,0 ({})",
+            metrics.delta_e_max,
+            report.join("; ")
+        );
+    }
+    println!("{}", report.join("\n"));
+}
+
+#[test]
+fn corpus_elargi_aller_retour_par_prophoto() {
+    let corpus = enlarged_corpus();
+    let rgb_profiles = [
+        ColorProfile::Srgb,
+        ColorProfile::DisplayP3,
+        ColorProfile::AdobeRgb,
+        ColorProfile::ProPhotoRgb,
+    ];
+    let mut report = Vec::new();
+    for profile in rgb_profiles {
+        // ProPhoto RGB est le plus large : aucun écrêtage à l'aller, donc
+        // l'aller-retour profil → ProPhoto → profil doit être quasi exact.
+        let wide = convert_rgba8(&corpus, profile, ColorProfile::ProPhotoRgb)
+            .unwrap_or_else(|error| panic!("{profile:?}→ProPhoto : {error}"));
+        assert_alpha_and_transparence(&corpus, &wide, profile, ColorProfile::ProPhotoRgb);
+        let back = convert_rgba8(&wide, ColorProfile::ProPhotoRgb, profile)
+            .unwrap_or_else(|error| panic!("ProPhoto→{profile:?} : {error}"));
+        assert_alpha_and_transparence(&corpus, &back, profile, profile);
+        let metrics = compare_images(&corpus, &back).expect("métriques aller-retour");
+        assert_eq!(metrics.pixels, 2600);
+        report.push(format!(
+            "{profile:?}↔ProPhotoRGB: ΔE00 moyen={:.3} p95={:.3} max={:.3}",
+            metrics.delta_e_mean, metrics.delta_e_p95, metrics.delta_e_max
+        ));
+        assert!(
+            metrics.delta_e_mean <= 1.0,
+            "{profile:?}↔ProPhoto ΔE00 moyen {:.3} > 1,0 ({})",
+            metrics.delta_e_mean,
+            report.join("; ")
+        );
+        assert!(
+            metrics.delta_e_max <= 3.0,
+            "{profile:?}↔ProPhoto ΔE00 max {:.3} > 3,0 ({})",
+            metrics.delta_e_max,
+            report.join("; ")
+        );
+    }
+    println!("{}", report.join("\n"));
+}
+
+#[test]
+fn corpus_elargi_convert_icc_aller_retour_et_catalogue() {
+    let corpus = enlarged_corpus();
+    for profile in [
+        ColorProfile::DisplayP3,
+        ColorProfile::AdobeRgb,
+        ColorProfile::ProPhotoRgb,
+    ] {
+        let icc = icc_bytes(profile).expect("ICC du catalogue");
+        // Image sRGB encodée dans le profil source (toutes les couleurs sont
+        // dans le gamut sRGB, donc réversibles sans écrêtage) : elle sert de
+        // corpus RGBA8 large au chemin ICC arbitraire.
+        let encoded = convert_rgba8(&corpus, ColorProfile::Srgb, profile)
+            .unwrap_or_else(|error| panic!("sRGB→{profile:?} : {error}"));
+        assert_alpha_and_transparence(&corpus, &encoded, ColorProfile::Srgb, profile);
+
+        let via_icc = convert_icc_rgba8(&encoded, &icc, ColorProfile::Srgb)
+            .unwrap_or_else(|error| panic!("ICC {profile:?}→sRGB : {error}"));
+        assert_alpha_and_transparence(&encoded, &via_icc, profile, ColorProfile::Srgb);
+        let reference = convert_rgba8(&encoded, profile, ColorProfile::Srgb)
+            .unwrap_or_else(|error| panic!("catalogue {profile:?}→sRGB : {error}"));
+        let direct = compare_images(&reference, &via_icc).expect("métriques ICC vs catalogue");
+        assert_eq!(direct.pixels, 2600);
+        println!(
+            "ICC {profile:?} vs catalogue: ΔE00 moyen={:.3} max={:.3}",
+            direct.delta_e_mean, direct.delta_e_max
+        );
+        assert!(
+            direct.delta_e_mean <= 0.1 && direct.delta_e_max <= 1.0,
+            "ICC {profile:?} vs convert_rgba8 catalogue : {direct:?}"
+        );
+
+        // Retour au profil d'origine par le catalogue (l'API ICC est
+        // unidirectionnelle) : l'image d'origine doit être retrouvée.
+        let back = convert_rgba8(&via_icc, ColorProfile::Srgb, profile)
+            .unwrap_or_else(|error| panic!("sRGB→{profile:?} retour : {error}"));
+        assert_alpha_and_transparence(&encoded, &back, profile, profile);
+        let roundtrip = compare_images(&encoded, &back).expect("métriques aller-retour ICC");
+        println!(
+            "ICC {profile:?}→sRGB→{profile:?}: ΔE00 moyen={:.3} p95={:.3} max={:.3}",
+            roundtrip.delta_e_mean, roundtrip.delta_e_p95, roundtrip.delta_e_max
+        );
+        assert!(
+            roundtrip.delta_e_mean <= 1.0,
+            "aller-retour ICC {profile:?} : ΔE00 moyen {:.3} > 1,0",
+            roundtrip.delta_e_mean
+        );
+        assert!(
+            roundtrip.delta_e_max <= 3.0,
+            "aller-retour ICC {profile:?} : ΔE00 max {:.3} > 3,0",
+            roundtrip.delta_e_max
+        );
+
+        // Le résultat ICC doit aussi se comparer au corpus sRGB d'origine.
+        let original = compare_images(&corpus, &via_icc).expect("métriques vs corpus");
+        assert!(
+            original.delta_e_mean <= 1.0 && original.delta_e_max <= 3.0,
+            "ICC {profile:?}→sRGB vs corpus d'origine : {original:?}"
+        );
+    }
+}
+
+#[test]
+fn conversion_icc_arbitraire_vers_catalogue() {
+    // Un ICC P3 fourni en octets bruts doit donner le même résultat que la
+    // conversion P3 → sRGB du catalogue, en préservant l'alpha et les pixels
+    // transparents.
+    let p3_icc = pixelity_color::icc_bytes(pixelity_color::ColorProfile::DisplayP3).unwrap();
+    let pixels = vec![
+        200, 40, 80, 255, 60, 180, 240, 128, 12, 34, 56, 0, 250, 250, 250, 64,
+    ];
+    let from_icc =
+        pixelity_color::convert_icc_rgba8(&pixels, &p3_icc, pixelity_color::ColorProfile::Srgb)
+            .expect("ICC P3 valide");
+    let reference = pixelity_color::convert_rgba8(
+        &pixels,
+        pixelity_color::ColorProfile::DisplayP3,
+        pixelity_color::ColorProfile::Srgb,
+    )
+    .expect("conversion catalogue");
+    assert_eq!(from_icc, reference);
+    for (converted, source) in from_icc.chunks_exact(4).zip(pixels.chunks_exact(4)) {
+        assert_eq!(converted[3], source[3]);
+        if source[3] == 0 {
+            assert_eq!(converted, source);
+        }
+    }
+
+    // Erreurs typées : longueur invalide et ICC illisible.
+    assert_eq!(
+        pixelity_color::convert_icc_rgba8(&[1, 2, 3], &p3_icc, pixelity_color::ColorProfile::Srgb)
+            .unwrap_err()
+            .code,
+        "invalid_length"
+    );
+    assert_eq!(
+        pixelity_color::convert_icc_rgba8(
+            &pixels,
+            b"pas un icc",
+            pixelity_color::ColorProfile::Srgb
+        )
+        .unwrap_err()
+        .code,
+        "icc_parse"
+    );
+    assert!(
+        pixelity_color::convert_icc_rgba8(&[], b"", pixelity_color::ColorProfile::Srgb)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn conversion_catalogue_vers_icc_arbitraire() {
+    let corpus = enlarged_corpus();
+    let mut report = Vec::new();
+    for profile in [
+        ColorProfile::DisplayP3,
+        ColorProfile::AdobeRgb,
+        ColorProfile::ProPhotoRgb,
+    ] {
+        let target_icc = icc_bytes(profile).expect("ICC cible");
+        let converted =
+            pixelity_color::convert_to_icc_rgba8(&corpus, ColorProfile::Srgb, &target_icc)
+                .unwrap_or_else(|error| panic!("sRGB→ICC {profile:?} : {error}"));
+        assert_alpha_and_transparence(&corpus, &converted, ColorProfile::Srgb, profile);
+        let reference = convert_rgba8(&corpus, ColorProfile::Srgb, profile)
+            .unwrap_or_else(|error| panic!("sRGB→{profile:?} catalogue : {error}"));
+        let metrics = compare_images(&reference, &converted).expect("métriques ICC cible");
+        assert_eq!(metrics.pixels, 2600);
+        report.push(format!(
+            "sRGB→ICC {profile:?}: ΔE00 moyen={:.3} p95={:.3} max={:.3}",
+            metrics.delta_e_mean, metrics.delta_e_p95, metrics.delta_e_max
+        ));
+        assert!(
+            metrics.delta_e_mean <= 0.1,
+            "sRGB→ICC {profile:?} ΔE00 moyen {:.3} > 0,1",
+            metrics.delta_e_mean
+        );
+        assert!(
+            metrics.delta_e_max <= 1.0,
+            "sRGB→ICC {profile:?} ΔE00 max {:.3} > 1,0",
+            metrics.delta_e_max
+        );
+    }
+    println!("{}", report.join("\n"));
+
+    // Source Gray du catalogue : décodage pur vers sRGB puis ICC cible.
+    let p3_icc = icc_bytes(ColorProfile::DisplayP3).expect("ICC P3");
+    let gray = convert_rgba8(&corpus, ColorProfile::Srgb, ColorProfile::Gray).expect("sRGB→Gray");
+    let gray_to_icc = pixelity_color::convert_to_icc_rgba8(&gray, ColorProfile::Gray, &p3_icc)
+        .expect("Gray→ICC P3");
+    assert_alpha_and_transparence(
+        &gray,
+        &gray_to_icc,
+        ColorProfile::Gray,
+        ColorProfile::DisplayP3,
+    );
+    let reference = convert_rgba8(&gray, ColorProfile::Gray, ColorProfile::DisplayP3)
+        .expect("Gray→P3 catalogue");
+    let metrics = compare_images(&reference, &gray_to_icc).expect("métriques Gray→ICC");
+    println!(
+        "Gray→ICC P3: ΔE00 moyen={:.3} p95={:.3} max={:.3}",
+        metrics.delta_e_mean, metrics.delta_e_p95, metrics.delta_e_max
+    );
+    assert!(
+        metrics.delta_e_mean <= 0.5 && metrics.delta_e_max <= 2.0,
+        "Gray→ICC P3 vs catalogue : {metrics:?}"
+    );
+}
+
+#[test]
+fn conversion_icc_arbitraire_vers_icc_arbitraire() {
+    let p3_icc = icc_bytes(ColorProfile::DisplayP3).expect("ICC P3");
+    let adobe_icc = icc_bytes(ColorProfile::AdobeRgb).expect("ICC Adobe RGB");
+    let corpus = enlarged_corpus();
+    // Pixels étiquetés Display P3 (profil du catalogue) puis convertis vers un
+    // ICC Adobe RGB brut : doit coïncider avec la conversion catalogue.
+    let labeled_p3 =
+        convert_rgba8(&corpus, ColorProfile::Srgb, ColorProfile::DisplayP3).expect("sRGB→P3");
+    let via_icc = pixelity_color::convert_icc_to_icc_rgba8(&labeled_p3, &p3_icc, &adobe_icc)
+        .expect("ICC P3→ICC Adobe RGB");
+    assert_alpha_and_transparence(
+        &labeled_p3,
+        &via_icc,
+        ColorProfile::DisplayP3,
+        ColorProfile::AdobeRgb,
+    );
+    let reference = convert_rgba8(&labeled_p3, ColorProfile::DisplayP3, ColorProfile::AdobeRgb)
+        .expect("P3→Adobe RGB catalogue");
+    let metrics = compare_images(&reference, &via_icc).expect("métriques ICC→ICC");
+    println!(
+        "ICC P3→ICC Adobe RGB vs catalogue : ΔE00 moyen={:.3} p95={:.3} max={:.3}",
+        metrics.delta_e_mean, metrics.delta_e_p95, metrics.delta_e_max
+    );
+    assert!(
+        metrics.delta_e_mean <= 0.1 && metrics.delta_e_max <= 1.0,
+        "ICC P3→ICC Adobe RGB vs catalogue : {metrics:?}"
+    );
+
+    // ICC source Gray brut → ICC cible RGB arbitraire.
+    let gray_icc = icc_bytes(ColorProfile::Gray).expect("ICC Gray");
+    let gray_pixels =
+        convert_rgba8(&corpus, ColorProfile::Srgb, ColorProfile::Gray).expect("sRGB→Gray");
+    let gray_to_p3 = pixelity_color::convert_icc_to_icc_rgba8(&gray_pixels, &gray_icc, &p3_icc)
+        .expect("ICC Gray→ICC P3");
+    assert_alpha_and_transparence(
+        &gray_pixels,
+        &gray_to_p3,
+        ColorProfile::Gray,
+        ColorProfile::DisplayP3,
+    );
+    let gray_reference = convert_rgba8(&gray_pixels, ColorProfile::Gray, ColorProfile::DisplayP3)
+        .expect("Gray→P3 catalogue");
+    let gray_metrics = compare_images(&gray_reference, &gray_to_p3).expect("métriques Gray ICC");
+    assert!(
+        gray_metrics.delta_e_mean <= 0.5 && gray_metrics.delta_e_max <= 2.0,
+        "ICC Gray→ICC P3 vs catalogue : {gray_metrics:?}"
+    );
+}
+
+#[test]
+fn conversion_icc_arbitraire_erreurs_typees() {
+    let p3_icc = icc_bytes(ColorProfile::DisplayP3).expect("ICC P3");
+    pixelity_color::validate_icc(&p3_icc).expect("ICC valide");
+    assert_eq!(
+        pixelity_color::validate_icc(b"pas un icc")
+            .unwrap_err()
+            .code(),
+        "icc_parse"
+    );
+    assert_eq!(
+        pixelity_color::validate_icc(&[]).unwrap_err().code(),
+        "icc_parse"
+    );
+
+    // Longueur non multiple de 4 prioritaire sur la validation ICC.
+    assert_eq!(
+        pixelity_color::convert_to_icc_rgba8(&[1, 2, 3], ColorProfile::Srgb, &p3_icc)
+            .unwrap_err()
+            .code(),
+        "invalid_length"
+    );
+    assert_eq!(
+        pixelity_color::convert_icc_to_icc_rgba8(&[1, 2, 3], &p3_icc, &p3_icc)
+            .unwrap_err()
+            .code(),
+        "invalid_length"
+    );
+    assert_eq!(
+        pixelity_color::convert_to_icc_rgba8(&[1, 2, 3, 255], ColorProfile::Srgb, b"pas un icc")
+            .unwrap_err()
+            .code(),
+        "icc_parse"
+    );
+    assert_eq!(
+        pixelity_color::convert_icc_to_icc_rgba8(&[1, 2, 3, 255], b"pas un icc", &p3_icc)
+            .unwrap_err()
+            .code(),
+        "icc_parse"
+    );
+    assert_eq!(
+        pixelity_color::convert_icc_to_icc_rgba8(&[1, 2, 3, 255], &p3_icc, b"pas un icc")
+            .unwrap_err()
+            .code(),
+        "icc_parse"
+    );
+    // Un ICC invalide est refusé même sur un tampon vide ; un ICC valide
+    // renvoie un tampon vide.
+    assert_eq!(
+        pixelity_color::convert_to_icc_rgba8(&[], ColorProfile::Srgb, b"pas un icc")
+            .unwrap_err()
+            .code(),
+        "icc_parse"
+    );
+    assert!(
+        pixelity_color::convert_to_icc_rgba8(&[], ColorProfile::Srgb, &p3_icc)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        pixelity_color::convert_icc_to_icc_rgba8(&[], &p3_icc, &p3_icc)
+            .unwrap()
+            .is_empty()
+    );
 }

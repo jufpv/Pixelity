@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use pixelity_core::{
-    AdjustmentInfo, Affine, LayerKind, LayerStyle, NewDocumentSpec, RecentDocument, TextData,
+    AdjustmentInfo, Affine, Fill, LayerKind, LayerStyle, NewDocumentSpec, RecentDocument, TextData,
     TileGrid, VectorData,
 };
 
@@ -103,7 +103,7 @@ pub enum SessionCommand {
     },
     /// Ouvre un document récent.
     OpenRecent(RecentDocument),
-    /// Ouvre une archive documentaire complète (`.imgn`, WAL, import, M6).
+    /// Ouvre une archive documentaire complète (`.pixelity`, legacy `.imgn`, WAL, import, M6).
     OpenArchive(SessionArchive),
     /// Ferme le document courant.
     CloseDocument,
@@ -143,10 +143,47 @@ pub enum SessionCommand {
     SetLayerOpacity { id: String, value: f32 },
     /// Change le mode de fusion d'un calque.
     SetLayerBlend { id: String, mode: String },
+    /// Change l'opacité de remplissage d'un calque (sans affecter ses styles).
+    SetLayerFillOpacity { id: String, value: f32 },
+    /// Active ou désactive l'écrêtage d'un calque au calque de base inférieur.
+    SetLayerClipping { id: String, clipping: bool },
+    /// Remplace les paramètres du masque bitmap d'un calque.
+    SetLayerMaskSettings {
+        id: String,
+        density: f32,
+        feather: f32,
+        inverted: bool,
+        linked: bool,
+        disabled: bool,
+    },
     /// Renomme un calque.
     RenameLayer { id: String, name: String },
     /// Ajoute un calque après le calque sélectionné.
     AddLayer { kind: LayerKind, name: String },
+    /// Ajoute un calque de remplissage (couleur unie ou dégradé), avec un
+    /// masque vectoriel optionnel.
+    AddFillLayer {
+        /// Remplissage du calque.
+        fill: Fill,
+        /// Masque vectoriel optionnel (tracé définissant la forme).
+        vector_mask: Option<VectorData>,
+        /// Nom affiché ; `None` utilise « Remplissage ».
+        name: Option<String>,
+    },
+    /// Définit ou efface le remplissage d'un calque `Fill`.
+    SetLayerFill {
+        /// Identifiant du calque.
+        layer_id: String,
+        /// Remplissage ; `None` le vide (le calque devient transparent).
+        fill: Option<Fill>,
+    },
+    /// Définit ou efface le masque vectoriel d'un calque.
+    SetLayerVectorMask {
+        /// Identifiant du calque.
+        layer_id: String,
+        /// Masque vectoriel ; `None` le retire.
+        vector_mask: Option<VectorData>,
+    },
     /// Ajoute un calque pixel à partir de pixels importés (image ou tuiles).
     AddRasterLayer {
         /// Nom affiché du calque.
@@ -417,6 +454,19 @@ pub enum SessionCommand {
     },
     /// Réinitialise les contrôles d'un propriétaire.
     ResetOwner(String),
+    /// Applique atomiquement des dérogations à un propriétaire : supprime
+    /// d'abord les contrôles listés dans `remove`, puis écrit `numbers` et
+    /// `choices`. Les contrôles non mentionnés sont conservés.
+    ///
+    /// Sert notamment aux réglages PSD structurés (courbes à points variables)
+    /// qui doivent retirer les clés obsolètes sans perdre les contrôles
+    /// standard du même propriétaire.
+    SetControls {
+        owner_id: String,
+        numbers: Vec<ControlNumber>,
+        choices: Vec<ControlChoice>,
+        remove: Vec<String>,
+    },
 
     /// Applique un réglage.
     ApplyAdjustment(AdjustmentInfo),

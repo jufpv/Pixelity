@@ -37,6 +37,8 @@
 | 0033 | M8 : retouche classique déterministe, effets CPU purs et ML optionnel en M11 | accepté | M8 |
 | 0034 | Rendu GPU `wgpu` du viewport et chemin zéro-copie Android | proposé | M9 |
 | 0035 | Exception `unsafe` confinée à l'adaptateur JNI/NDK de surface Android | accepté | M9 |
+| 0036 | Format natif `.pixelity` et convertisseur PSD | accepté — partiellement mis en œuvre (convertisseur PSD non démarré) | Phase 1.5 / 2 |
+| 0037 | Convertisseur d'import PSD → `.pixelity` et politique de conversion destructive | accepté — en attente d'implémentation (gate « Go convertisseur ») | Phase 1.5 / 3 |
 
 Cycle de vie : `proposé` → `accepté` → (`remplacé par NNNN` | `déprécié`).
 Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR.

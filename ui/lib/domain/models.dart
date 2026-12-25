@@ -7,7 +7,7 @@ import 'controls.dart';
 /// Modèles de l'interface. Ils reflètent le contrat du futur cœur Rust
 /// (`pixelity-core`) : noms indépendants, aucune structure propriétaire.
 
-enum LayerKind { raster, group, text, vector, adjustment }
+enum LayerKind { raster, group, text, vector, adjustment, fill }
 
 // ---------------------------------------------------------------------------
 // Modèle vectoriel, texte et styles de calque (M7)
@@ -586,6 +586,7 @@ class PathStrokeData {
     this.join = 'miter',
     this.dash = const [],
     this.gradient,
+    this.opacity = 1.0,
   });
   final int colorArgb;
   final double width;
@@ -595,6 +596,60 @@ class PathStrokeData {
 
   /// Dégradé optionnel du contour (sinon [colorArgb] est utilisé).
   final FillData? gradient;
+
+  /// Opacité du contour dans `[0, 1]` (défaut `1.0`).
+  final double opacity;
+
+  PathStrokeData copyWith({
+    int? colorArgb,
+    double? width,
+    String? cap,
+    String? join,
+    List<double>? dash,
+    FillData? gradient,
+    double? opacity,
+    bool clearGradient = false,
+  }) => PathStrokeData(
+    colorArgb: colorArgb ?? this.colorArgb,
+    width: width ?? this.width,
+    cap: cap ?? this.cap,
+    join: join ?? this.join,
+    dash: dash ?? this.dash,
+    gradient: clearGradient ? null : (gradient ?? this.gradient),
+    opacity: opacity ?? this.opacity,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PathStrokeData &&
+          colorArgb == other.colorArgb &&
+          width == other.width &&
+          cap == other.cap &&
+          join == other.join &&
+          _listEquals(dash, other.dash) &&
+          gradient == other.gradient &&
+          opacity == other.opacity;
+
+  @override
+  int get hashCode => Object.hash(
+    colorArgb,
+    width,
+    cap,
+    join,
+    Object.hashAll(dash),
+    gradient,
+    opacity,
+  );
+}
+
+bool _listEquals<T>(List<T> a, List<T> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 /// Données d'un calque vectoriel.
@@ -604,19 +659,43 @@ class VectorData {
     this.path = const VectorPathData([]),
     this.fill,
     this.stroke,
+    this.fills = const [],
+    this.strokes = const [],
     this.fillRule = 'nonzero',
   });
   final ShapeGeometryData? shape;
   final VectorPathData path;
   final FillData? fill;
   final PathStrokeData? stroke;
+
+  /// Remplissages multiples empilés (prioritaires sur [fill] s'ils sont non
+  /// vides).
+  final List<FillData> fills;
+
+  /// Contours multiples empilés (prioritaires sur [stroke] s'ils sont non
+  /// vides).
+  final List<PathStrokeData> strokes;
   final String fillRule;
+
+  /// Liste effective des remplissages, sans doublon avec le champ historique.
+  List<FillData> get effectiveFills {
+    if (fills.isNotEmpty) return fills;
+    return fill == null ? const [] : [fill!];
+  }
+
+  /// Liste effective des contours, sans doublon avec le champ historique.
+  List<PathStrokeData> get effectiveStrokes {
+    if (strokes.isNotEmpty) return strokes;
+    return stroke == null ? const [] : [stroke!];
+  }
 
   VectorData copyWith({
     ShapeGeometryData? shape,
     VectorPathData? path,
     FillData? fill,
     PathStrokeData? stroke,
+    List<FillData>? fills,
+    List<PathStrokeData>? strokes,
     String? fillRule,
     bool clearShape = false,
   }) => VectorData(
@@ -624,6 +703,8 @@ class VectorData {
     path: path ?? this.path,
     fill: fill ?? this.fill,
     stroke: stroke ?? this.stroke,
+    fills: fills ?? this.fills,
+    strokes: strokes ?? this.strokes,
     fillRule: fillRule ?? this.fillRule,
   );
 }
@@ -638,6 +719,24 @@ class StyleStrokeData {
   final int colorArgb;
   final double width;
   final String position;
+
+  StyleStrokeData copyWith({int? colorArgb, double? width, String? position}) =>
+      StyleStrokeData(
+        colorArgb: colorArgb ?? this.colorArgb,
+        width: width ?? this.width,
+        position: position ?? this.position,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StyleStrokeData &&
+          colorArgb == other.colorArgb &&
+          width == other.width &&
+          position == other.position;
+
+  @override
+  int get hashCode => Object.hash(colorArgb, width, position);
 }
 
 /// Ombre portée de style de calque.
@@ -654,16 +753,295 @@ class DropShadowData {
   final double offsetY;
   final double blur;
   final double spread;
+
+  DropShadowData copyWith({
+    int? colorArgb,
+    double? offsetX,
+    double? offsetY,
+    double? blur,
+    double? spread,
+  }) => DropShadowData(
+    colorArgb: colorArgb ?? this.colorArgb,
+    offsetX: offsetX ?? this.offsetX,
+    offsetY: offsetY ?? this.offsetY,
+    blur: blur ?? this.blur,
+    spread: spread ?? this.spread,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DropShadowData &&
+          colorArgb == other.colorArgb &&
+          offsetX == other.offsetX &&
+          offsetY == other.offsetY &&
+          blur == other.blur &&
+          spread == other.spread;
+
+  @override
+  int get hashCode => Object.hash(colorArgb, offsetX, offsetY, blur, spread);
+}
+
+/// Ombre interne d'un style de calque.
+class InnerShadowData {
+  const InnerShadowData({
+    required this.colorArgb,
+    this.offsetX = 0,
+    this.offsetY = 4,
+    this.blur = 8,
+    this.spread = 0,
+  });
+  final int colorArgb;
+  final double offsetX;
+  final double offsetY;
+  final double blur;
+  final double spread;
+
+  InnerShadowData copyWith({
+    int? colorArgb,
+    double? offsetX,
+    double? offsetY,
+    double? blur,
+    double? spread,
+  }) => InnerShadowData(
+    colorArgb: colorArgb ?? this.colorArgb,
+    offsetX: offsetX ?? this.offsetX,
+    offsetY: offsetY ?? this.offsetY,
+    blur: blur ?? this.blur,
+    spread: spread ?? this.spread,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is InnerShadowData &&
+          colorArgb == other.colorArgb &&
+          offsetX == other.offsetX &&
+          offsetY == other.offsetY &&
+          blur == other.blur &&
+          spread == other.spread;
+
+  @override
+  int get hashCode => Object.hash(colorArgb, offsetX, offsetY, blur, spread);
+}
+
+/// Lueur externe ou interne d'un style de calque.
+class GlowData {
+  const GlowData({required this.colorArgb, this.blur = 8, this.spread = 0});
+  final int colorArgb;
+  final double blur;
+  final double spread;
+
+  GlowData copyWith({int? colorArgb, double? blur, double? spread}) => GlowData(
+    colorArgb: colorArgb ?? this.colorArgb,
+    blur: blur ?? this.blur,
+    spread: spread ?? this.spread,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GlowData &&
+          colorArgb == other.colorArgb &&
+          blur == other.blur &&
+          spread == other.spread;
+
+  @override
+  int get hashCode => Object.hash(colorArgb, blur, spread);
+}
+
+/// Biseau / relief directionnel d'un style de calque.
+class BevelData {
+  const BevelData({
+    this.size = 6,
+    this.angleDegrees = 135,
+    this.altitude = 45,
+    this.soften = 0,
+    this.highlightColorArgb = 0xFFFFFFFF,
+    this.shadowColorArgb = 0xFF000000,
+  });
+  final double size;
+  final double angleDegrees;
+  final double altitude;
+  final double soften;
+  final int highlightColorArgb;
+  final int shadowColorArgb;
+
+  BevelData copyWith({
+    double? size,
+    double? angleDegrees,
+    double? altitude,
+    double? soften,
+    int? highlightColorArgb,
+    int? shadowColorArgb,
+  }) => BevelData(
+    size: size ?? this.size,
+    angleDegrees: angleDegrees ?? this.angleDegrees,
+    altitude: altitude ?? this.altitude,
+    soften: soften ?? this.soften,
+    highlightColorArgb: highlightColorArgb ?? this.highlightColorArgb,
+    shadowColorArgb: shadowColorArgb ?? this.shadowColorArgb,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BevelData &&
+          size == other.size &&
+          angleDegrees == other.angleDegrees &&
+          altitude == other.altitude &&
+          soften == other.soften &&
+          highlightColorArgb == other.highlightColorArgb &&
+          shadowColorArgb == other.shadowColorArgb;
+
+  @override
+  int get hashCode => Object.hash(
+    size,
+    angleDegrees,
+    altitude,
+    soften,
+    highlightColorArgb,
+    shadowColorArgb,
+  );
+}
+
+/// Satin d'un style de calque.
+class SatinData {
+  const SatinData({
+    required this.colorArgb,
+    this.angleDegrees = 45,
+    this.distance = 4,
+    this.size = 8,
+    this.blur = 3,
+  });
+  final int colorArgb;
+  final double angleDegrees;
+  final double distance;
+  final double size;
+  final double blur;
+
+  SatinData copyWith({
+    int? colorArgb,
+    double? angleDegrees,
+    double? distance,
+    double? size,
+    double? blur,
+  }) => SatinData(
+    colorArgb: colorArgb ?? this.colorArgb,
+    angleDegrees: angleDegrees ?? this.angleDegrees,
+    distance: distance ?? this.distance,
+    size: size ?? this.size,
+    blur: blur ?? this.blur,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SatinData &&
+          colorArgb == other.colorArgb &&
+          angleDegrees == other.angleDegrees &&
+          distance == other.distance &&
+          size == other.size &&
+          blur == other.blur;
+
+  @override
+  int get hashCode =>
+      Object.hash(colorArgb, angleDegrees, distance, size, blur);
 }
 
 /// Style de calque non destructif.
 class LayerStyleData {
-  const LayerStyleData({this.stroke, this.shadows = const [], this.fill});
+  const LayerStyleData({
+    this.stroke,
+    this.strokes = const [],
+    this.shadows = const [],
+    this.fill,
+    this.innerShadows = const [],
+    this.outerGlow,
+    this.innerGlow,
+    this.bevel,
+    this.satin,
+  });
+
+  /// Contour historique (premier contour de la liste effective).
   final StyleStrokeData? stroke;
+
+  /// Contours multiples. Liste complète normalisée (incluant `stroke` quand
+  /// elle en contient plusieurs), ou contours additionnels si `stroke` diffère
+  /// du premier.
+  final List<StyleStrokeData> strokes;
   final List<DropShadowData> shadows;
   final FillData? fill;
+  final List<InnerShadowData> innerShadows;
+  final GlowData? outerGlow;
+  final GlowData? innerGlow;
+  final BevelData? bevel;
+  final SatinData? satin;
 
-  bool get isEmpty => stroke == null && shadows.isEmpty && fill == null;
+  /// Liste effective des contours, sans doublon avec le champ historique.
+  List<StyleStrokeData> get effectiveStrokes {
+    if (strokes.isEmpty) {
+      return stroke == null ? const [] : [stroke!];
+    }
+    if (stroke != null && strokes.first == stroke) return strokes;
+    return [?stroke, ...strokes];
+  }
+
+  bool get isEmpty =>
+      effectiveStrokes.isEmpty &&
+      shadows.isEmpty &&
+      fill == null &&
+      innerShadows.isEmpty &&
+      outerGlow == null &&
+      innerGlow == null &&
+      bevel == null &&
+      satin == null;
+
+  /// Construit un style en conservant la convention canonique : `stroke`
+  /// reflète le premier contour et `strokes` porte la liste complète
+  /// uniquement lorsqu'elle contient plus d'un contour.
+  LayerStyleData withStrokes(List<StyleStrokeData> list) {
+    final normalized = List<StyleStrokeData>.unmodifiable(list);
+    return LayerStyleData(
+      stroke: normalized.isEmpty ? null : normalized.first,
+      strokes: normalized.length > 1 ? normalized : const [],
+      shadows: shadows,
+      fill: fill,
+      innerShadows: innerShadows,
+      outerGlow: outerGlow,
+      innerGlow: innerGlow,
+      bevel: bevel,
+      satin: satin,
+    );
+  }
+
+  LayerStyleData copyWith({
+    StyleStrokeData? stroke,
+    List<StyleStrokeData>? strokes,
+    List<DropShadowData>? shadows,
+    FillData? fill,
+    List<InnerShadowData>? innerShadows,
+    GlowData? outerGlow,
+    GlowData? innerGlow,
+    BevelData? bevel,
+    SatinData? satin,
+    bool clearStroke = false,
+    bool clearFill = false,
+    bool clearOuterGlow = false,
+    bool clearInnerGlow = false,
+    bool clearBevel = false,
+    bool clearSatin = false,
+  }) => LayerStyleData(
+    stroke: clearStroke ? null : (stroke ?? this.stroke),
+    strokes: strokes ?? this.strokes,
+    shadows: shadows ?? this.shadows,
+    fill: clearFill ? null : (fill ?? this.fill),
+    innerShadows: innerShadows ?? this.innerShadows,
+    outerGlow: clearOuterGlow ? null : (outerGlow ?? this.outerGlow),
+    innerGlow: clearInnerGlow ? null : (innerGlow ?? this.innerGlow),
+    bevel: clearBevel ? null : (bevel ?? this.bevel),
+    satin: clearSatin ? null : (satin ?? this.satin),
+  );
 }
 
 /// Point de référence dans le repère local d'un calque texte.
@@ -1053,10 +1431,19 @@ class PixelityLayer {
     required this.name,
     required this.kind,
     this.opacity = 1,
+    this.fillOpacity = 1,
     this.blend = 'Normal',
     this.visible = true,
     this.locked = false,
+    this.lockTransparency = false,
+    this.lockPosition = false,
     this.hasMask = false,
+    this.clipping = false,
+    this.maskDensity = 1,
+    this.maskFeather = 0,
+    this.maskInverted = false,
+    this.maskLinked = true,
+    this.maskDisabled = false,
     this.depth = 0,
     this.subtitle,
     this.expanded = true,
@@ -1064,6 +1451,8 @@ class PixelityLayer {
     this.vector,
     this.text,
     this.styles,
+    this.fill,
+    this.vectorMask,
     this.effects = const [],
     this.boundsX = 0,
     this.boundsY = 0,
@@ -1075,10 +1464,19 @@ class PixelityLayer {
   String name;
   final LayerKind kind;
   double opacity;
+  double fillOpacity;
   String blend;
   bool visible;
   bool locked;
+  bool lockTransparency;
+  bool lockPosition;
   bool hasMask;
+  bool clipping;
+  double maskDensity;
+  double maskFeather;
+  bool maskInverted;
+  bool maskLinked;
+  bool maskDisabled;
   final int depth;
   String? subtitle;
   bool expanded;
@@ -1086,6 +1484,12 @@ class PixelityLayer {
   VectorData? vector;
   TextData? text;
   LayerStyleData? styles;
+
+  /// Contenu d'un calque de remplissage (couleur unie ou dégradé).
+  FillData? fill;
+
+  /// Masque vectoriel attaché au calque.
+  VectorData? vectorMask;
 
   /// Pile ordonnée d'effets non destructifs appliqués au calque (M8).
   List<EffectInstance> effects;

@@ -14,6 +14,7 @@ import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
 import 'panels/color_picker.dart';
+import 'rich_text_controls.dart';
 
 const String _textOwnerId = 'tool:text';
 
@@ -192,6 +193,9 @@ class _BottomTextControlsState extends State<BottomTextControls> {
           session: session,
           kind: kind,
           onClose: _closeWindow,
+          onOpenRichText: () {
+            if (mounted) setState(() => _openWindow = 'rich');
+          },
         );
       },
       child: ListenableBuilder(
@@ -417,31 +421,54 @@ class _TextOptionWindow extends StatelessWidget {
     required this.session,
     required this.kind,
     required this.onClose,
+    required this.onOpenRichText,
   });
 
   final PixelitySession session;
   final String kind;
   final VoidCallback onClose;
+  final VoidCallback onOpenRichText;
+
+  String get _title => switch (kind) {
+    'font' => 'Police',
+    'weight' => 'Graisse',
+    'rich' => 'Texte riche',
+    _ => '',
+  };
 
   @override
   Widget build(BuildContext context) {
     final sizing = FloatingCardSizing.compact(context);
     final maxHeight = sizing.maxHeight;
+    final isRich = kind == 'rich';
     return FloatingWindow(
-      windowKey: ValueKey('text-$kind-window'),
+      windowKey: ValueKey(isRich ? 'rich-text-window' : 'text-$kind-window'),
       surfaceBuilder: (context, child) => child,
       child: FloatingCard(
-        title: kind == 'font' ? 'Police' : 'Graisse',
+        title: _title,
         width: sizing.width,
         maxHeight: maxHeight,
-        dragHandleKey: ValueKey('text-$kind-window-drag-handle'),
-        closeButtonKey: ValueKey('text-$kind-window-close'),
+        dragHandleKey: ValueKey(
+          isRich ? 'rich-text-drag-handle' : 'text-$kind-window-drag-handle',
+        ),
+        closeButtonKey: ValueKey(
+          isRich ? 'rich-text-close' : 'text-$kind-window-close',
+        ),
         onClose: onClose,
         contentPadding: const EdgeInsets.fromLTRB(Gaps.m, 0, Gaps.m, Gaps.m),
         child: ListenableBuilder(
           listenable: session,
           builder: (context, _) {
+            if (isRich) {
+              return RichTextControls(
+                key: const ValueKey('rich-text-editor-panel'),
+                session: session,
+              );
+            }
             final data = _currentTextData(session);
+            final richEntry = _selectedTextLayer(session) == null
+                ? null
+                : _RichTextEntryRow(onTap: onOpenRichText);
             if (kind == 'font') {
               return _TextOptionList(
                 key: const ValueKey('text-font-choice'),
@@ -449,6 +476,7 @@ class _TextOptionWindow extends StatelessWidget {
                 options: textFontFamilies,
                 selected: data.fontFamily,
                 previewFontFamily: true,
+                header: richEntry,
                 onSelected: (value) {
                   _applyTextFont(session, value);
                   onClose();
@@ -461,6 +489,7 @@ class _TextOptionWindow extends StatelessWidget {
               optionKeyPrefix: 'text-weight-option-',
               options: _textWeightLabels.keys.toList(growable: false),
               selected: selected,
+              header: richEntry,
               onSelected: (value) {
                 final weight = _textWeightLabels[value];
                 if (weight != null) {
@@ -476,6 +505,58 @@ class _TextOptionWindow extends StatelessWidget {
   }
 }
 
+class _RichTextEntryRow extends StatelessWidget {
+  const _RichTextEntryRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Texte riche — plages de caractères et de paragraphes',
+      child: Material(
+        color: Pal.accentSoft,
+        shape: StadiumBorder(
+          side: BorderSide(color: Pal.accent.withValues(alpha: 0.55)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('rich-text-open-button'),
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          hoverColor: Colors.white.withValues(alpha: 0.12),
+          child: SizedBox(
+            height: 40,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.text_fields, size: 16, color: Colors.white),
+                  const SizedBox(width: 6),
+                  const Expanded(
+                    child: Text(
+                      'Texte riche',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: UiFont.family,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, size: 16, color: Pal.textDim),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TextOptionList extends StatelessWidget {
   const _TextOptionList({
     super.key,
@@ -484,6 +565,7 @@ class _TextOptionList extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.previewFontFamily = false,
+    this.header,
   });
 
   final String optionKeyPrefix;
@@ -491,6 +573,7 @@ class _TextOptionList extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onSelected;
   final bool previewFontFamily;
+  final Widget? header;
 
   @override
   Widget build(BuildContext context) {
@@ -500,6 +583,7 @@ class _TextOptionList extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (header != null) ...[header!, const SizedBox(height: Gaps.xs)],
           for (final option in options)
             _TextOptionRow(
               key: ValueKey('$optionKeyPrefix$option'),

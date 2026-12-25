@@ -5,7 +5,7 @@
 //! une file de `Future`s. Les instantanés arrivent ensuite par le flux.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use pixelity_app::ports::GeometryKernel;
@@ -21,7 +21,7 @@ use pixelity_core::{
     Affine, BooleanOp, ColorProfile, DocModel, ExportSettings, FillRule, RecentDocument, Rect,
     Rgba8, TextData, TileGrid, VectorData, VectorPath,
 };
-use pixelity_io::{EncodeOptions, ImageFormat, WalJournal};
+use pixelity_io::{EncodeOptions, ImageFormat, LegacyImgnToPixelityConverter, WalJournal};
 
 use crate::frb_generated::StreamSink;
 use crate::renderer::RendererConfig;
@@ -45,6 +45,17 @@ use super::dto::{
 use super::dto::{EventKindDto, RectDto};
 
 type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
+
+const AUTOSAVE_WAL_FILE: &str = "autosave.pixelity.wal";
+const LEGACY_AUTOSAVE_WAL_FILE: &str = "autosave.imgn.wal";
+
+fn autosave_wal_path(directory: &Path) -> PathBuf {
+    directory.join(AUTOSAVE_WAL_FILE)
+}
+
+fn legacy_autosave_wal_path(directory: &Path) -> PathBuf {
+    directory.join(LEGACY_AUTOSAVE_WAL_FILE)
+}
 
 /// Session Rust possédée par Dart.
 ///
@@ -364,6 +375,31 @@ impl SessionHandle {
         &self,
         settings: ExportSettingsDto,
     ) -> Result<ExportFileDto, PixelityError> {
+        self.export_document_bytes_impl(settings, None)
+    }
+
+    /// Variante de [`SessionHandle::export_document_bytes`] ciblant un profil
+    /// ICC arbitraire fourni en octets bruts.
+    ///
+    /// Le profil cible est validé par Little CMS (erreur typée `icc_parse`
+    /// s'il est illisible), les pixels rendus (sRGB) sont convertis vers cet
+    /// ICC puis encodés. Quand `keep_metadata` est vrai, l'ICC brut cible est
+    /// embarqué tel quel dans PNG, JPEG, WebP et TIFF. `settings.profile` est
+    /// ignoré pour les formats raster (seul le libellé du message le reprend) ;
+    /// le format SVG garde les règles de l'export standard.
+    pub fn export_document_bytes_with_icc(
+        &self,
+        settings: ExportSettingsDto,
+        target_icc: Vec<u8>,
+    ) -> Result<ExportFileDto, PixelityError> {
+        self.export_document_bytes_impl(settings, Some(&target_icc))
+    }
+
+    fn export_document_bytes_impl(
+        &self,
+        settings: ExportSettingsDto,
+        target_icc: Option<&[u8]>,
+    ) -> Result<ExportFileDto, PixelityError> {
         let core_settings: ExportSettings = settings.clone().into();
         if settings.format.trim().eq_ignore_ascii_case("svg") {
             let _target_profile =
@@ -372,6 +408,9 @@ impl SessionHandle {
                     message: format!("Profil colorimétrique inconnu : {}", settings.profile),
                     detail: None,
                 })?;
+            if let Some(icc) = target_icc {
+                pixelity_color::validate_icc(icc).map_err(PixelityError::from)?;
+            }
             let scale = if settings.scale.is_finite() {
                 settings.scale.clamp(0.01, 4.0)
             } else {
@@ -417,12 +456,21 @@ impl SessionHandle {
                 message: format!("Format d'export non pris en charge : {}", settings.format),
                 detail: None,
             })?;
-        let target_profile =
-            ColorProfile::parse_label(&settings.profile).ok_or_else(|| PixelityError {
-                code: "invalid_profile".to_string(),
-                message: format!("Profil colorimétrique inconnu : {}", settings.profile),
-                detail: None,
-            })?;
+        let (catalog_target, raw_target_icc) = match target_icc {
+            Some(icc) => {
+                pixelity_color::validate_icc(icc).map_err(PixelityError::from)?;
+                (None, Some(icc))
+            }
+            None => {
+                let profile =
+                    ColorProfile::parse_label(&settings.profile).ok_or_else(|| PixelityError {
+                        code: "invalid_profile".to_string(),
+                        message: format!("Profil colorimétrique inconnu : {}", settings.profile),
+                        detail: None,
+                    })?;
+                (Some(profile), None)
+            }
+        };
         let quality = if settings.quality.is_finite() {
             settings.quality.clamp(0.0, 1.0) as f32
         } else {
@@ -467,9 +515,14 @@ impl SessionHandle {
         } else {
             pixelity_core::resample_nearest(&frame.pixels, frame.width, frame.height, width, height)
         };
-        if target_profile != ColorProfile::Srgb {
-            pixels = pixelity_color::convert_rgba8(&pixels, ColorProfile::Srgb, target_profile)
+        if let Some(icc) = raw_target_icc {
+            pixels = pixelity_color::convert_to_icc_rgba8(&pixels, ColorProfile::Srgb, icc)
                 .map_err(PixelityError::from)?;
+        } else if let Some(target_profile) = catalog_target {
+            if target_profile != ColorProfile::Srgb {
+                pixels = pixelity_color::convert_rgba8(&pixels, ColorProfile::Srgb, target_profile)
+                    .map_err(PixelityError::from)?;
+            }
         }
 
         let options = EncodeOptions {
@@ -478,8 +531,28 @@ impl SessionHandle {
             keep_metadata: settings.keep_metadata,
             transparent: settings.transparent,
         };
-        let bytes = pixelity_io::encode_image(width, height, &pixels, &options)
-            .map_err(PixelityError::from)?;
+        let icc_profile = if settings.keep_metadata
+            && matches!(
+                format,
+                ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Tiff
+            ) {
+            if let Some(icc) = raw_target_icc {
+                Some(icc.to_vec())
+            } else {
+                let profile = catalog_target.expect("profil catalogue présent");
+                Some(pixelity_color::icc_bytes(profile).map_err(PixelityError::from)?)
+            }
+        } else {
+            None
+        };
+        let bytes = pixelity_io::encode_image_with_icc(
+            width,
+            height,
+            &pixels,
+            &options,
+            icc_profile.as_deref(),
+        )
+        .map_err(PixelityError::from)?;
         let file_name = format!("{document_name}.{}", format.extension());
         let message = format!(
             "Export — {file_name} ({width} px de large, {})",
@@ -495,7 +568,7 @@ impl SessionHandle {
         })
     }
 
-    /// Sérialise le document courant au format natif `.imgn` (M6).
+    /// Sérialise le document courant au format natif `.pixelity`.
     pub fn save_native_document(&self) -> Result<Vec<u8>, PixelityError> {
         let archive = {
             let guard = self
@@ -507,24 +580,35 @@ impl SessionHandle {
             };
             actor.archive().map_err(PixelityError::from)?
         };
-        let bytes = pixelity_io::write_archive(&archive).map_err(PixelityError::from)?;
+        let bytes = pixelity_io::write_pixelity(&archive).map_err(PixelityError::from)?;
         let _ = self.persist_recents();
         Ok(bytes)
     }
 
-    /// Ouvre des octets bruts : archive `.imgn` (ZIP), SVG vectoriel ou image
-    /// décodable. Les formats non `.imgn` passent par le même moteur d'import
-    /// que l'import de calque (SVG avec dégradés/styles multiples, images).
+    /// Ouvre des octets bruts : archive native `.pixelity` (ZIP), ancienne
+    /// archive `.imgn` convertie par le composant de compatibilité factice
+    /// `.imgn` → `.pixelity`, SVG vectoriel ou image décodable. Les formats
+    /// non archives passent par le même moteur d'import que l'import de calque
+    /// (SVG avec dégradés/styles multiples, images).
     pub fn open_document_bytes(
         &self,
         bytes: Vec<u8>,
         file_name: String,
     ) -> Result<(), PixelityError> {
         let lower_name = file_name.to_ascii_lowercase();
-        let is_archive =
-            bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]) || lower_name.ends_with(".imgn");
-        let archive = if is_archive {
-            pixelity_io::read_archive(&bytes).map_err(PixelityError::from)?
+        let is_legacy_imgn = pixelity_io::has_legacy_imgn_extension(&file_name);
+        let is_archive = bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04])
+            || pixelity_io::has_pixelity_extension(&file_name)
+            || is_legacy_imgn;
+        let archive = if is_legacy_imgn {
+            // Compatibilité `.imgn` : le convertisseur factice valide l'ancienne
+            // archive et la ré-émet sous forme d'archive native `.pixelity`.
+            let native_bytes = LegacyImgnToPixelityConverter::new()
+                .convert(&bytes)
+                .map_err(PixelityError::from)?;
+            pixelity_io::read_pixelity(&native_bytes).map_err(PixelityError::from)?
+        } else if is_archive {
+            pixelity_io::read_pixelity(&bytes).map_err(PixelityError::from)?
         } else if lower_name.ends_with(".svg") || looks_like_svg(&bytes) {
             archive_from_svg(&bytes, &file_name)?
         } else {
@@ -594,7 +678,7 @@ impl SessionHandle {
             message: format!("Impossible de créer le répertoire de stockage : {error}"),
             detail: Some(error.to_string()),
         })?;
-        let wal_path = directory.join("autosave.imgn.wal");
+        let wal_path = autosave_wal_path(&directory);
         let journal = WalJournal::new(wal_path);
         {
             let guard = self
@@ -626,10 +710,15 @@ impl SessionHandle {
         let Some(directory) = directory else {
             return Ok(false);
         };
-        let wal_path = directory.join("autosave.imgn.wal");
-        if !wal_path.exists() {
+        let primary_wal = autosave_wal_path(&directory);
+        let legacy_wal = legacy_autosave_wal_path(&directory);
+        let wal_path = if primary_wal.exists() {
+            primary_wal
+        } else if legacy_wal.exists() {
+            legacy_wal
+        } else {
             return Ok(false);
-        }
+        };
         let archive = WalJournal::new(wal_path)
             .recover_archive()
             .map_err(PixelityError::from)?;
@@ -673,10 +762,12 @@ impl SessionHandle {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         if let Some(directory) = directory {
-            let wal_path = directory.join("autosave.imgn.wal");
-            if wal_path.exists() {
-                let mut journal = WalJournal::new(wal_path.clone());
-                journal.reset().map_err(PixelityError::from)?;
+            let wal_path = autosave_wal_path(&directory);
+            for path in [wal_path.clone(), legacy_autosave_wal_path(&directory)] {
+                if path.exists() {
+                    let mut journal = WalJournal::new(path);
+                    journal.reset().map_err(PixelityError::from)?;
+                }
             }
             let guard = self
                 .actor
@@ -1288,6 +1379,39 @@ impl SessionHandle {
         self.dispatch(SessionCommand::SetLayerBlend { id, mode })
     }
 
+    /// Change l'opacité de remplissage d'un calque.
+    pub fn set_layer_fill_opacity(&self, id: String, value: f64) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::SetLayerFillOpacity {
+            id,
+            value: value as f32,
+        })
+    }
+
+    /// Active ou désactive l'écrêtage d'un calque au calque inférieur.
+    pub fn set_layer_clipping(&self, id: String, clipping: bool) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::SetLayerClipping { id, clipping })
+    }
+
+    /// Remplace les paramètres du masque bitmap d'un calque.
+    pub fn set_layer_mask_settings(
+        &self,
+        id: String,
+        density: f64,
+        feather: f64,
+        inverted: bool,
+        linked: bool,
+        disabled: bool,
+    ) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::SetLayerMaskSettings {
+            id,
+            density: density as f32,
+            feather: feather as f32,
+            inverted,
+            linked,
+            disabled,
+        })
+    }
+
     /// Renomme un calque.
     pub fn rename_layer(&self, id: String, name: String) -> Result<(), PixelityError> {
         self.dispatch(SessionCommand::RenameLayer { id, name })
@@ -1598,6 +1722,45 @@ impl SessionHandle {
         self.dispatch(SessionCommand::SetVectorFill {
             layer_id,
             fill: fill.map(Into::into),
+        })
+    }
+
+    /// Ajoute un calque de remplissage (couleur unie ou dégradé) avec un
+    /// masque vectoriel optionnel.
+    pub fn add_fill_layer(
+        &self,
+        fill: FillDto,
+        vector_mask: Option<VectorDataDto>,
+        name: Option<String>,
+    ) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::AddFillLayer {
+            fill: fill.into(),
+            vector_mask: vector_mask.map(Into::into),
+            name,
+        })
+    }
+
+    /// Définit ou efface le remplissage d'un calque `Fill`.
+    pub fn set_layer_fill(
+        &self,
+        layer_id: String,
+        fill: Option<FillDto>,
+    ) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::SetLayerFill {
+            layer_id,
+            fill: fill.map(Into::into),
+        })
+    }
+
+    /// Définit ou efface le masque vectoriel d'un calque.
+    pub fn set_layer_vector_mask(
+        &self,
+        layer_id: String,
+        vector_mask: Option<VectorDataDto>,
+    ) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::SetLayerVectorMask {
+            layer_id,
+            vector_mask: vector_mask.map(Into::into),
         })
     }
 
@@ -2203,6 +2366,27 @@ impl SessionHandle {
     /// Réinitialise les contrôles d'un propriétaire.
     pub fn reset_owner(&self, owner_id: String) -> Result<(), PixelityError> {
         self.dispatch(SessionCommand::ResetOwner(owner_id))
+    }
+
+    /// Applique atomiquement des dérogations de contrôles à un propriétaire.
+    ///
+    /// `remove` est appliqué avant `numbers` et `choices` ; les contrôles non
+    /// mentionnés sont conservés. Permet aux éditeurs PSD structurés de retirer
+    /// les clés obsolètes (ex. points de courbe supprimés) sans réinitialiser
+    /// les contrôles standard du propriétaire.
+    pub fn set_controls(
+        &self,
+        owner_id: String,
+        numbers: Vec<ControlNumberDto>,
+        choices: Vec<ControlChoiceDto>,
+        remove: Vec<String>,
+    ) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::SetControls {
+            owner_id,
+            numbers: numbers.into_iter().map(Into::into).collect(),
+            choices: choices.into_iter().map(Into::into).collect(),
+            remove,
+        })
     }
 
     // --- réglages ---------------------------------------------------------
@@ -3708,6 +3892,13 @@ mod tests {
         );
         assert_eq!(tiff.file_name, "Formats.tif");
         assert_eq!(tiff.mime_type, "image/tiff");
+        let decoded_tiff = pixelity_io::decode_image(&tiff.bytes).expect("décodage TIFF");
+        let expected_srgb =
+            pixelity_color::icc_bytes(pixelity_color::ColorProfile::Srgb).expect("ICC sRGB");
+        assert_eq!(
+            decoded_tiff.metadata.icc_profile.as_deref(),
+            Some(expected_srgb.as_slice())
+        );
         handle.shutdown();
     }
 
@@ -3761,6 +3952,195 @@ mod tests {
     }
 
     #[test]
+    fn export_png_embarque_le_profil_cible_et_relit_en_display_p3() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "P3 aller-retour", 8, 8);
+        paint_red(&handle);
+        let srgb = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export sRGB");
+        let p3 = handle
+            .export_document_bytes(export_settings("png", 1.0, "Display P3"))
+            .expect("export P3");
+        let p3_icc =
+            pixelity_color::icc_bytes(pixelity_color::ColorProfile::DisplayP3).expect("ICC P3");
+        let decoded_p3 = pixelity_io::decode_image(&p3.bytes).expect("décodage P3");
+        assert_eq!(
+            decoded_p3.metadata.color_space.as_deref(),
+            Some("Display P3")
+        );
+        assert_eq!(
+            decoded_p3.metadata.icc_profile.as_deref(),
+            Some(p3_icc.as_slice())
+        );
+        let decoded_srgb = pixelity_io::decode_image(&srgb.bytes).expect("décodage sRGB");
+        let expected_icc =
+            pixelity_color::icc_bytes(pixelity_color::ColorProfile::Srgb).expect("ICC sRGB");
+        assert_eq!(
+            decoded_srgb.metadata.icc_profile.as_deref(),
+            Some(expected_icc.as_slice())
+        );
+        let back = pixelity_color::convert_icc_rgba8(
+            &decoded_p3.pixels,
+            &p3_icc,
+            pixelity_color::ColorProfile::Srgb,
+        )
+        .expect("retour P3 → sRGB");
+        let metrics =
+            pixelity_core::compare_images(&decoded_srgb.pixels, &back).expect("métriques");
+        assert!(
+            metrics.delta_e_mean <= 2.0,
+            "ΔE00 moyen après aller-retour ICC : {:.3}",
+            metrics.delta_e_mean
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_avec_icc_arbitraire_png_embarque_et_convertit() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "ICC brut", 16, 16);
+        paint_red(&handle);
+        let p3_icc = pixelity_color::icc_bytes(ColorProfile::DisplayP3).expect("ICC P3");
+        let raw = handle
+            .export_document_bytes_with_icc(export_settings("png", 1.0, "sRGB"), p3_icc.clone())
+            .expect("export ICC brut");
+        assert!(raw.bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]));
+        assert_eq!(raw.file_name, "ICC brut.png");
+        assert_eq!(raw.mime_type, "image/png");
+        assert_eq!((raw.width, raw.height), (16, 16));
+        let decoded = pixelity_io::decode_image(&raw.bytes).expect("décodage PNG ICC brut");
+        assert_eq!(
+            decoded.metadata.icc_profile.as_deref(),
+            Some(p3_icc.as_slice())
+        );
+        assert_eq!(
+            decoded.metadata.color_space.as_deref(),
+            Some("Display P3"),
+            "profil connu fourni en brut reconnu"
+        );
+
+        // Mêmes pixels que l'export catalogue Display P3 (à la quantification
+        // Little CMS près).
+        let catalog = handle
+            .export_document_bytes(export_settings("png", 1.0, "Display P3"))
+            .expect("export catalogue Display P3");
+        let decoded_catalog =
+            pixelity_io::decode_image(&catalog.bytes).expect("décodage PNG catalogue");
+        let diff = pixelity_core::compare_images(&decoded.pixels, &decoded_catalog.pixels)
+            .expect("métriques ICC brut vs catalogue");
+        println!(
+            "export ICC brut vs catalogue P3 : ΔE00 moyen={:.3} p95={:.3} max={:.3}",
+            diff.delta_e_mean, diff.delta_e_p95, diff.delta_e_max
+        );
+        assert_eq!(diff.pixels, 16 * 16);
+        assert!(
+            diff.delta_e_mean <= 0.1 && diff.delta_e_max <= 1.0,
+            "export ICC brut vs catalogue P3 : {diff:?}"
+        );
+
+        // Aller-retour couleur : ICC brut P3 → sRGB comparé à l'export sRGB.
+        let srgb = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export sRGB");
+        let decoded_srgb = pixelity_io::decode_image(&srgb.bytes).expect("décodage PNG sRGB");
+        let back = pixelity_color::convert_icc_rgba8(&decoded.pixels, &p3_icc, ColorProfile::Srgb)
+            .expect("retour ICC P3 → sRGB");
+        let roundtrip = pixelity_core::compare_images(&decoded_srgb.pixels, &back)
+            .expect("métriques aller-retour");
+        println!(
+            "export ICC brut P3 → sRGB : ΔE00 moyen={:.3} p95={:.3} max={:.3}",
+            roundtrip.delta_e_mean, roundtrip.delta_e_p95, roundtrip.delta_e_max
+        );
+        assert!(
+            roundtrip.delta_e_mean <= 2.0,
+            "ΔE00 moyen après aller-retour ICC brut : {:.3}",
+            roundtrip.delta_e_mean
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_avec_icc_arbitraire_embarque_jpeg_webp_tiff() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "ICC formats", 16, 16);
+        paint_red(&handle);
+        let p3_icc = pixelity_color::icc_bytes(ColorProfile::DisplayP3).expect("ICC P3");
+        for (format, mime, name) in [
+            ("jpeg", "image/jpeg", "ICC formats.jpg"),
+            ("webp", "image/webp", "ICC formats.webp"),
+            ("tiff", "image/tiff", "ICC formats.tif"),
+        ] {
+            let file = handle
+                .export_document_bytes_with_icc(
+                    export_settings(format, 1.0, "sRGB"),
+                    p3_icc.clone(),
+                )
+                .unwrap_or_else(|error| panic!("export {format} ICC brut : {error:?}"));
+            assert_eq!(file.mime_type, mime, "format {format}");
+            assert_eq!(file.file_name, name, "format {format}");
+            let decoded = pixelity_io::decode_image(&file.bytes)
+                .unwrap_or_else(|error| panic!("décodage {format} : {error}"));
+            assert_eq!(
+                decoded.metadata.icc_profile.as_deref(),
+                Some(p3_icc.as_slice()),
+                "ICC brut embarqué en {format}"
+            );
+            assert_eq!(
+                decoded.metadata.color_space.as_deref(),
+                Some("Display P3"),
+                "profil reconnu en {format}"
+            );
+        }
+
+        // keep_metadata = false : aucun ICC embarqué.
+        let mut settings = export_settings("png", 1.0, "sRGB");
+        settings.keep_metadata = false;
+        let file = handle
+            .export_document_bytes_with_icc(settings, p3_icc)
+            .expect("export sans métadonnées");
+        let decoded = pixelity_io::decode_image(&file.bytes).expect("décodage PNG");
+        assert_eq!(decoded.metadata.icc_profile, None);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_avec_icc_invalide_et_regles_de_format() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "ICC invalide", 8, 8);
+        paint_red(&handle);
+        for format in ["png", "jpeg", "webp", "tiff"] {
+            let error = handle
+                .export_document_bytes_with_icc(
+                    export_settings(format, 1.0, "sRGB"),
+                    b"pas un icc".to_vec(),
+                )
+                .expect_err("ICC invalide refusé");
+            assert_eq!(error.code, "icc_parse", "format {format}");
+        }
+        let p3_icc = pixelity_color::icc_bytes(ColorProfile::DisplayP3).expect("ICC P3");
+        // Formats non pris en charge : même règle que l'export standard.
+        for format in ["pdf", "psd", "heic", "inconnu"] {
+            let error = handle
+                .export_document_bytes_with_icc(
+                    export_settings(format, 1.0, "sRGB"),
+                    p3_icc.clone(),
+                )
+                .expect_err("format refusé");
+            assert_eq!(error.code, "unsupported_format", "format {format}");
+        }
+        // SVG : mêmes règles que l'export standard.
+        let svg = handle
+            .export_document_bytes_with_icc(export_settings("svg", 1.0, "sRGB"), p3_icc)
+            .expect("export SVG");
+        assert_eq!(svg.mime_type, "image/svg+xml");
+        assert!(String::from_utf8(svg.bytes)
+            .expect("UTF-8")
+            .contains("<svg "));
+        handle.shutdown();
+    }
+
+    #[test]
     fn export_sans_document_refuse() {
         let handle = create_session().expect("session");
         handle.close_document().expect("fermeture");
@@ -3783,13 +4163,13 @@ mod tests {
         handle
             .set_number("tool:draw".to_string(), "size".to_string(), 12.0)
             .expect("contrôle");
-        let bytes = handle.save_native_document().expect("archive .imgn");
+        let bytes = handle.save_native_document().expect("archive .pixelity");
         assert!(bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]));
 
         let imported = create_session().expect("session");
         imported
-            .open_document_bytes(bytes, "sauvegarde.imgn".to_string())
-            .expect("ouverture .imgn");
+            .open_document_bytes(bytes, "sauvegarde.pixelity".to_string())
+            .expect("ouverture .pixelity");
         let snapshot = imported.snapshot();
         let document = snapshot.document.expect("document");
         assert_eq!(document.name, "Sauvegarde");
@@ -3800,6 +4180,238 @@ mod tests {
             .iter()
             .any(|control| control.owner_id == "tool:draw" && control.control_id == "size"));
         handle.shutdown();
+        imported.shutdown();
+    }
+
+    #[test]
+    fn calque_de_remplissage_cree_modifie_et_annule_via_le_pont() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Remplissage", 32, 24);
+        let fill = FillDto {
+            kind: "linear".to_string(),
+            color_argb: None,
+            start: Some(Vec2Dto { x: 0.0, y: 0.0 }),
+            end: Some(Vec2Dto { x: 32.0, y: 24.0 }),
+            center: None,
+            radius: 0.0,
+            stops: vec![
+                GradientStopDto {
+                    offset: 0.0,
+                    color_argb: 0xFFFF5000,
+                },
+                GradientStopDto {
+                    offset: 1.0,
+                    color_argb: 0xFF2040E0,
+                },
+            ],
+        };
+        let mask = VectorDataDto {
+            shape: None,
+            path: VectorPathDto {
+                subpaths: vec![SubpathDto {
+                    nodes: vec![
+                        PathNodeDto {
+                            point: Vec2Dto { x: 4.0, y: 4.0 },
+                            in_handle: None,
+                            out_handle: None,
+                            smooth: false,
+                        },
+                        PathNodeDto {
+                            point: Vec2Dto { x: 28.0, y: 4.0 },
+                            in_handle: None,
+                            out_handle: None,
+                            smooth: false,
+                        },
+                        PathNodeDto {
+                            point: Vec2Dto { x: 28.0, y: 20.0 },
+                            in_handle: None,
+                            out_handle: None,
+                            smooth: false,
+                        },
+                        PathNodeDto {
+                            point: Vec2Dto { x: 4.0, y: 20.0 },
+                            in_handle: None,
+                            out_handle: None,
+                            smooth: false,
+                        },
+                    ],
+                    closed: true,
+                }],
+            },
+            fill: None,
+            stroke: None,
+            fill_rule: "evenodd".to_string(),
+            fills: Vec::new(),
+            strokes: Vec::new(),
+        };
+        handle
+            .add_fill_layer(fill, Some(mask), Some("Dégradé".to_string()))
+            .expect("ajout remplissage");
+        let snapshot = handle.snapshot();
+        let layer = snapshot.layers.first().expect("calque");
+        assert_eq!(layer.kind, LayerKindDto::Fill);
+        assert_eq!(layer.name, "Dégradé");
+        assert_eq!(
+            layer.fill.as_ref().map(|fill| fill.kind.as_str()),
+            Some("linear")
+        );
+        assert_eq!(
+            layer
+                .vector_mask
+                .as_ref()
+                .map(|mask| mask.fill_rule.as_str()),
+            Some("evenodd")
+        );
+
+        let solid = FillDto {
+            kind: "solid".to_string(),
+            color_argb: Some(0xFF1EB45A),
+            start: None,
+            end: None,
+            center: None,
+            radius: 0.0,
+            stops: Vec::new(),
+        };
+        handle
+            .set_layer_fill(layer.id.clone(), Some(solid.clone()))
+            .expect("remplissage uni");
+        let updated = handle.snapshot().layers[0].clone();
+        assert_eq!(updated.fill, Some(solid));
+        handle
+            .set_layer_vector_mask(layer.id.clone(), None)
+            .expect("masque retiré");
+        assert!(handle.snapshot().layers[0].vector_mask.is_none());
+        handle.undo().expect("annulation");
+        assert!(handle.snapshot().layers[0].vector_mask.is_some());
+        handle.shutdown();
+    }
+
+    #[test]
+    fn semantique_de_calque_modifiee_via_le_pont() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Sémantique", 16, 16);
+        paint_red(&handle);
+        let id = handle.snapshot().layers[0].id.clone();
+        handle
+            .set_layer_fill_opacity(id.clone(), 0.45)
+            .expect("opacité de remplissage");
+        handle
+            .set_layer_clipping(id.clone(), true)
+            .expect("écrêtage");
+        handle
+            .set_layer_mask_settings(id.clone(), 0.7, 2.5, true, false, true)
+            .expect("masque");
+        let layer = handle.snapshot().layers[0].clone();
+        assert!((layer.fill_opacity - 0.45).abs() < 1e-6);
+        assert!(layer.clipping);
+        assert!((layer.mask_density - 0.7).abs() < 1e-6);
+        assert!((layer.mask_feather - 2.5).abs() < 1e-6);
+        assert!(layer.mask_inverted);
+        assert!(!layer.mask_linked);
+        assert!(layer.mask_disabled);
+        handle.undo().expect("undo masque");
+        let restored = handle.snapshot().layers[0].clone();
+        assert!(!restored.mask_disabled);
+        assert!((restored.mask_density - 1.0).abs() < 1e-6);
+        // Les valeurs non finies retombent sur les défauts sans erreur.
+        handle
+            .set_layer_mask_settings(id.clone(), f64::NAN, f64::INFINITY, false, true, false)
+            .expect("défauts");
+        let sanitized = handle.snapshot().layers[0].clone();
+        assert!((sanitized.mask_density - 1.0).abs() < 1e-6);
+        assert_eq!(sanitized.mask_feather, 0.0);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn champs_psd_de_calque_et_icc_persistes_via_le_pont() {
+        let mut layer =
+            pixelity_core::Layer::new("l-psd", "Calque PSD", pixelity_core::LayerKind::Raster)
+                .with_mask_settings(0.6, 1.5, true);
+        layer.fill_opacity = 0.75;
+        layer.clipping = true;
+        layer.mask_linked = false;
+        layer.mask_disabled = true;
+        layer.lock_transparency = true;
+        layer.lock_position = true;
+        let archive = SessionArchive {
+            schema_version: 1,
+            document: Some(pixelity_core::Document {
+                name: "Champs PSD".to_string(),
+                width: 8,
+                height: 8,
+                resolution: 72.0,
+                color_space: "sRGB".to_string(),
+                bit_depth: 8,
+                icc_profile: Some(vec![0, 1, 2, 3, 255]),
+                dirty: false,
+                seed: 1,
+            }),
+            layers: vec![layer],
+            selected_layer: Some("l-psd".to_string()),
+            content: pixelity_core::ContentMap::new(),
+            applied_adjustments: Vec::new(),
+            controls: pixelity_core::ControlStore::new(),
+            source_width: 8,
+            source_height: 8,
+            crop: None,
+            selection: None,
+            preview_bypass: false,
+        };
+        let bytes = pixelity_io::write_pixelity(&archive).expect("archive");
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "champs-psd.pixelity".to_string())
+            .expect("ouverture");
+        let snapshot = handle.snapshot();
+        let dto = snapshot.layers.first().expect("calque");
+        assert_eq!(dto.fill_opacity, 0.75);
+        assert!(dto.clipping);
+        assert_eq!(dto.mask_density, 0.6);
+        assert_eq!(dto.mask_feather, 1.5);
+        assert!(dto.mask_inverted);
+        assert!(!dto.mask_linked);
+        assert!(dto.mask_disabled);
+        assert!(dto.lock_transparency);
+        assert!(dto.lock_position);
+        let saved = handle.save_native_document().expect("sauvegarde");
+        let decoded = pixelity_io::read_pixelity(&saved).expect("relecture");
+        assert_eq!(
+            decoded.document.expect("document").icc_profile,
+            Some(vec![0, 1, 2, 3, 255])
+        );
+        let layer = &decoded.layers[0];
+        assert_eq!(layer.fill_opacity, 0.75);
+        assert!(layer.clipping);
+        assert_eq!(layer.mask_density, 0.6);
+        assert_eq!(layer.mask_feather, 1.5);
+        assert!(layer.mask_inverted);
+        assert!(!layer.mask_linked);
+        assert!(layer.mask_disabled);
+        assert!(layer.lock_transparency);
+        assert!(layer.lock_position);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn ouverture_legacy_imgn_convertie_en_pixelite() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Ancien Projet", 16, 16);
+        paint_red(&handle);
+        let bytes = handle.save_native_document().expect("archive native");
+        handle.shutdown();
+
+        // Le convertisseur factice `.imgn` -> `.pixelity` conserve la prise en
+        // charge de l'ancienne extension à l'ouverture.
+        let imported = create_session().expect("session");
+        imported
+            .open_document_bytes(bytes, "ancien-projet.imgn".to_string())
+            .expect("conversion .imgn -> .pixelity");
+        let snapshot = imported.snapshot();
+        let document = snapshot.document.expect("document");
+        assert_eq!(document.name, "Ancien Projet");
+        assert_eq!((document.width, document.height), (16, 16));
+        assert_eq!(snapshot.layers.len(), 1);
         imported.shutdown();
     }
 
@@ -4068,7 +4680,7 @@ mod tests {
 
         let handle = create_cpu_session().expect("session CPU");
         handle
-            .open_document_bytes(bytes, "Mon Projet.imgn".to_string())
+            .open_document_bytes(bytes, "Mon Projet.pixelity".to_string())
             .expect("ouverture projet");
         let real = handle
             .snapshot()
@@ -4156,6 +4768,7 @@ mod tests {
             .add_layer(LayerKindDto::Raster, "Calque".to_string())
             .expect("modification");
         handle.flush_autosave().expect("flush autosave");
+        assert!(directory.join("autosave.pixelity.wal").exists());
 
         let recovered = create_session().expect("session");
         recovered
@@ -4259,8 +4872,11 @@ mod tests {
                 join: "bevel".to_string(),
                 dash: vec![4.0, 2.0],
                 gradient: None,
+                opacity: 1.0,
             }),
             fill_rule: "evenodd".to_string(),
+            fills: Vec::new(),
+            strokes: Vec::new(),
         }
     }
 
@@ -4328,6 +4944,12 @@ mod tests {
                 radius: 0.0,
                 stops: Vec::new(),
             }),
+            strokes: Vec::new(),
+            inner_shadows: Vec::new(),
+            outer_glow: None,
+            inner_glow: None,
+            bevel: None,
+            satin: None,
         }
     }
 
@@ -4382,6 +5004,8 @@ mod tests {
             }),
             stroke: None,
             fill_rule: "nonzero".to_string(),
+            fills: Vec::new(),
+            strokes: Vec::new(),
         };
         handle
             .update_vector_layer(id.clone(), updated.clone())
@@ -4496,8 +5120,14 @@ mod tests {
                 text_id.clone(),
                 Some(LayerStyleDto {
                     stroke: None,
+                    strokes: Vec::new(),
                     shadows: Vec::new(),
                     fill: None,
+                    inner_shadows: Vec::new(),
+                    outer_glow: None,
+                    inner_glow: None,
+                    bevel: None,
+                    satin: None,
                 }),
             )
             .expect("style vide");
@@ -4588,6 +5218,8 @@ mod tests {
             }),
             stroke: None,
             fill_rule: "nonzero".to_string(),
+            fills: Vec::new(),
+            strokes: Vec::new(),
         };
         handle
             .add_vector_layer(rect_dto(rect_path(0.0, 0.0, 40.0, 40.0)), None)
@@ -4648,6 +5280,8 @@ mod tests {
             }),
             stroke: None,
             fill_rule: "nonzero".to_string(),
+            fills: Vec::new(),
+            strokes: Vec::new(),
         };
         handle
             .add_vector_layer(rect_dto(0.0, 0.0, 40.0, 40.0), Some("Base".to_string()))
@@ -5137,7 +5771,7 @@ mod tests {
     }
 
     #[test]
-    fn m7_sauvegarde_imgn_et_reouverture_des_champs_m7() {
+    fn m7_sauvegarde_pixelity_et_reouverture_des_champs_m7() {
         let handle = create_session().expect("session");
         small_document(&handle, "Archive M7", 128, 96);
         handle
@@ -5154,6 +5788,7 @@ mod tests {
                 "l-1".to_string(),
                 Some(LayerStyleDto {
                     stroke: None,
+                    strokes: Vec::new(),
                     shadows: vec![DropShadowDto {
                         color_argb: 0x40000000,
                         offset_x: 1.0,
@@ -5162,6 +5797,11 @@ mod tests {
                         spread: 0.5,
                     }],
                     fill: None,
+                    inner_shadows: Vec::new(),
+                    outer_glow: None,
+                    inner_glow: None,
+                    bevel: None,
+                    satin: None,
                 }),
             )
             .expect("style raster");
@@ -5171,7 +5811,7 @@ mod tests {
 
         let other = create_session().expect("session 2");
         other
-            .open_document_bytes(bytes, "archive.imgn".to_string())
+            .open_document_bytes(bytes, "archive.pixelity".to_string())
             .expect("ouverture");
         let snapshot = other.snapshot();
         assert_eq!(snapshot.document.as_ref().unwrap().name, "Archive M7");

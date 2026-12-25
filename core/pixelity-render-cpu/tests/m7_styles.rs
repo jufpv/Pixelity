@@ -54,6 +54,8 @@ fn contours_outside_center_inside() {
             }),
             shadows: Vec::new(),
             fill: None,
+
+            ..LayerStyle::default()
         };
         let grid = apply_styles_to_grid(&base_rect(), &style, 256, 256);
         let inside = grid.get(inside_x, 120);
@@ -89,6 +91,8 @@ fn ombre_decalee_derriere_le_contenu() {
             spread: 0.0,
         }],
         fill: None,
+
+        ..LayerStyle::default()
     };
     let grid = apply_styles_to_grid(&base_rect(), &style, 256, 256);
     // Zone d'ombre seule (hors du rectangle d'origine).
@@ -113,6 +117,8 @@ fn ombre_floue_et_spread() {
             spread: 0.0,
         }],
         fill: None,
+
+        ..LayerStyle::default()
     };
     let blurred = apply_styles_to_grid(&base_rect(), &blur_style, 256, 256);
     let near = blurred.get(98, 120).a;
@@ -135,6 +141,8 @@ fn ombre_floue_et_spread() {
             spread: 10.0,
         }],
         fill: None,
+
+        ..LayerStyle::default()
     };
     let spread = apply_styles_to_grid(&base_rect(), &spread_style, 256, 256);
     assert_eq!(spread.get(92, 120), Rgba8::BLACK);
@@ -163,6 +171,8 @@ fn ordre_des_ombres_multiples() {
             },
         ],
         fill: None,
+
+        ..LayerStyle::default()
     };
     let grid = apply_styles_to_grid(&base_rect(), &style, 256, 256);
     // La seconde ombre est composée par-dessus la première.
@@ -177,6 +187,8 @@ fn remplissage_solide_et_degrade_conserve_alpha() {
         stroke: None,
         shadows: Vec::new(),
         fill: Some(Fill::Solid(Rgba8::rgb(0, 200, 40))),
+
+        ..LayerStyle::default()
     };
     let grid = apply_styles_to_grid(&base_rect(), &solid, 256, 256);
     assert_eq!(grid.get(120, 120), Rgba8::rgb(0, 200, 40));
@@ -206,6 +218,8 @@ fn remplissage_solide_et_degrade_conserve_alpha() {
                 },
             ],
         }),
+
+        ..LayerStyle::default()
     };
     let grid = apply_styles_to_grid(&base_rect(), &gradient, 256, 256);
     let left = grid.get(102, 120);
@@ -238,6 +252,8 @@ fn vector_rect_data(color: Rgba8) -> VectorData {
         fill: Some(Fill::Solid(color)),
         stroke: None,
         fill_rule: pixelity_core::FillRule::NonZero,
+        fills: Vec::new(),
+        strokes: Vec::new(),
     }
 }
 
@@ -257,6 +273,8 @@ fn style_sur_calque_vectoriel_et_cache() {
             spread: 0.0,
         }],
         fill: Some(Fill::Solid(Rgba8::rgb(0, 220, 100))),
+
+        ..LayerStyle::default()
     };
     let layer = Layer::new("v", "Vecteur", LayerKind::Vector)
         .with_vector(vector_rect_data(Rgba8::rgb(230, 130, 30)))
@@ -319,6 +337,8 @@ fn style_sur_calque_raster_avec_alpha_et_bords() {
             spread: 0.0,
         }],
         fill: None,
+
+        ..LayerStyle::default()
     };
     let content = ContentMap::new();
     let mut content = content;
@@ -348,6 +368,8 @@ fn style_sur_calque_raster_avec_alpha_et_bords() {
                 spread: 0.0,
             }],
             fill: None,
+
+            ..LayerStyle::default()
         },
         300,
         200,
@@ -390,6 +412,8 @@ fn style_sur_calque_texte_via_renderer() {
             stroke: None,
             shadows: Vec::new(),
             fill: Some(Fill::Solid(Rgba8::rgb(255, 0, 0))),
+
+            ..LayerStyle::default()
         });
     let styled_doc = DocModel::from_layers(256, 256, &[styled_layer], &ContentMap::new(), 31);
     let styled = renderer.render_document(&styled_doc).expect("texte stylé");

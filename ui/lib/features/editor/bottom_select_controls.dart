@@ -9,6 +9,7 @@ import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
+import 'panels/fill_layer_editor.dart';
 import 'tool_choice_switch.dart';
 
 Map<String, Widget Function(Color)> _blenderSelectModeIconBuilders() => {
@@ -172,6 +173,10 @@ class BottomLayerSelectActions extends StatelessWidget {
         final canDuplicate = selectedIds.isNotEmpty;
         final canDelete =
             selectedIds.isNotEmpty && !_wouldRemoveAllLayers(selectedIds);
+        final fillLayer =
+            selected.length == 1 && selected.first.kind == LayerKind.fill
+            ? selected.first
+            : null;
         return BottomPillLayout(
           children: [
             SizedBox(
@@ -220,6 +225,17 @@ class BottomLayerSelectActions extends StatelessWidget {
                     : null,
               ),
             ),
+            if (fillLayer != null)
+              SizedBox(
+                width: PillButton.width,
+                child: PillButton(
+                  key: const ValueKey('layer-select-edit-fill'),
+                  icon: Icons.format_color_fill_outlined,
+                  tooltip: 'Modifier le remplissage',
+                  active: false,
+                  onTap: () => showFillLayerEditorDialog(context, session),
+                ),
+              ),
           ],
         );
       },

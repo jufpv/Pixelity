@@ -75,6 +75,8 @@ fn solid_data(path: VectorPath, color: Rgba8) -> VectorData {
         fill: Some(Fill::Solid(color)),
         stroke: None,
         fill_rule: FillRule::NonZero,
+        fills: Vec::new(),
+        strokes: Vec::new(),
     }
 }
 
@@ -191,8 +193,13 @@ fn rectangle_solide_pixels_exacts() {
             dash: Vec::new(),
 
             gradient: None,
+
+            opacity: 1.0,
         }),
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     assert!(rasterize_vector_tile(&zero_stroke, TileId::new(0, 0), 256, 256).is_none());
     zero_stroke.stroke.as_mut().unwrap().width = 2.0;
@@ -225,8 +232,13 @@ fn contour_degrade_lin_aire_rend_deux_couleurs() {
                     },
                 ],
             }),
+
+            opacity: 1.0,
         }),
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     let tile = rasterize_vector_tile(&data, TileId::new(0, 0), 256, 256).expect("contour");
     let left = tile.get(30, 20);
@@ -373,8 +385,13 @@ fn contour_tirets_caps_et_jonctions() {
             dash: vec![20.0, 20.0],
 
             gradient: None,
+
+            opacity: 1.0,
         }),
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     let tile = rasterize_vector_tile(&data, TileId::new(0, 0), 256, 256).expect("tirets");
     assert!(tile.get(25, 50).a > 200);
@@ -403,8 +420,13 @@ fn contour_tirets_caps_et_jonctions() {
             dash: Vec::new(),
 
             gradient: None,
+
+            opacity: 1.0,
         }),
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     let butt = rasterize_vector_tile(&cap_data, TileId::new(0, 0), 256, 256).expect("butt");
     assert_eq!(butt.get(50, 55).a, 0);
@@ -438,8 +460,13 @@ fn contour_tirets_caps_et_jonctions() {
             dash: Vec::new(),
 
             gradient: None,
+
+            opacity: 1.0,
         }),
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     let miter = rasterize_vector_tile(&join_data, TileId::new(0, 0), 256, 256).expect("miter");
     join_data.stroke.as_mut().unwrap().join = LineJoin::Bevel;
@@ -934,8 +961,13 @@ fn grand_vecteur_transforme_est_rendu_sans_ecretage_local() {
             join: LineJoin::Round,
             dash: Vec::new(),
             gradient: None,
+
+            opacity: 1.0,
         }),
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     // Échelle 0.03, miroir, rotation et grand tracé local (> 512 tuiles) :
     // l'asset doit être pré-transformé dans l'espace source et rester complet.
@@ -990,8 +1022,13 @@ fn grand_vecteur_transforme_est_rendu_sans_ecretage_local() {
             join: LineJoin::Round,
             dash: Vec::new(),
             gradient: None,
+
+            opacity: 1.0,
         }),
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     let layer_world = Layer::new("v", "Vecteur", LayerKind::Vector).with_vector(world_data);
     let doc_world = DocModel::from_layers(512, 384, &[layer_world], &ContentMap::new(), 1);

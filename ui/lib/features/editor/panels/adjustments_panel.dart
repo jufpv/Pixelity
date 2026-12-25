@@ -14,6 +14,7 @@ import 'control_list.dart';
 import 'panel_scaffold.dart';
 import 'curve_editor.dart';
 import 'histogram_view.dart';
+import 'psd_adjustment_editors.dart';
 
 class AdjustmentsPanel extends StatefulWidget {
   const AdjustmentsPanel({super.key, required this.session, this.onClose});
@@ -108,6 +109,10 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
 
   void _savePreset(AdjustmentSpec spec, String ownerId) {
     final values = adjustmentValuesOf(_session, ownerId, spec);
+    final numbers = <String, num>{
+      ...values.numbers,
+      ...psdControlOverrides(_session, ownerId, spec.id),
+    };
     final sequence = ++_customPresetSeq;
     final preset = catalog.AdjustmentPreset(
       id: 'custom-$sequence',
@@ -115,7 +120,7 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
       group: 'Personnalisé',
       description: 'Créé depuis ${spec.name}',
       adjustmentId: spec.id,
-      numbers: Map.unmodifiable(values.numbers),
+      numbers: Map.unmodifiable(numbers),
       choices: Map.unmodifiable(values.choices),
     );
     setState(() {
@@ -175,6 +180,12 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
         layerOwner,
         _adjustmentLayerControls,
       );
+      if (supportsPsdAdjustmentEditors(open.id)) {
+        buffer
+          ..write('psd:')
+          ..write(psdControlsSignature(session, owner, open.id))
+          ..write(';');
+      }
     }
     return buffer.toString();
   }
@@ -485,6 +496,13 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
                   ],
                 ),
               ),
+              if (supportsPsdAdjustmentEditors(spec.id))
+                PsdAdjustmentEditors(
+                  key: ValueKey('psd-editors-$owner-${spec.id}'),
+                  session: session,
+                  ownerId: owner,
+                  adjustmentId: spec.id,
+                ),
               const SectionTitle('Options du calque de réglage'),
               ControlList(
                 session: session,
@@ -508,9 +526,13 @@ class _AdjustmentsPanelState extends State<AdjustmentsPanel> {
               return;
             }
             final values = adjustmentValuesOf(session, owner, spec);
+            final numbers = <String, num>{
+              ...values.numbers,
+              ...psdControlOverrides(session, owner, spec.id),
+            };
             session.applyAdjustmentWithControls(
               spec,
-              numbers: values.numbers,
+              numbers: numbers,
               choices: values.choices,
             );
             _closeDetail();

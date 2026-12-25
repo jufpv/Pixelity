@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Métadonnées d'un réglage.
 class AdjustmentInfoDto {
@@ -73,6 +73,57 @@ class AppliedAdjustmentDto {
           instanceId == other.instanceId &&
           info == other.info &&
           enabled == other.enabled;
+}
+
+/// Biseau / relief directionnel d'un style de calque (PP.5).
+class BevelDto {
+  /// Profondeur du biseau en pixels.
+  final double size;
+
+  /// Angle de la lumière en degrés.
+  final double angleDegrees;
+
+  /// Altitude de la lumière en degrés (`0..=90`).
+  final double altitude;
+
+  /// Adoucissement supplémentaire en pixels.
+  final double soften;
+
+  /// Couleur de la face éclairée (ARGB).
+  final int highlightColorArgb;
+
+  /// Couleur de la face ombrée (ARGB).
+  final int shadowColorArgb;
+
+  const BevelDto({
+    required this.size,
+    required this.angleDegrees,
+    required this.altitude,
+    required this.soften,
+    required this.highlightColorArgb,
+    required this.shadowColorArgb,
+  });
+
+  @override
+  int get hashCode =>
+      size.hashCode ^
+      angleDegrees.hashCode ^
+      altitude.hashCode ^
+      soften.hashCode ^
+      highlightColorArgb.hashCode ^
+      shadowColorArgb.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BevelDto &&
+          runtimeType == other.runtimeType &&
+          size == other.size &&
+          angleDegrees == other.angleDegrees &&
+          altitude == other.altitude &&
+          soften == other.soften &&
+          highlightColorArgb == other.highlightColorArgb &&
+          shadowColorArgb == other.shadowColorArgb;
 }
 
 /// Valeur de choix de contrôle fournie avec un réglage appliqué (M5).
@@ -602,6 +653,36 @@ class FrameDto {
           premultiplied == other.premultiplied;
 }
 
+/// Lueur externe ou interne d'un style de calque (PP.5).
+class GlowDto {
+  /// Couleur ARGB (`0xAARRGGBB`).
+  final int colorArgb;
+
+  /// Rayon de flou en pixels.
+  final double blur;
+
+  /// Dilatation (positive) ou contraction (négative) avant flou.
+  final double spread;
+
+  const GlowDto({
+    required this.colorArgb,
+    required this.blur,
+    required this.spread,
+  });
+
+  @override
+  int get hashCode => colorArgb.hashCode ^ blur.hashCode ^ spread.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GlowDto &&
+          runtimeType == other.runtimeType &&
+          colorArgb == other.colorArgb &&
+          blur == other.blur &&
+          spread == other.spread;
+}
+
 /// Arrêt de dégradé (M7).
 class GradientStopDto {
   /// Position `[0, 1]`.
@@ -682,6 +763,51 @@ class HistoryEntryDto {
           icon == other.icon;
 }
 
+/// Ombre interne d'un style de calque (PP.5).
+class InnerShadowDto {
+  /// Couleur ARGB (`0xAARRGGBB`).
+  final int colorArgb;
+
+  /// Décalage horizontal en pixels.
+  final double offsetX;
+
+  /// Décalage vertical en pixels.
+  final double offsetY;
+
+  /// Rayon de flou en pixels.
+  final double blur;
+
+  /// Choke : étend l'ombre vers l'intérieur.
+  final double spread;
+
+  const InnerShadowDto({
+    required this.colorArgb,
+    required this.offsetX,
+    required this.offsetY,
+    required this.blur,
+    required this.spread,
+  });
+
+  @override
+  int get hashCode =>
+      colorArgb.hashCode ^
+      offsetX.hashCode ^
+      offsetY.hashCode ^
+      blur.hashCode ^
+      spread.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is InnerShadowDto &&
+          runtimeType == other.runtimeType &&
+          colorArgb == other.colorArgb &&
+          offsetX == other.offsetX &&
+          offsetY == other.offsetY &&
+          blur == other.blur &&
+          spread == other.spread;
+}
+
 /// Calque tel qu'affiché dans le panneau.
 class LayerDto {
   /// Identifiant stable.
@@ -696,17 +822,44 @@ class LayerDto {
   /// Opacité `[0, 1]`.
   final double opacity;
 
+  /// Opacité de remplissage distincte `[0, 1]`.
+  final double fillOpacity;
+
   /// Mode de fusion.
   final String blend;
 
   /// Visibilité.
   final bool visible;
 
-  /// Verrouillage.
+  /// Verrouillage global.
   final bool locked;
+
+  /// Verrouillage de la transparence.
+  final bool lockTransparency;
+
+  /// Verrouillage de la position.
+  final bool lockPosition;
 
   /// Présence d'un masque.
   final bool hasMask;
+
+  /// Calque écrêté au calque de base inférieur.
+  final bool clipping;
+
+  /// Densité du masque `[0, 1]`.
+  final double maskDensity;
+
+  /// Plume du masque en pixels.
+  final double maskFeather;
+
+  /// Masque inversé.
+  final bool maskInverted;
+
+  /// Masque lié au calque.
+  final bool maskLinked;
+
+  /// Masque désactivé.
+  final bool maskDisabled;
 
   /// Profondeur d'indentation dans le panneau.
   final int depth;
@@ -729,6 +882,12 @@ class LayerDto {
   /// Style de calque non destructif (M7).
   final LayerStyleDto? styles;
 
+  /// Contenu d'un calque de remplissage (couleur unie ou dégradé).
+  final FillDto? fill;
+
+  /// Masque vectoriel attaché au calque.
+  final VectorDataDto? vectorMask;
+
   /// Pile ordonnée d'effets non destructifs (M8), vide par défaut.
   final List<EffectInstanceDto> effects;
 
@@ -749,10 +908,19 @@ class LayerDto {
     required this.name,
     required this.kind,
     required this.opacity,
+    required this.fillOpacity,
     required this.blend,
     required this.visible,
     required this.locked,
+    required this.lockTransparency,
+    required this.lockPosition,
     required this.hasMask,
+    required this.clipping,
+    required this.maskDensity,
+    required this.maskFeather,
+    required this.maskInverted,
+    required this.maskLinked,
+    required this.maskDisabled,
     required this.depth,
     this.subtitle,
     required this.expanded,
@@ -760,6 +928,8 @@ class LayerDto {
     this.vector,
     this.text,
     this.styles,
+    this.fill,
+    this.vectorMask,
     required this.effects,
     required this.boundsX,
     required this.boundsY,
@@ -773,10 +943,19 @@ class LayerDto {
       name.hashCode ^
       kind.hashCode ^
       opacity.hashCode ^
+      fillOpacity.hashCode ^
       blend.hashCode ^
       visible.hashCode ^
       locked.hashCode ^
+      lockTransparency.hashCode ^
+      lockPosition.hashCode ^
       hasMask.hashCode ^
+      clipping.hashCode ^
+      maskDensity.hashCode ^
+      maskFeather.hashCode ^
+      maskInverted.hashCode ^
+      maskLinked.hashCode ^
+      maskDisabled.hashCode ^
       depth.hashCode ^
       subtitle.hashCode ^
       expanded.hashCode ^
@@ -784,6 +963,8 @@ class LayerDto {
       vector.hashCode ^
       text.hashCode ^
       styles.hashCode ^
+      fill.hashCode ^
+      vectorMask.hashCode ^
       effects.hashCode ^
       boundsX.hashCode ^
       boundsY.hashCode ^
@@ -799,10 +980,19 @@ class LayerDto {
           name == other.name &&
           kind == other.kind &&
           opacity == other.opacity &&
+          fillOpacity == other.fillOpacity &&
           blend == other.blend &&
           visible == other.visible &&
           locked == other.locked &&
+          lockTransparency == other.lockTransparency &&
+          lockPosition == other.lockPosition &&
           hasMask == other.hasMask &&
+          clipping == other.clipping &&
+          maskDensity == other.maskDensity &&
+          maskFeather == other.maskFeather &&
+          maskInverted == other.maskInverted &&
+          maskLinked == other.maskLinked &&
+          maskDisabled == other.maskDisabled &&
           depth == other.depth &&
           subtitle == other.subtitle &&
           expanded == other.expanded &&
@@ -810,6 +1000,8 @@ class LayerDto {
           vector == other.vector &&
           text == other.text &&
           styles == other.styles &&
+          fill == other.fill &&
+          vectorMask == other.vectorMask &&
           effects == other.effects &&
           boundsX == other.boundsX &&
           boundsY == other.boundsY &&
@@ -833,12 +1025,18 @@ enum LayerKindDto {
 
   /// Calque de réglage non destructif.
   adjustment,
+
+  /// Calque de remplissage (couleur unie ou dégradé, forme vectorielle).
+  fill,
 }
 
-/// Style de calque non destructif (M7).
+/// Style de calque non destructif (M7 + PP.5).
 class LayerStyleDto {
-  /// Contour ajouté autour de la silhouette.
+  /// Contour historique (premier contour de la liste effective).
   final StyleStrokeDto? stroke;
+
+  /// Contours multiples empilés.
+  final List<StyleStrokeDto> strokes;
 
   /// Ombres portées.
   final List<DropShadowDto> shadows;
@@ -846,10 +1044,44 @@ class LayerStyleDto {
   /// Remplissage par-dessus la silhouette.
   final FillDto? fill;
 
-  const LayerStyleDto({this.stroke, required this.shadows, this.fill});
+  /// Ombres internes.
+  final List<InnerShadowDto> innerShadows;
+
+  /// Lueur externe.
+  final GlowDto? outerGlow;
+
+  /// Lueur interne.
+  final GlowDto? innerGlow;
+
+  /// Biseau / relief.
+  final BevelDto? bevel;
+
+  /// Satin.
+  final SatinDto? satin;
+
+  const LayerStyleDto({
+    this.stroke,
+    required this.strokes,
+    required this.shadows,
+    this.fill,
+    required this.innerShadows,
+    this.outerGlow,
+    this.innerGlow,
+    this.bevel,
+    this.satin,
+  });
 
   @override
-  int get hashCode => stroke.hashCode ^ shadows.hashCode ^ fill.hashCode;
+  int get hashCode =>
+      stroke.hashCode ^
+      strokes.hashCode ^
+      shadows.hashCode ^
+      fill.hashCode ^
+      innerShadows.hashCode ^
+      outerGlow.hashCode ^
+      innerGlow.hashCode ^
+      bevel.hashCode ^
+      satin.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -857,8 +1089,14 @@ class LayerStyleDto {
       other is LayerStyleDto &&
           runtimeType == other.runtimeType &&
           stroke == other.stroke &&
+          strokes == other.strokes &&
           shadows == other.shadows &&
-          fill == other.fill;
+          fill == other.fill &&
+          innerShadows == other.innerShadows &&
+          outerGlow == other.outerGlow &&
+          innerGlow == other.innerGlow &&
+          bevel == other.bevel &&
+          satin == other.satin;
 }
 
 /// Spécification de création d'un document.
@@ -974,6 +1212,9 @@ class PathStrokeDto {
   /// Dégradé optionnel du contour (sinon `color_argb` est utilisé).
   final FillDto? gradient;
 
+  /// Opacité du contour dans `[0, 1]` (défaut `1.0`).
+  final double opacity;
+
   const PathStrokeDto({
     required this.colorArgb,
     required this.width,
@@ -981,6 +1222,7 @@ class PathStrokeDto {
     required this.join,
     required this.dash,
     this.gradient,
+    required this.opacity,
   });
 
   @override
@@ -990,7 +1232,8 @@ class PathStrokeDto {
       cap.hashCode ^
       join.hashCode ^
       dash.hashCode ^
-      gradient.hashCode;
+      gradient.hashCode ^
+      opacity.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1002,7 +1245,8 @@ class PathStrokeDto {
           cap == other.cap &&
           join == other.join &&
           dash == other.dash &&
-          gradient == other.gradient;
+          gradient == other.gradient &&
+          opacity == other.opacity;
 }
 
 /// Erreur typée traversant le pont FFI.
@@ -1333,6 +1577,51 @@ class RendererDiagnosticsDto {
           supportsCompute == other.supportsCompute &&
           supportsExternalSurface == other.supportsExternalSurface &&
           zeroCopyAvailable == other.zeroCopyAvailable;
+}
+
+/// Satin d'un style de calque (PP.5).
+class SatinDto {
+  /// Couleur ARGB (`0xAARRGGBB`).
+  final int colorArgb;
+
+  /// Angle de l'axe du motif en degrés.
+  final double angleDegrees;
+
+  /// Décalage du motif en pixels.
+  final double distance;
+
+  /// Largeur caractéristique des bandes en pixels.
+  final double size;
+
+  /// Rayon de flou en pixels.
+  final double blur;
+
+  const SatinDto({
+    required this.colorArgb,
+    required this.angleDegrees,
+    required this.distance,
+    required this.size,
+    required this.blur,
+  });
+
+  @override
+  int get hashCode =>
+      colorArgb.hashCode ^
+      angleDegrees.hashCode ^
+      distance.hashCode ^
+      size.hashCode ^
+      blur.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SatinDto &&
+          runtimeType == other.runtimeType &&
+          colorArgb == other.colorArgb &&
+          angleDegrees == other.angleDegrees &&
+          distance == other.distance &&
+          size == other.size &&
+          blur == other.blur;
 }
 
 /// Résumé de la sélection active.
@@ -2224,6 +2513,14 @@ class VectorDataDto {
   /// Contour, `None` = aucun.
   final PathStrokeDto? stroke;
 
+  /// Remplissages multiples empilés (prioritaires sur `fill` s'ils sont non
+  /// vides).
+  final List<FillDto> fills;
+
+  /// Contours multiples empilés (prioritaires sur `stroke` s'ils sont non
+  /// vides).
+  final List<PathStrokeDto> strokes;
+
   /// Règle de remplissage (`nonzero` ou `evenodd`).
   final String fillRule;
 
@@ -2232,6 +2529,8 @@ class VectorDataDto {
     required this.path,
     this.fill,
     this.stroke,
+    required this.fills,
+    required this.strokes,
     required this.fillRule,
   });
 
@@ -2241,6 +2540,8 @@ class VectorDataDto {
       path.hashCode ^
       fill.hashCode ^
       stroke.hashCode ^
+      fills.hashCode ^
+      strokes.hashCode ^
       fillRule.hashCode;
 
   @override
@@ -2252,6 +2553,8 @@ class VectorDataDto {
           path == other.path &&
           fill == other.fill &&
           stroke == other.stroke &&
+          fills == other.fills &&
+          strokes == other.strokes &&
           fillRule == other.fillRule;
 }
 

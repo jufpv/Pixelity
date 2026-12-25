@@ -58,7 +58,7 @@ pub(crate) fn blend_code(mode: BlendMode) -> f32 {
     }
 }
 
-/// Uniforme d'un calque (9 `vec4`, 144 octets, aligné 16).
+/// Uniforme d'un calque (10 `vec4`, 160 octets, aligné 16).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub(crate) struct LayerUniforms {
@@ -80,6 +80,8 @@ pub(crate) struct LayerUniforms {
     pub source_and_opacity: [f32; 4],
     /// `(a_masque, clip_source, code_mode_fusion, 0)`.
     pub flags: [f32; 4],
+    /// `(densité_masque, plume_masque, inversion_masque, 0)`.
+    pub mask_params: [f32; 4],
 }
 
 impl LayerUniforms {
@@ -87,7 +89,7 @@ impl LayerUniforms {
     pub const SIZE: u64 = std::mem::size_of::<Self>() as u64;
 }
 
-/// Uniforme d'un groupe isolé (4 `vec4`, 64 octets).
+/// Uniforme d'un groupe isolé (5 `vec4`, 80 octets).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub(crate) struct GroupUniforms {
@@ -99,6 +101,8 @@ pub(crate) struct GroupUniforms {
     pub params: [f32; 4],
     /// `(a_masque, code_mode_fusion, 0, 0)`.
     pub flags: [f32; 4],
+    /// `(densité_masque, plume_masque, inversion_masque, 0)`.
+    pub mask_params: [f32; 4],
 }
 
 impl GroupUniforms {
@@ -106,7 +110,7 @@ impl GroupUniforms {
     pub const SIZE: u64 = std::mem::size_of::<Self>() as u64;
 }
 
-/// Uniforme d'un calque de réglage (4 `vec4`, 64 octets).
+/// Uniforme d'un calque de réglage (5 `vec4`, 80 octets).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub(crate) struct AdjustmentUniforms {
@@ -118,6 +122,8 @@ pub(crate) struct AdjustmentUniforms {
     pub params: [f32; 4],
     /// `(a_masque, code_mode_fusion, segments_lut, 0)`.
     pub flags: [f32; 4],
+    /// `(densité_masque, plume_masque, inversion_masque, 0)`.
+    pub mask_params: [f32; 4],
 }
 
 impl AdjustmentUniforms {
@@ -299,6 +305,7 @@ impl GpuPipelines {
                     texture_entry(1),
                     texture_entry(2),
                     texture_entry(3),
+                    texture_entry(4),
                 ],
             });
         let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -308,6 +315,7 @@ impl GpuPipelines {
                 texture_entry(1),
                 texture_entry(2),
                 texture_entry(3),
+                texture_entry(4),
             ],
         });
         let adjustment_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -317,6 +325,7 @@ impl GpuPipelines {
                 texture_entry(1),
                 texture_entry(2),
                 texture3d_entry(3),
+                texture_entry(4),
             ],
         });
         let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -598,6 +607,7 @@ pub(crate) fn create_uniform_buffer(device: &wgpu::Device, size: u64) -> wgpu::B
 }
 
 /// Crée un bind group de composition d'un calque.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn create_composition_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -605,6 +615,7 @@ pub(crate) fn create_composition_bind_group(
     backdrop: &wgpu::TextureView,
     content: &wgpu::TextureView,
     mask: &wgpu::TextureView,
+    clip: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     create_textured_bind_group(
         device,
@@ -614,10 +625,12 @@ pub(crate) fn create_composition_bind_group(
         backdrop,
         content,
         mask,
+        clip,
     )
 }
 
 /// Crée le bind group d'un groupe isolé (fond + cible interne + masque).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn create_group_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -625,6 +638,7 @@ pub(crate) fn create_group_bind_group(
     backdrop: &wgpu::TextureView,
     inner: &wgpu::TextureView,
     mask: &wgpu::TextureView,
+    clip: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     create_textured_bind_group(
         device,
@@ -634,9 +648,11 @@ pub(crate) fn create_group_bind_group(
         backdrop,
         inner,
         mask,
+        clip,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_textured_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -645,6 +661,7 @@ fn create_textured_bind_group(
     backdrop: &wgpu::TextureView,
     content: &wgpu::TextureView,
     mask: &wgpu::TextureView,
+    clip: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(label),
@@ -666,11 +683,16 @@ fn create_textured_bind_group(
                 binding: 3,
                 resource: wgpu::BindingResource::TextureView(mask),
             },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(clip),
+            },
         ],
     })
 }
 
 /// Crée le bind group d'un calque de réglage (fond + masque + LUT 3D).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn create_adjustment_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -678,6 +700,7 @@ pub(crate) fn create_adjustment_bind_group(
     backdrop: &wgpu::TextureView,
     mask: &wgpu::TextureView,
     lut: &wgpu::TextureView,
+    clip: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("pixelity adjustment bind group"),
@@ -698,6 +721,10 @@ pub(crate) fn create_adjustment_bind_group(
             wgpu::BindGroupEntry {
                 binding: 3,
                 resource: wgpu::BindingResource::TextureView(lut),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(clip),
             },
         ],
     })

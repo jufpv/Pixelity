@@ -65,10 +65,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppliedAdjustmentDto dco_decode_applied_adjustment_dto(dynamic raw);
 
   @protected
+  BevelDto dco_decode_bevel_dto(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
   AdjustmentInfoDto dco_decode_box_autoadd_adjustment_info_dto(dynamic raw);
+
+  @protected
+  BevelDto dco_decode_box_autoadd_bevel_dto(dynamic raw);
 
   @protected
   CropInfoDto dco_decode_box_autoadd_crop_info_dto(dynamic raw);
@@ -89,6 +95,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FillDto dco_decode_box_autoadd_fill_dto(dynamic raw);
 
   @protected
+  GlowDto dco_decode_box_autoadd_glow_dto(dynamic raw);
+
+  @protected
   LayerStyleDto dco_decode_box_autoadd_layer_style_dto(dynamic raw);
 
   @protected
@@ -102,6 +111,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RectDto dco_decode_box_autoadd_rect_dto(dynamic raw);
+
+  @protected
+  SatinDto dco_decode_box_autoadd_satin_dto(dynamic raw);
 
   @protected
   SelectionInfoDto dco_decode_box_autoadd_selection_info_dto(dynamic raw);
@@ -173,6 +185,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FrameDto dco_decode_frame_dto(dynamic raw);
 
   @protected
+  GlowDto dco_decode_glow_dto(dynamic raw);
+
+  @protected
   GradientStopDto dco_decode_gradient_stop_dto(dynamic raw);
 
   @protected
@@ -186,6 +201,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  InnerShadowDto dco_decode_inner_shadow_dto(dynamic raw);
 
   @protected
   LayerDto dco_decode_layer_dto(dynamic raw);
@@ -220,10 +238,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<EffectInstanceDto> dco_decode_list_effect_instance_dto(dynamic raw);
 
   @protected
+  List<FillDto> dco_decode_list_fill_dto(dynamic raw);
+
+  @protected
   List<GradientStopDto> dco_decode_list_gradient_stop_dto(dynamic raw);
 
   @protected
   List<HistoryEntryDto> dco_decode_list_history_entry_dto(dynamic raw);
+
+  @protected
+  List<InnerShadowDto> dco_decode_list_inner_shadow_dto(dynamic raw);
 
   @protected
   List<LayerDto> dco_decode_list_layer_dto(dynamic raw);
@@ -233,6 +257,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PathNodeDto> dco_decode_list_path_node_dto(dynamic raw);
+
+  @protected
+  List<PathStrokeDto> dco_decode_list_path_stroke_dto(dynamic raw);
 
   @protected
   List<PointDto> dco_decode_list_point_dto(dynamic raw);
@@ -256,6 +283,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RectDto> dco_decode_list_rect_dto(dynamic raw);
 
   @protected
+  List<StyleStrokeDto> dco_decode_list_style_stroke_dto(dynamic raw);
+
+  @protected
   List<SubpathDto> dco_decode_list_subpath_dto(dynamic raw);
 
   @protected
@@ -275,6 +305,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  BevelDto? dco_decode_opt_box_autoadd_bevel_dto(dynamic raw);
+
+  @protected
   CropInfoDto? dco_decode_opt_box_autoadd_crop_info_dto(dynamic raw);
 
   @protected
@@ -290,6 +323,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FillDto? dco_decode_opt_box_autoadd_fill_dto(dynamic raw);
 
   @protected
+  GlowDto? dco_decode_opt_box_autoadd_glow_dto(dynamic raw);
+
+  @protected
   LayerStyleDto? dco_decode_opt_box_autoadd_layer_style_dto(dynamic raw);
 
   @protected
@@ -297,6 +333,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RectDto? dco_decode_opt_box_autoadd_rect_dto(dynamic raw);
+
+  @protected
+  SatinDto? dco_decode_opt_box_autoadd_satin_dto(dynamic raw);
 
   @protected
   SelectionInfoDto? dco_decode_opt_box_autoadd_selection_info_dto(dynamic raw);
@@ -345,6 +384,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RendererDiagnosticsDto dco_decode_renderer_diagnostics_dto(dynamic raw);
+
+  @protected
+  SatinDto dco_decode_satin_dto(dynamic raw);
 
   @protected
   SelectionInfoDto dco_decode_selection_info_dto(dynamic raw);
@@ -458,12 +500,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BevelDto sse_decode_bevel_dto(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
   AdjustmentInfoDto sse_decode_box_autoadd_adjustment_info_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  BevelDto sse_decode_box_autoadd_bevel_dto(SseDeserializer deserializer);
 
   @protected
   CropInfoDto sse_decode_box_autoadd_crop_info_dto(
@@ -488,6 +536,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FillDto sse_decode_box_autoadd_fill_dto(SseDeserializer deserializer);
 
   @protected
+  GlowDto sse_decode_box_autoadd_glow_dto(SseDeserializer deserializer);
+
+  @protected
   LayerStyleDto sse_decode_box_autoadd_layer_style_dto(
     SseDeserializer deserializer,
   );
@@ -509,6 +560,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RectDto sse_decode_box_autoadd_rect_dto(SseDeserializer deserializer);
+
+  @protected
+  SatinDto sse_decode_box_autoadd_satin_dto(SseDeserializer deserializer);
 
   @protected
   SelectionInfoDto sse_decode_box_autoadd_selection_info_dto(
@@ -598,6 +652,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FrameDto sse_decode_frame_dto(SseDeserializer deserializer);
 
   @protected
+  GlowDto sse_decode_glow_dto(SseDeserializer deserializer);
+
+  @protected
   GradientStopDto sse_decode_gradient_stop_dto(SseDeserializer deserializer);
 
   @protected
@@ -611,6 +668,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  InnerShadowDto sse_decode_inner_shadow_dto(SseDeserializer deserializer);
 
   @protected
   LayerDto sse_decode_layer_dto(SseDeserializer deserializer);
@@ -655,12 +715,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<FillDto> sse_decode_list_fill_dto(SseDeserializer deserializer);
+
+  @protected
   List<GradientStopDto> sse_decode_list_gradient_stop_dto(
     SseDeserializer deserializer,
   );
 
   @protected
   List<HistoryEntryDto> sse_decode_list_history_entry_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<InnerShadowDto> sse_decode_list_inner_shadow_dto(
     SseDeserializer deserializer,
   );
 
@@ -674,6 +742,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PathNodeDto> sse_decode_list_path_node_dto(SseDeserializer deserializer);
+
+  @protected
+  List<PathStrokeDto> sse_decode_list_path_stroke_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<PointDto> sse_decode_list_point_dto(SseDeserializer deserializer);
@@ -699,6 +772,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RectDto> sse_decode_list_rect_dto(SseDeserializer deserializer);
 
   @protected
+  List<StyleStrokeDto> sse_decode_list_style_stroke_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SubpathDto> sse_decode_list_subpath_dto(SseDeserializer deserializer);
 
   @protected
@@ -720,6 +798,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  BevelDto? sse_decode_opt_box_autoadd_bevel_dto(SseDeserializer deserializer);
+
+  @protected
   CropInfoDto? sse_decode_opt_box_autoadd_crop_info_dto(
     SseDeserializer deserializer,
   );
@@ -739,6 +820,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FillDto? sse_decode_opt_box_autoadd_fill_dto(SseDeserializer deserializer);
 
   @protected
+  GlowDto? sse_decode_opt_box_autoadd_glow_dto(SseDeserializer deserializer);
+
+  @protected
   LayerStyleDto? sse_decode_opt_box_autoadd_layer_style_dto(
     SseDeserializer deserializer,
   );
@@ -750,6 +834,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RectDto? sse_decode_opt_box_autoadd_rect_dto(SseDeserializer deserializer);
+
+  @protected
+  SatinDto? sse_decode_opt_box_autoadd_satin_dto(SseDeserializer deserializer);
 
   @protected
   SelectionInfoDto? sse_decode_opt_box_autoadd_selection_info_dto(
@@ -812,6 +899,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RendererDiagnosticsDto sse_decode_renderer_diagnostics_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SatinDto sse_decode_satin_dto(SseDeserializer deserializer);
 
   @protected
   SelectionInfoDto sse_decode_selection_info_dto(SseDeserializer deserializer);
@@ -950,11 +1040,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bevel_dto(BevelDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_adjustment_info_dto(
     AdjustmentInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bevel_dto(
+    BevelDto self,
     SseSerializer serializer,
   );
 
@@ -986,6 +1085,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_fill_dto(FillDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_glow_dto(GlowDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_layer_style_dto(
     LayerStyleDto self,
     SseSerializer serializer,
@@ -1011,6 +1113,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_rect_dto(RectDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_satin_dto(
+    SatinDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_selection_info_dto(
@@ -1118,6 +1226,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_frame_dto(FrameDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_glow_dto(GlowDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_gradient_stop_dto(
     GradientStopDto self,
     SseSerializer serializer,
@@ -1137,6 +1248,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_inner_shadow_dto(
+    InnerShadowDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_layer_dto(LayerDto self, SseSerializer serializer);
@@ -1187,6 +1304,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_fill_dto(List<FillDto> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_gradient_stop_dto(
     List<GradientStopDto> self,
     SseSerializer serializer,
@@ -1195,6 +1315,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_history_entry_dto(
     List<HistoryEntryDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_inner_shadow_dto(
+    List<InnerShadowDto> self,
     SseSerializer serializer,
   );
 
@@ -1210,6 +1336,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_path_node_dto(
     List<PathNodeDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_path_stroke_dto(
+    List<PathStrokeDto> self,
     SseSerializer serializer,
   );
 
@@ -1247,6 +1379,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_rect_dto(List<RectDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_style_stroke_dto(
+    List<StyleStrokeDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_subpath_dto(
     List<SubpathDto> self,
     SseSerializer serializer,
@@ -1274,6 +1412,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bevel_dto(
+    BevelDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_crop_info_dto(
     CropInfoDto? self,
     SseSerializer serializer,
@@ -1298,6 +1442,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_glow_dto(
+    GlowDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_layer_style_dto(
     LayerStyleDto? self,
     SseSerializer serializer,
@@ -1312,6 +1462,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_rect_dto(
     RectDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_satin_dto(
+    SatinDto? self,
     SseSerializer serializer,
   );
 
@@ -1389,6 +1545,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     RendererDiagnosticsDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_satin_dto(SatinDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_selection_info_dto(

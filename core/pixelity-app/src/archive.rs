@@ -1,13 +1,13 @@
 //! Archive documentaire échangeable avec les adaptateurs d'E/S (M6).
 //!
 //! Représentation pure, sans dépendance de sérialisation : `pixelity-io`
-//! l'encode dans le conteneur `.imgn` et la journalise dans le WAL. Elle
+//! l'encode dans le conteneur natif `.pixelity` (schéma hérité `.imgn`) et la journalise dans le WAL. Elle
 //! contient tout l'état d'édition nécessaire à un aller-retour sans perte
 //! (calques, contenu COW, masques, réglages, contrôles, recadrage, sélection,
 //! profil, dimensions source), à l'exclusion de la pile d'historique et des
 //! préférences d'interface. Les préférences persistantes sont décrites par
 //! [`PersistedPreferences`] et stockées dans un fichier de configuration JSON
-//! associé (voir `pixelity-io::imgn`), sans modifier le schéma `.imgn` existant.
+//! associé (voir `pixelity-io::pixelity`), sans modifier le schéma `.imgn` existant.
 
 use std::sync::Arc;
 
@@ -18,7 +18,7 @@ use pixelity_core::{
 /// État documentaire complet sérialisable d'une session.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionArchive {
-    /// Version de schéma du format `.imgn` (ex. `1`).
+    /// Version de schéma du format `.pixelity` (ex. `1`).
     pub schema_version: u32,
     /// Document ouvert, s'il y en a un.
     pub document: Option<Document>,

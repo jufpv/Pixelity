@@ -13,10 +13,11 @@ use std::collections::BTreeSet;
 
 use pixelity_app::demo;
 use pixelity_core::{
-    compare_images, compose_document, descriptor, AdjustmentInfo, AdjustmentOp, Affine, BlendMode,
-    ColorProfile, ContentMap, ControlStore, DocModel, DropShadow, EffectInstance, Fill, FillRule,
-    Layer, LayerKind, LayerStyle, PathNode, PathStroke, Rect, Rgba8, StrokePosition, StyleStroke,
-    Subpath, TextData, TileGrid, Vec2, VectorData, VectorPath, Viewport,
+    compare_images, compose_document, descriptor, AdjustmentInfo, AdjustmentOp, Affine, Bevel,
+    BlendMode, ColorProfile, ContentMap, ControlStore, DocModel, DropShadow, EffectInstance, Fill,
+    FillRule, Glow, GradientStop, InnerShadow, Layer, LayerKind, LayerStyle, PathNode, PathStroke,
+    Rect, Rgba8, Satin, StrokePosition, StyleStroke, Subpath, TextData, TileGrid, Vec2, VectorData,
+    VectorPath, Viewport,
 };
 use pixelity_render_cpu::CpuRenderer;
 use pixelity_render_gpu::{GpuError, GpuRenderer};
@@ -219,6 +220,8 @@ fn solid_vector(path: VectorPath, color: Rgba8) -> VectorData {
         fill: Some(Fill::Solid(color)),
         stroke: None,
         fill_rule: FillRule::NonZero,
+        fills: Vec::new(),
+        strokes: Vec::new(),
     }
 }
 
@@ -381,6 +384,405 @@ fn parite_masque_alpha_gradient() {
     let expected = compose_document(&doc);
     let actual = renderer.render_document(&doc).expect("rendu GPU");
     assert_parity(&expected, &actual, "masque alpha");
+}
+
+#[test]
+fn parite_opacite_remplissage_et_parametres_masque() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (64, 64);
+    let backdrop = grid(width, height, |_, _| Rgba8::rgb(18, 52, 96));
+    let foreground = grid(width, height, |x, y| {
+        Rgba8::new((40 + x * 3) as u8, (210 - y * 2) as u8, 120, 255)
+    });
+    let mask = grid(width, height, |x, y| {
+        let value = ((x * 255 / width) + (y * 128 / height)).min(255) as u8;
+        Rgba8::new(value, value, value, 255)
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+    content.set_raster("source", Arc::clone(&foreground));
+    content.set_mask("source", Arc::clone(&mask));
+    let mut source = raster_layer("source");
+    source.fill_opacity = 0.6;
+    source.mask_density = 0.7;
+    source.mask_feather = 1.5;
+    source.mask_inverted = true;
+    let layers = [source, raster_layer("fond")];
+    let doc = document(width, height, &layers, &content);
+
+    let expected = compose_document(&doc);
+    let actual = renderer.render_document(&doc).expect("rendu GPU");
+    assert_parity(&expected, &actual, "opacité de remplissage et masque PSD");
+}
+
+fn vector_mask_rect(x: f32, y: f32, width: f32, height: f32) -> VectorData {
+    VectorData {
+        shape: None,
+        path: rect_path(x, y, width, height),
+        fill: None,
+        stroke: None,
+        fill_rule: FillRule::NonZero,
+        fills: Vec::new(),
+        strokes: Vec::new(),
+    }
+}
+
+#[test]
+fn parite_fill_opacity_avec_styles_effets_fill_et_clipping() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (96, 72);
+
+    // Cas 1 : calque raster stylé (contour + ombre) avec effet non destructif
+    // et fill_opacity intermédiaire. L'asset CPU pré-atténue le contenu avant
+    // style/effet ; le GPU ne doit pas réappliquer fill_opacity une seconde
+    // fois (uniforme à 1 pour les nœuds dont l'asset est préparé).
+    let backdrop = grid(width, height, |x, y| {
+        Rgba8::new((24 + x) as u8, (40 + y * 2) as u8, 96, 255)
+    });
+    let shape = grid(width, height, |x, y| {
+        if (18..58).contains(&x) && (14..46).contains(&y) {
+            Rgba8::new((200 + x) as u8, 90, 40, 230)
+        } else {
+            Rgba8::TRANSPARENT
+        }
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+    content.set_raster("forme", Arc::clone(&shape));
+
+    let style = LayerStyle {
+        stroke: Some(StyleStroke {
+            color: Rgba8::rgb(250, 220, 40),
+            width: 4.0,
+            position: StrokePosition::Outside,
+        }),
+        shadows: vec![DropShadow {
+            color: Rgba8::new(0, 0, 0, 190),
+            offset_x: 9.0,
+            offset_y: 7.0,
+            blur: 2.0,
+            spread: 0.0,
+        }],
+        fill: None,
+
+        ..LayerStyle::default()
+    };
+    let mut controls = ControlStore::new();
+    controls.set_number("effect:fx-post", "levels", 5.0);
+    let styled = Layer::new("forme", "Forme stylée", LayerKind::Raster)
+        .with_styles(style.clone())
+        .with_effects(vec![EffectInstance::new("fx-post", "posterize")])
+        .with_fill_opacity(0.55);
+    let doc = DocModel::from_layers(width, height, &[styled, raster_layer("fond")], &content, 51)
+        .with_effect_controls(controls);
+    let expected = cpu_frame(&doc);
+    let actual = renderer.render_document(&doc).expect("rendu GPU stylé");
+    assert_parity(&expected, &actual, "fill_opacity + style + effet");
+
+    // Cas 2 : calque Fill stylé avec masque vectoriel et fill_opacity.
+    let fill_mask = VectorData {
+        shape: None,
+        path: rect_path(14.0, 12.0, 36.0, 28.0),
+        fill: None,
+        stroke: None,
+        fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
+    };
+    let fill_layer = Layer::new("remplir", "Remplissage", LayerKind::Fill)
+        .with_fill(Fill::Solid(Rgba8::rgb(50, 190, 110)))
+        .with_vector_mask(fill_mask)
+        .with_styles(style.clone())
+        .with_fill_opacity(0.5);
+    let fill_layers = vec![fill_layer, raster_layer("fond")];
+    let mut fill_content = ContentMap::new();
+    fill_content.set_raster("fond", Arc::clone(&backdrop));
+    let fill_doc = DocModel::from_layers(width, height, &fill_layers, &fill_content, 52);
+    let expected = cpu_frame(&fill_doc);
+    let actual = renderer.render_document(&fill_doc).expect("rendu GPU Fill");
+    assert_parity(&expected, &actual, "fill_opacity + calque Fill stylé");
+
+    // Cas 3 : grappe écrêtée dans un groupe isolé, base stylée avec
+    // fill_opacity (l'alpha de la base écrêtée doit refléter le contenu
+    // atténué) et calque écrêté au-dessus.
+    let clipped_content = grid(width, height, |x, y| {
+        if (x / 5 + y / 5) % 2 == 0 {
+            Rgba8::new(240, 80, (40 + y * 2) as u8, 190)
+        } else {
+            Rgba8::TRANSPARENT
+        }
+    });
+    let mut clipped = Layer::new("ecrante", "Écrêté", LayerKind::Raster);
+    clipped.depth = 1;
+    clipped.clipping = true;
+    let mut base = Layer::new("base", "Base", LayerKind::Raster)
+        .with_styles(style)
+        .with_fill_opacity(0.6);
+    base.depth = 1;
+    let mut group = Layer::new("grp", "Groupe isolé", LayerKind::Group);
+    group.opacity = 0.8;
+    let mut clip_content = ContentMap::new();
+    clip_content.set_raster("fond", Arc::clone(&backdrop));
+    clip_content.set_raster("base", Arc::clone(&shape));
+    clip_content.set_raster("ecrante", clipped_content);
+    let clip_layers = [group, clipped, base, raster_layer("fond")];
+    let clip_doc = DocModel::from_layers(width, height, &clip_layers, &clip_content, 53);
+    let expected = cpu_frame(&clip_doc);
+    let actual = renderer
+        .render_document(&clip_doc)
+        .expect("rendu GPU clipping fill_opacity");
+    assert_parity(&expected, &actual, "fill_opacity + style + clipping/groupe");
+}
+
+#[test]
+fn parite_masque_vectoriel_calque_et_parametres() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (64, 64);
+    let backdrop = grid(width, height, |_, _| Rgba8::rgb(18, 52, 96));
+    let foreground = grid(width, height, |x, y| {
+        Rgba8::new((40 + x * 3) as u8, (210 - y * 2) as u8, 120, 255)
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+    content.set_raster("source", Arc::clone(&foreground));
+    let mut source =
+        raster_layer("source").with_vector_mask(vector_mask_rect(16.0, 12.0, 32.0, 24.0));
+    source.mask_density = 0.7;
+    source.mask_feather = 1.5;
+    source.mask_inverted = true;
+    let layers = [source, raster_layer("fond")];
+    let doc = document(width, height, &layers, &content);
+
+    let expected = cpu_frame(&doc);
+    let actual = renderer.render_document(&doc).expect("rendu GPU");
+    assert_parity(&expected, &actual, "masque vectoriel calque + paramètres");
+}
+
+#[test]
+fn parite_masque_vectoriel_groupe() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (64, 64);
+    let child_content = grid(width, height, |x, y| {
+        Rgba8::new((220 - x) as u8, (60 + y) as u8, 140, 255)
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("enfant", Arc::clone(&child_content));
+    let mut group = Layer::new("groupe", "Groupe masqué", LayerKind::Group)
+        .with_vector_mask(vector_mask_rect(12.0, 8.0, 40.0, 32.0));
+    group.mask_feather = 1.0;
+    let child = Layer::new("enfant", "Enfant", LayerKind::Raster).with_depth(1);
+    let doc = document(width, height, &[group, child], &content);
+
+    let expected = cpu_frame(&doc);
+    let actual = renderer.render_document(&doc).expect("rendu GPU");
+    assert_parity(&expected, &actual, "masque vectoriel groupe");
+}
+
+#[test]
+fn parite_masque_vectoriel_combine_et_desactive() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (64, 64);
+    let foreground = grid(width, height, |x, y| {
+        Rgba8::new((30 + x * 2) as u8, (90 + y * 2) as u8, 200, 255)
+    });
+    let bitmap = grid(width, height, |x, _| {
+        let value = (x * 4).min(255) as u8;
+        Rgba8::new(255 - value, 255 - value, 255 - value, 255)
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("combine", Arc::clone(&foreground));
+    content.set_mask("combine", bitmap);
+    content.set_raster("desactive", Arc::clone(&foreground));
+
+    let combine = raster_layer("combine").with_vector_mask(vector_mask_rect(8.0, 8.0, 48.0, 48.0));
+    let mut desactive =
+        raster_layer("desactive").with_vector_mask(vector_mask_rect(8.0, 8.0, 48.0, 48.0));
+    desactive.mask_disabled = true;
+    desactive.opacity = 0.5;
+    let doc = document(width, height, &[desactive, combine], &content);
+
+    let expected = cpu_frame(&doc);
+    let actual = renderer.render_document(&doc).expect("rendu GPU");
+    assert_parity(&expected, &actual, "masque vectoriel combiné + désactivé");
+}
+
+#[test]
+fn parite_reglages_psd_courbes_et_niveaux() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (64, 48);
+    let mire = grid(width, height, |x, y| {
+        Rgba8::new(
+            (20 + x * 3) as u8,
+            (40 + y * 4) as u8,
+            ((x + y) * 2 % 255) as u8,
+            255,
+        )
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("mire", Arc::clone(&mire));
+    let layers = [
+        Layer::new("adj-curves", "Courbes PSD", LayerKind::Adjustment),
+        Layer::new("adj-levels", "Niveaux PSD", LayerKind::Adjustment),
+        raster_layer("mire"),
+    ];
+    let adjustments = vec![
+        (
+            "adj-curves".to_string(),
+            adjustment_op("curves", "adj:curves", |controls| {
+                controls.set_choice("adj:curves", "interpolation", "Monotone");
+                for (index, (x, y)) in [(0.0, 0.0), (0.5, 0.56), (1.0, 1.0)].iter().enumerate() {
+                    controls.set_number("adj:curves", &format!("psd.curves.rgb.{index}.x"), *x);
+                    controls.set_number("adj:curves", &format!("psd.curves.rgb.{index}.y"), *y);
+                }
+                for (index, (x, y)) in [(0.0, 0.02), (1.0, 0.98)].iter().enumerate() {
+                    controls.set_number("adj:curves", &format!("psd.curves.red.{index}.x"), *x);
+                    controls.set_number("adj:curves", &format!("psd.curves.red.{index}.y"), *y);
+                }
+            }),
+        ),
+        (
+            "adj-levels".to_string(),
+            adjustment_op("levels", "adj:levels", |controls| {
+                controls.set_number("adj:levels", "psd.levels.rgb.inBlack", 0.02);
+                controls.set_number("adj:levels", "psd.levels.rgb.inWhite", 0.98);
+                controls.set_number("adj:levels", "psd.levels.green.gamma", 1.15);
+                controls.set_number("adj:levels", "psd.levels.blue.outWhite", 0.92);
+            }),
+        ),
+    ];
+    let doc = adjustment_document(width, height, &layers, &content, &adjustments, 3);
+    let expected = compose_document(&doc);
+    let actual = renderer.render_document(&doc).expect("rendu GPU");
+    assert_parity(&expected, &actual, "courbes et niveaux PSD");
+}
+
+#[test]
+fn parite_etalonnage_et_noir_et_blanc_psd() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (64, 48);
+    let mire = grid(width, height, |x, y| {
+        Rgba8::new(
+            (40 + x * 3) as u8,
+            (60 + y * 3) as u8,
+            (90 + (x + y)) as u8,
+            255,
+        )
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("mire", Arc::clone(&mire));
+    let layers = [
+        Layer::new("adj-balance", "Étalonnage PSD", LayerKind::Adjustment),
+        Layer::new("adj-bw", "Noir et blanc PSD", LayerKind::Adjustment),
+        raster_layer("mire"),
+    ];
+    let adjustments = vec![
+        (
+            "adj-balance".to_string(),
+            adjustment_op("colorBalance", "adj:balance", |controls| {
+                controls.set_number("adj:balance", "psd.colorBalance.shadows.cyanRed", 0.15);
+                controls.set_number(
+                    "adj:balance",
+                    "psd.colorBalance.midtones.magentaGreen",
+                    -0.1,
+                );
+                controls.set_number(
+                    "adj:balance",
+                    "psd.colorBalance.highlights.yellowBlue",
+                    0.12,
+                );
+            }),
+        ),
+        (
+            "adj-bw".to_string(),
+            adjustment_op("monochrome", "adj:bw", |controls| {
+                controls.set_number("adj:bw", "psd.bw.red", 0.15);
+                controls.set_number("adj:bw", "psd.bw.blue", -0.12);
+                controls.set_number("adj:bw", "psd.bw.green", 0.08);
+            }),
+        ),
+    ];
+    let doc = adjustment_document(width, height, &layers, &content, &adjustments, 4);
+    let expected = compose_document(&doc);
+    let actual = renderer.render_document(&doc).expect("rendu GPU");
+    assert_parity(&expected, &actual, "étalonnage et noir et blanc PSD");
+}
+
+#[test]
+fn parite_calques_de_remplissage_et_masques_vectoriels() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (64, 48);
+    let mut content = ContentMap::new();
+    content.set_raster(
+        "fond",
+        grid(width, height, |x, y| {
+            Rgba8::rgb((30 + x * 2) as u8, (60 + y * 2) as u8, 120)
+        }),
+    );
+    let gradient = Fill::LinearGradient {
+        start: Vec2::new(16.0, 12.0),
+        end: Vec2::new(48.0, 36.0),
+        stops: vec![
+            pixelity_core::GradientStop {
+                offset: 0.0,
+                color: Rgba8::rgb(250, 80, 30),
+            },
+            pixelity_core::GradientStop {
+                offset: 1.0,
+                color: Rgba8::new(30, 90, 240, 180),
+            },
+        ],
+    };
+    let mask = VectorData {
+        shape: None,
+        path: rect_path(16.0, 12.0, 32.0, 24.0),
+        fill: None,
+        stroke: None,
+        fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
+    };
+    let layers = [
+        Layer::new("fill", "Remplissage dégradé", LayerKind::Fill)
+            .with_fill(gradient)
+            .with_vector_mask(mask)
+            .with_clipping(false),
+        Layer::new("uni", "Aplat", LayerKind::Fill)
+            .with_fill(Fill::Solid(Rgba8::new(20, 180, 120, 120))),
+        raster_layer("fond"),
+    ];
+    let doc = DocModel::from_layers_with_render(
+        width,
+        height,
+        width,
+        height,
+        Affine::IDENTITY,
+        ColorProfile::Srgb,
+        &layers,
+        &content,
+        &[],
+        5,
+    );
+    let expected = cpu_frame(&doc);
+    let actual = renderer.render_document(&doc).expect("rendu GPU");
+    assert_parity(&expected, &actual, "calques de remplissage");
 }
 
 #[test]
@@ -550,6 +952,207 @@ fn parite_tous_les_modes_de_fusion() {
             .unwrap_or_else(|error| panic!("mode {} : {error}", mode.id()));
         assert_parity(&expected, &actual, &format!("fusion {}", mode.id()));
     }
+}
+
+#[test]
+fn parite_clipping_calques_et_groupes() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (64, 48);
+    let backdrop = grid(width, height, |x, y| {
+        Rgba8::new(
+            (24 + x * 3) as u8,
+            (40 + y * 4) as u8,
+            (90 + ((x + y) * 2) % 120) as u8,
+            255,
+        )
+    });
+    let base = grid(width, height, |x, y| {
+        let dx = x as f32 - 30.0;
+        let dy = y as f32 - 24.0;
+        if dx * dx + dy * dy <= 17.0 * 17.0 {
+            Rgba8::new((60 + x * 3) as u8, (180 + y) as u8, 70, 210)
+        } else if (10..20).contains(&x) && (30..44).contains(&y) {
+            Rgba8::new(220, 90, 40, 150)
+        } else {
+            Rgba8::TRANSPARENT
+        }
+    });
+    let base_mask = grid(width, height, |x, y| {
+        let value = (120 + (x * 100 / width) + (y * 35 / height)).min(255) as u8;
+        Rgba8::new(value, value, value, 255)
+    });
+    let clip_low = grid(width, height, |x, y| {
+        let alpha = if (x + y) % 5 == 0 { 0 } else { 200u8 };
+        Rgba8::new((x * 4) as u8, (200 + y) as u8, 120, alpha)
+    });
+    let clip_high = grid(width, height, |x, y| {
+        if (x / 4 + y / 4) % 2 == 0 {
+            Rgba8::new(240, 100, (60 + y * 4) as u8, 170)
+        } else {
+            Rgba8::TRANSPARENT
+        }
+    });
+    let clip_alt = grid(width, height, |x, y| {
+        Rgba8::new(
+            (110 + x * 2) as u8,
+            70,
+            (220 + y) as u8,
+            if y < 8 { 0 } else { 190 },
+        )
+    });
+    let child_a = grid(width, height, |x, y| {
+        if x < 10 || y < 6 {
+            Rgba8::TRANSPARENT
+        } else {
+            Rgba8::new(230, (80 + x) as u8, (40 + y * 2) as u8, 160)
+        }
+    });
+    let child_b = grid(width, height, |x, y| {
+        if (x + y) % 3 == 0 {
+            Rgba8::new(30, 190, 220, 180)
+        } else {
+            Rgba8::TRANSPARENT
+        }
+    });
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+    content.set_raster("base", Arc::clone(&base));
+    content.set_mask("base", Arc::clone(&base_mask));
+    content.set_raster("clip_low", Arc::clone(&clip_low));
+    content.set_raster("clip_high", Arc::clone(&clip_high));
+    content.set_raster("clip_alt", Arc::clone(&clip_alt));
+    content.set_raster("child_a", Arc::clone(&child_a));
+    content.set_raster("child_b", Arc::clone(&child_b));
+
+    // Cas 1 : base + deux calques écrêtés (dont un transformé et un en mode
+    // Produit) au-dessus d'un fond, avec masque et opacité sur la base.
+    let mut base_layer = raster_layer("base");
+    base_layer.opacity = 0.85;
+    let mut clip_low_layer = raster_layer("clip_low");
+    clip_low_layer.clipping = true;
+    clip_low_layer.transform = Affine::translation(2.5, -1.0);
+    let mut clip_high_layer = raster_layer("clip_high");
+    clip_high_layer.clipping = true;
+    clip_high_layer.blend = BlendMode::Multiply.label().to_string();
+    let doc = document(
+        width,
+        height,
+        &[
+            clip_high_layer,
+            clip_low_layer,
+            base_layer,
+            raster_layer("fond"),
+        ],
+        &content,
+    );
+    let expected = cpu_frame(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("rendu GPU clipping simple");
+    assert_parity(&expected, &actual, "clipping calques simples");
+    let cached = renderer
+        .render_viewport_cached(
+            &doc,
+            &RenderRequest {
+                viewport: Viewport::fit(width, height, width, height),
+                dirty: Vec::new(),
+            },
+        )
+        .expect("rendu GPU clipping canevas résident");
+    assert_parity(&expected, &cached, "clipping calques canevas résident");
+
+    // Cas 2 : grappe écrêtée interne à un groupe isolé (opacité < 1).
+    let mut group = Layer::new("grp", "Groupe écrêté", LayerKind::Group);
+    group.opacity = 0.9;
+    let mut inner_high = raster_layer("clip_high");
+    inner_high.depth = 1;
+    inner_high.clipping = true;
+    let mut inner_low = raster_layer("clip_low");
+    inner_low.depth = 1;
+    inner_low.clipping = true;
+    let mut inner_base = raster_layer("base");
+    inner_base.depth = 1;
+    let doc = document(
+        width,
+        height,
+        &[
+            group,
+            inner_high,
+            inner_low,
+            inner_base,
+            raster_layer("fond"),
+        ],
+        &content,
+    );
+    let expected = cpu_frame(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("rendu GPU clipping dans groupe isolé");
+    assert_parity(&expected, &actual, "clipping grappe dans groupe isolé");
+
+    // Cas 3 : groupe isolé entier écrêté par la base inférieure ; l'écrêtage
+    // s'applique à chacun de ses enfants comme côté CPU.
+    let mut clipped_group = Layer::new("grp_outer", "Groupe écrêté", LayerKind::Group);
+    clipped_group.opacity = 0.85;
+    clipped_group.clipping = true;
+    let mut group_child_b = raster_layer("child_b");
+    group_child_b.depth = 1;
+    let mut group_child_a = raster_layer("child_a");
+    group_child_a.depth = 1;
+    group_child_a.blend = BlendMode::Screen.label().to_string();
+    let doc = document(
+        width,
+        height,
+        &[
+            clipped_group,
+            group_child_b,
+            group_child_a,
+            raster_layer("base"),
+            raster_layer("fond"),
+        ],
+        &content,
+    );
+    let expected = cpu_frame(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("rendu GPU groupe écrêté");
+    assert_parity(&expected, &actual, "clipping groupe isolé écrêté");
+
+    // Cas 4 : groupe aplati comme base de grappe et autre groupe aplati
+    // écrêté au-dessus.
+    let mut flat_clip = Layer::new("flat_clip", "Groupe aplati écrêté", LayerKind::Group);
+    flat_clip.clipping = true;
+    let mut flat_clip_a = raster_layer("clip_high");
+    flat_clip_a.depth = 1;
+    let mut flat_clip_b = raster_layer("clip_alt");
+    flat_clip_b.depth = 1;
+    let flat_base = Layer::new("flat_base", "Groupe aplati base", LayerKind::Group);
+    let mut flat_base_a = raster_layer("base");
+    flat_base_a.depth = 1;
+    let mut flat_base_b = raster_layer("child_a");
+    flat_base_b.depth = 1;
+    flat_base_b.opacity = 0.6;
+    let doc = document(
+        width,
+        height,
+        &[
+            flat_clip,
+            flat_clip_a,
+            flat_clip_b,
+            flat_base,
+            flat_base_a,
+            flat_base_b,
+            raster_layer("fond"),
+        ],
+        &content,
+    );
+    let expected = cpu_frame(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("rendu GPU groupes aplatis écrêtés");
+    assert_parity(&expected, &actual, "clipping groupes aplatis");
 }
 
 #[test]
@@ -746,8 +1349,13 @@ fn parite_texte_vecteur_styles_et_effets() {
             dash: Vec::new(),
 
             gradient: None,
+
+            opacity: 1.0,
         }),
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     let styles = LayerStyle {
         stroke: Some(StyleStroke {
@@ -763,6 +1371,8 @@ fn parite_texte_vecteur_styles_et_effets() {
             spread: 0.0,
         }],
         fill: None,
+
+        ..LayerStyle::default()
     };
     let mut vector_layer = Layer::new("vec", "Forme", LayerKind::Vector)
         .with_vector(vector)
@@ -792,6 +1402,8 @@ fn parite_texte_vecteur_styles_et_effets() {
             }),
             shadows: Vec::new(),
             fill: Some(Fill::Solid(Rgba8::new(255, 120, 20, 120))),
+
+            ..LayerStyle::default()
         })
         .with_effects(vec![EffectInstance::new("fx-gauss", "gaussian")]);
     vector_layer.opacity = 0.95;
@@ -966,6 +1578,8 @@ fn deplacement_de_calque_entre_deux_frames_garde_les_assets_et_les_pixels() {
             }),
             shadows: Vec::new(),
             fill: None,
+
+            ..LayerStyle::default()
         });
     shape.transform = Affine::translation(20.0, 10.0);
     let make_doc = |transform: Affine, revision: u64| {
@@ -1647,4 +2261,197 @@ fn hsv_to_rgb(hue: f32, saturation: f32, value: f32) -> (f32, f32, f32) {
         _ => (c, 0.0, x),
     };
     (r + m, g + m, b + m)
+}
+
+#[test]
+fn parite_styles_etendus() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (128, 96);
+    let backdrop = grid(width, height, |x, y| {
+        Rgba8::new((18 + x) as u8, (26 + y) as u8, 52, 255)
+    });
+    let shape = grid(width, height, |x, y| {
+        if (18..82).contains(&x) && (14..72).contains(&y) {
+            Rgba8::new((180 + x / 2) as u8, 86, 64, 235)
+        } else {
+            Rgba8::TRANSPARENT
+        }
+    });
+    let style = LayerStyle {
+        stroke: Some(StyleStroke {
+            color: Rgba8::rgb(250, 220, 40),
+            width: 3.0,
+            position: StrokePosition::Outside,
+        }),
+        strokes: vec![
+            StyleStroke {
+                color: Rgba8::rgb(250, 220, 40),
+                width: 3.0,
+                position: StrokePosition::Outside,
+            },
+            StyleStroke {
+                color: Rgba8::rgb(90, 240, 170),
+                width: 2.0,
+                position: StrokePosition::Inside,
+            },
+        ],
+        shadows: vec![DropShadow {
+            color: Rgba8::new(0, 0, 0, 150),
+            offset_x: 6.0,
+            offset_y: 5.0,
+            blur: 4.0,
+            spread: 0.0,
+        }],
+        fill: Some(Fill::LinearGradient {
+            start: Vec2::new(18.0, 14.0),
+            end: Vec2::new(82.0, 72.0),
+            stops: vec![
+                GradientStop {
+                    offset: 0.0,
+                    color: Rgba8::new(255, 120, 80, 140),
+                },
+                GradientStop {
+                    offset: 1.0,
+                    color: Rgba8::new(60, 130, 255, 120),
+                },
+            ],
+        }),
+        inner_shadows: vec![InnerShadow {
+            color: Rgba8::new(0, 0, 0, 180),
+            offset_x: 4.0,
+            offset_y: 3.0,
+            blur: 3.0,
+            spread: 1.0,
+        }],
+        outer_glow: Some(Glow {
+            color: Rgba8::new(255, 190, 40, 190),
+            blur: 8.0,
+            spread: 1.0,
+        }),
+        inner_glow: Some(Glow {
+            color: Rgba8::new(80, 220, 255, 160),
+            blur: 6.0,
+            spread: 2.0,
+        }),
+        bevel: Some(Bevel {
+            size: 5.0,
+            angle_degrees: 135.0,
+            altitude: 40.0,
+            soften: 1.0,
+            highlight_color: Rgba8::new(255, 255, 255, 200),
+            shadow_color: Rgba8::new(0, 0, 0, 190),
+        }),
+        satin: Some(Satin {
+            color: Rgba8::new(240, 220, 255, 130),
+            angle_degrees: 35.0,
+            distance: 5.0,
+            size: 9.0,
+            blur: 3.0,
+        }),
+    };
+    let styled = Layer::new("forme", "Forme étendue", LayerKind::Raster)
+        .with_styles(style)
+        .with_fill_opacity(0.85);
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+    content.set_raster("forme", Arc::clone(&shape));
+    let layers = [styled, raster_layer("fond")];
+    let mut doc = document(width, height, &layers, &content);
+    doc.revision = 61;
+
+    let expected = cpu_frame(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("rendu GPU styles étendus");
+    assert_parity(&expected, &actual, "styles étendus combinés");
+}
+
+#[test]
+fn parite_vecteurs_enrichis() {
+    let Some(mut renderer) = gpu_or_skip() else {
+        return;
+    };
+    let (width, height) = (128, 96);
+    let backdrop = grid(width, height, |x, y| {
+        if (x / 8 + y / 8) % 2 == 0 {
+            Rgba8::rgb(20, 28, 44)
+        } else {
+            Rgba8::rgb(42, 52, 74)
+        }
+    });
+
+    let first_stroke = PathStroke {
+        color: Rgba8::rgb(245, 235, 210),
+        width: 8.0,
+        cap: pixelity_core::LineCap::Round,
+        join: pixelity_core::LineJoin::Round,
+        dash: Vec::new(),
+        gradient: None,
+        opacity: 0.55,
+    };
+    let second_stroke = PathStroke {
+        color: Rgba8::rgb(255, 255, 255),
+        width: 3.0,
+        cap: pixelity_core::LineCap::Butt,
+        join: pixelity_core::LineJoin::Miter,
+        dash: vec![8.0, 4.0],
+        gradient: Some(Fill::LinearGradient {
+            start: Vec2::new(18.0, 16.0),
+            end: Vec2::new(110.0, 80.0),
+            stops: vec![
+                GradientStop {
+                    offset: 0.0,
+                    color: Rgba8::rgb(255, 90, 60),
+                },
+                GradientStop {
+                    offset: 1.0,
+                    color: Rgba8::rgb(90, 180, 255),
+                },
+            ],
+        }),
+        opacity: 0.75,
+    };
+    let vector = VectorData {
+        shape: None,
+        path: rect_path(18.0, 16.0, 92.0, 64.0),
+        fill: Some(Fill::Solid(Rgba8::rgb(30, 140, 220))),
+        stroke: Some(first_stroke.clone()),
+        fills: vec![
+            Fill::Solid(Rgba8::rgb(225, 70, 45)),
+            Fill::LinearGradient {
+                start: Vec2::new(18.0, 16.0),
+                end: Vec2::new(110.0, 80.0),
+                stops: vec![
+                    GradientStop {
+                        offset: 0.0,
+                        color: Rgba8::new(255, 210, 60, 170),
+                    },
+                    GradientStop {
+                        offset: 1.0,
+                        color: Rgba8::new(40, 220, 140, 210),
+                    },
+                ],
+            },
+        ],
+        strokes: vec![first_stroke, second_stroke],
+        fill_rule: FillRule::EvenOdd,
+    };
+    let mut vector_layer =
+        Layer::new("vec", "Vecteur enrichi", LayerKind::Vector).with_vector(vector);
+    vector_layer.opacity = 0.9;
+    vector_layer.transform = Affine::translation(2.0, 1.0);
+
+    let mut content = ContentMap::new();
+    content.set_raster("fond", Arc::clone(&backdrop));
+    let layers = [vector_layer, raster_layer("fond")];
+    let mut doc = document(width, height, &layers, &content);
+    doc.revision = 77;
+
+    let expected = cpu_frame(&doc);
+    let actual = renderer
+        .render_document(&doc)
+        .expect("rendu GPU vecteurs enrichis");
+    assert_parity(&expected, &actual, "vecteurs enrichis multi-fills/strokes");
 }

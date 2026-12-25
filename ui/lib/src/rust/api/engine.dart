@@ -8,9 +8,9 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_from_decoded`, `archive_from_svg`, `create_session_with_renderer`, `crop_pixels_to_region_in_place`, `dirty_bounds`, `dispatch`, `fit_transform`, `imported_layer_name`, `imported_point`, `latest_generation`, `looks_like_svg`, `no_document`, `persist_recents`, `premultiply_rgba_in_place`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `restore_persisted_recents`, `session_closed`, `transform_imported_fill`, `transform_imported_vector`, `viewport_key`, `viewport_surface_target`
+// These functions are ignored because they are not marked as `pub`: `autosave_wal_path`, `create_session_with_renderer`, `dispatch`, `export_document_bytes_impl`, `latest_generation`, `legacy_autosave_wal_path`, `no_document`, `persist_recents`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `restore_persisted_recents`, `session_closed`, `viewport_surface_target`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `RenderCpuGeometryKernel`, `ViewportCache`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `boolean_paths`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `merge_subpaths`, `rasterize_vector`, `text_to_path`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `boolean_paths`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `merge_subpaths`, `rasterize_vector`, `render_model`, `text_to_path`
 
 /// Crée une session Rust à l'état de démonstration de M1.
 ///
@@ -29,6 +29,14 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Les contrôles de l'instance créée sont adressés par
   /// `SetNumber`/`SetChoice` sous le propriétaire `effect:<instance_id>`.
   Future<void> addEffect({required String layerId, required String effectId});
+
+  /// Ajoute un calque de remplissage (couleur unie ou dégradé) avec un
+  /// masque vectoriel optionnel.
+  Future<void> addFillLayer({
+    required FillDto fill,
+    VectorDataDto? vectorMask,
+    String? name,
+  });
 
   /// Ajoute un groupe en tête de pile.
   Future<void> addGroup({required String name});
@@ -268,6 +276,20 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required ExportSettingsDto settings,
   });
 
+  /// Variante de [`SessionHandle::export_document_bytes`] ciblant un profil
+  /// ICC arbitraire fourni en octets bruts.
+  ///
+  /// Le profil cible est validé par Little CMS (erreur typée `icc_parse`
+  /// s'il est illisible), les pixels rendus (sRGB) sont convertis vers cet
+  /// ICC puis encodés. Quand `keep_metadata` est vrai, l'ICC brut cible est
+  /// embarqué tel quel dans PNG, JPEG, WebP et TIFF. `settings.profile` est
+  /// ignoré pour les formats raster (seul le libellé du message le reprend) ;
+  /// le format SVG garde les règles de l'export standard.
+  Future<ExportFileDto> exportDocumentBytesWithIcc({
+    required ExportSettingsDto settings,
+    required List<int> targetIcc,
+  });
+
   /// Adoucit le contour de la sélection active.
   Future<void> featherSelection({required double radius});
 
@@ -366,9 +388,11 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Déplace un calque dans la pile.
   Future<void> moveLayer({required String id, required int delta});
 
-  /// Ouvre des octets bruts : archive `.imgn` (ZIP), SVG vectoriel ou image
-  /// décodable. Les formats non `.imgn` passent par le même moteur d'import
-  /// que l'import de calque (SVG avec dégradés/styles multiples, images).
+  /// Ouvre des octets bruts : archive native `.pixelity` (ZIP), ancienne
+  /// archive `.imgn` convertie par le composant de compatibilité factice
+  /// `.imgn` → `.pixelity`, SVG vectoriel ou image décodable. Les formats
+  /// non archives passent par le même moteur d'import que l'import de calque
+  /// (SVG avec dégradés/styles multiples, images).
   Future<void> openDocumentBytes({
     required List<int> bytes,
     required String fileName,
@@ -469,7 +493,7 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Tourne un calque autour de son centre.
   Future<void> rotateLayer({required String id, required double degrees});
 
-  /// Sérialise le document courant au format natif `.imgn` (M6).
+  /// Sérialise le document courant au format natif `.pixelity`.
   Future<Uint8List> saveNativeDocument();
 
   /// Sélectionne une ellipse inscrite dans un rectangle.
@@ -536,6 +560,19 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Active ou désactive les panneaux compacts.
   Future<void> setCompactPanels({required bool value});
 
+  /// Applique atomiquement des dérogations de contrôles à un propriétaire.
+  ///
+  /// `remove` est appliqué avant `numbers` et `choices` ; les contrôles non
+  /// mentionnés sont conservés. Permet aux éditeurs PSD structurés de retirer
+  /// les clés obsolètes (ex. points de courbe supprimés) sans réinitialiser
+  /// les contrôles standard du propriétaire.
+  Future<void> setControls({
+    required String ownerId,
+    required List<ControlNumberDto> numbers,
+    required List<ControlChoiceDto> choices,
+    required List<String> remove,
+  });
+
   /// Change le profil colorimétrique du document.
   Future<void> setDocumentProfile({required String profile});
 
@@ -548,6 +585,25 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Change le mode de fusion d'un calque.
   Future<void> setLayerBlend({required String id, required String mode});
 
+  /// Active ou désactive l'écrêtage d'un calque au calque inférieur.
+  Future<void> setLayerClipping({required String id, required bool clipping});
+
+  /// Définit ou efface le remplissage d'un calque `Fill`.
+  Future<void> setLayerFill({required String layerId, FillDto? fill});
+
+  /// Change l'opacité de remplissage d'un calque.
+  Future<void> setLayerFillOpacity({required String id, required double value});
+
+  /// Remplace les paramètres du masque bitmap d'un calque.
+  Future<void> setLayerMaskSettings({
+    required String id,
+    required double density,
+    required double feather,
+    required bool inverted,
+    required bool linked,
+    required bool disabled,
+  });
+
   /// Change l'opacité d'un calque.
   Future<void> setLayerOpacity({required String id, required double value});
 
@@ -558,6 +614,12 @@ abstract class SessionHandle implements RustOpaqueInterface {
   Future<void> setLayerTransform({
     required String id,
     required TransformDto transform,
+  });
+
+  /// Définit ou efface le masque vectoriel d'un calque.
+  Future<void> setLayerVectorMask({
+    required String layerId,
+    VectorDataDto? vectorMask,
   });
 
   /// Masque ou affiche tous les calques ciblés en une seule intention.

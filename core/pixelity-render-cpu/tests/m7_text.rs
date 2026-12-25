@@ -316,7 +316,10 @@ fn box_height_clips_vertical_overflow_without_deforming_text() {
     };
 
     let (clip_inside, clip_below) = count_pixels(TextOverflow::Clip);
-    assert!(clip_inside > 100, "pixels visibles dans la boîte: {clip_inside}");
+    assert!(
+        clip_inside > 100,
+        "pixels visibles dans la boîte: {clip_inside}"
+    );
     assert_eq!(clip_below, 0, "le débordement vertical doit être coupé");
 
     let (visible_inside, visible_below) = count_pixels(TextOverflow::Visible);
@@ -417,10 +420,15 @@ fn rasterize_text_grid_partage_le_faconnage_entre_tuiles() {
         ..TextData::default()
     };
     let grid = rasterize_text_grid(&text, None, 512, 512, fonts);
-    assert!(!grid.is_empty(), "la grille doit contenir les tuiles du texte");
-    let tile = rasterize_text_tile(&text, None, TileId::new(0, 0), 512, 512, fonts)
-        .expect("tuile (0,0)");
-    let grid_tile = grid.tile(TileId::new(0, 0)).expect("tuile identique dans la grille");
+    assert!(
+        !grid.is_empty(),
+        "la grille doit contenir les tuiles du texte"
+    );
+    let tile =
+        rasterize_text_tile(&text, None, TileId::new(0, 0), 512, 512, fonts).expect("tuile (0,0)");
+    let grid_tile = grid
+        .tile(TileId::new(0, 0))
+        .expect("tuile identique dans la grille");
     assert_eq!(grid_tile.as_bytes(), tile.as_bytes());
 }
 
@@ -460,4 +468,3 @@ fn les_mots_longs_ne_sont_jamais_coupes_horizontalement() {
     let bounds = text_bounds(&text, None, fonts);
     assert!(bounds.right() <= 20 + 140 + 8, "bounds={bounds:?}");
 }
-

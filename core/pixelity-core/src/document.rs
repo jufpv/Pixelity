@@ -18,6 +18,9 @@ pub struct Document {
     pub color_space: String,
     /// Profondeur de bits déclarée à l'import.
     pub bit_depth: u8,
+    /// Profil ICC brut associé au document (source ou profil arbitraire).
+    /// `None` signifie que seul le libellé `color_space` du catalogue est connu.
+    pub icc_profile: Option<Vec<u8>>,
     /// Vrai dès qu'une commande a modifié le document.
     pub dirty: bool,
     /// Graine de l'aperçu provisoire.
@@ -34,6 +37,7 @@ impl Document {
             resolution: 72.0,
             color_space: "sRGB".to_string(),
             bit_depth: 8,
+            icc_profile: None,
             dirty: false,
             seed: 1,
         }

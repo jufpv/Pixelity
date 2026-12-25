@@ -344,10 +344,19 @@ class FfiSession extends PixelitySessionBase {
     name: layer.name,
     kind: _toLayerKind(layer.kind),
     opacity: layer.opacity,
+    fillOpacity: layer.fillOpacity,
     blend: layer.blend,
     visible: layer.visible,
     locked: layer.locked,
+    lockTransparency: layer.lockTransparency,
+    lockPosition: layer.lockPosition,
     hasMask: layer.hasMask,
+    clipping: layer.clipping,
+    maskDensity: layer.maskDensity,
+    maskFeather: layer.maskFeather,
+    maskInverted: layer.maskInverted,
+    maskLinked: layer.maskLinked,
+    maskDisabled: layer.maskDisabled,
     depth: layer.depth,
     subtitle: layer.subtitle,
     expanded: layer.expanded,
@@ -362,6 +371,10 @@ class FfiSession extends PixelitySessionBase {
     vector: layer.vector == null ? null : _fromVectorData(layer.vector!),
     text: layer.text == null ? null : _fromTextData(layer.text!),
     styles: layer.styles == null ? null : _fromLayerStyle(layer.styles!),
+    fill: layer.fill == null ? null : _fromFillDto(layer.fill!),
+    vectorMask: layer.vectorMask == null
+        ? null
+        : _fromVectorData(layer.vectorMask!),
     effects: [
       for (final effect in layer.effects)
         EffectInstance(
@@ -382,6 +395,7 @@ class FfiSession extends PixelitySessionBase {
     ffi.LayerKindDto.text => LayerKind.text,
     ffi.LayerKindDto.vector => LayerKind.vector,
     ffi.LayerKindDto.adjustment => LayerKind.adjustment,
+    ffi.LayerKindDto.fill => LayerKind.fill,
   };
 
   static ffi.LayerKindDto _toLayerKindDto(LayerKind kind) => switch (kind) {
@@ -390,6 +404,7 @@ class FfiSession extends PixelitySessionBase {
     LayerKind.text => ffi.LayerKindDto.text,
     LayerKind.vector => ffi.LayerKindDto.vector,
     LayerKind.adjustment => ffi.LayerKindDto.adjustment,
+    LayerKind.fill => ffi.LayerKindDto.fill,
   };
 
   @override
@@ -531,6 +546,37 @@ class FfiSession extends PixelitySessionBase {
   @override
   void setLayerBlend(String id, String mode) =>
       unawaited(_enqueue(() => _handle.setLayerBlend(id: id, mode: mode)));
+
+  @override
+  void setLayerFillOpacity(String id, double value) => unawaited(
+    _enqueue(() => _handle.setLayerFillOpacity(id: id, value: value)),
+  );
+
+  @override
+  void setLayerClipping(String id, bool clipping) => unawaited(
+    _enqueue(() => _handle.setLayerClipping(id: id, clipping: clipping)),
+  );
+
+  @override
+  void setLayerMaskSettings(
+    String id, {
+    double density = 1,
+    double feather = 0,
+    bool inverted = false,
+    bool linked = true,
+    bool disabled = false,
+  }) => unawaited(
+    _enqueue(
+      () => _handle.setLayerMaskSettings(
+        id: id,
+        density: density,
+        feather: feather,
+        inverted: inverted,
+        linked: linked,
+        disabled: disabled,
+      ),
+    ),
+  );
 
   @override
   void renameLayer(String id, String name) =>
@@ -798,6 +844,40 @@ class FfiSession extends PixelitySessionBase {
       unawaited(_enqueue(() => _handle.tramerLayers(layerIds: ids.toList())));
 
   @override
+  void addFillLayer(FillData fill, {VectorData? vectorMask, String? name}) =>
+      unawaited(
+        _enqueue(
+          () => _handle.addFillLayer(
+            fill: _toFillDto(fill),
+            vectorMask: vectorMask == null
+                ? null
+                : _toVectorDataDto(vectorMask),
+            name: name,
+          ),
+        ),
+      );
+
+  @override
+  void setLayerFill(String layerId, FillData? fill) => unawaited(
+    _enqueue(
+      () => _handle.setLayerFill(
+        layerId: layerId,
+        fill: fill == null ? null : _toFillDto(fill),
+      ),
+    ),
+  );
+
+  @override
+  void setLayerVectorMask(String layerId, VectorData? mask) => unawaited(
+    _enqueue(
+      () => _handle.setLayerVectorMask(
+        layerId: layerId,
+        vectorMask: mask == null ? null : _toVectorDataDto(mask),
+      ),
+    ),
+  );
+
+  @override
   void setLayerStyle(String id, LayerStyleData? style) => unawaited(
     _enqueue(
       () => _handle.setLayerStyle(
@@ -936,6 +1016,7 @@ class FfiSession extends PixelitySessionBase {
         join: stroke.join,
         dash: Float32List.fromList(stroke.dash),
         gradient: stroke.gradient == null ? null : _toFillDto(stroke.gradient!),
+        opacity: stroke.opacity,
       );
 
   static PathStrokeData _fromPathStrokeDto(ffi.PathStrokeDto stroke) =>
@@ -948,6 +1029,7 @@ class FfiSession extends PixelitySessionBase {
         gradient: stroke.gradient == null
             ? null
             : _fromFillDto(stroke.gradient!),
+        opacity: stroke.opacity,
       );
 
   static ffi.VectorDataDto _toVectorDataDto(VectorData data) =>
@@ -956,6 +1038,8 @@ class FfiSession extends PixelitySessionBase {
         path: _toVectorPathDto(data.path),
         fill: data.fill == null ? null : _toFillDto(data.fill!),
         stroke: data.stroke == null ? null : _toPathStrokeDto(data.stroke!),
+        fills: [for (final fill in data.fills) _toFillDto(fill)],
+        strokes: [for (final stroke in data.strokes) _toPathStrokeDto(stroke)],
         fillRule: data.fillRule,
       );
 
@@ -964,6 +1048,8 @@ class FfiSession extends PixelitySessionBase {
     path: _fromVectorPath(data.path),
     fill: data.fill == null ? null : _fromFillDto(data.fill!),
     stroke: data.stroke == null ? null : _fromPathStrokeDto(data.stroke!),
+    fills: [for (final fill in data.fills) _fromFillDto(fill)],
+    strokes: [for (final stroke in data.strokes) _fromPathStrokeDto(stroke)],
     fillRule: data.fillRule,
   );
 
@@ -1167,6 +1253,67 @@ class FfiSession extends PixelitySessionBase {
         spread: shadow.spread,
       );
 
+  static ffi.InnerShadowDto _toInnerShadowDto(InnerShadowData shadow) =>
+      ffi.InnerShadowDto(
+        colorArgb: shadow.colorArgb & 0xFFFFFFFF,
+        offsetX: shadow.offsetX,
+        offsetY: shadow.offsetY,
+        blur: shadow.blur,
+        spread: shadow.spread,
+      );
+
+  static InnerShadowData _fromInnerShadowDto(ffi.InnerShadowDto shadow) =>
+      InnerShadowData(
+        colorArgb: shadow.colorArgb,
+        offsetX: shadow.offsetX,
+        offsetY: shadow.offsetY,
+        blur: shadow.blur,
+        spread: shadow.spread,
+      );
+
+  static ffi.GlowDto _toGlowDto(GlowData glow) => ffi.GlowDto(
+    colorArgb: glow.colorArgb & 0xFFFFFFFF,
+    blur: glow.blur,
+    spread: glow.spread,
+  );
+
+  static GlowData _fromGlowDto(ffi.GlowDto glow) =>
+      GlowData(colorArgb: glow.colorArgb, blur: glow.blur, spread: glow.spread);
+
+  static ffi.BevelDto _toBevelDto(BevelData bevel) => ffi.BevelDto(
+    size: bevel.size,
+    angleDegrees: bevel.angleDegrees,
+    altitude: bevel.altitude,
+    soften: bevel.soften,
+    highlightColorArgb: bevel.highlightColorArgb & 0xFFFFFFFF,
+    shadowColorArgb: bevel.shadowColorArgb & 0xFFFFFFFF,
+  );
+
+  static BevelData _fromBevelDto(ffi.BevelDto bevel) => BevelData(
+    size: bevel.size,
+    angleDegrees: bevel.angleDegrees,
+    altitude: bevel.altitude,
+    soften: bevel.soften,
+    highlightColorArgb: bevel.highlightColorArgb,
+    shadowColorArgb: bevel.shadowColorArgb,
+  );
+
+  static ffi.SatinDto _toSatinDto(SatinData satin) => ffi.SatinDto(
+    colorArgb: satin.colorArgb & 0xFFFFFFFF,
+    angleDegrees: satin.angleDegrees,
+    distance: satin.distance,
+    size: satin.size,
+    blur: satin.blur,
+  );
+
+  static SatinData _fromSatinDto(ffi.SatinDto satin) => SatinData(
+    colorArgb: satin.colorArgb,
+    angleDegrees: satin.angleDegrees,
+    distance: satin.distance,
+    size: satin.size,
+    blur: satin.blur,
+  );
+
   static ffi.StyleStrokeDto _toStyleStrokeDto(StyleStrokeData stroke) =>
       ffi.StyleStrokeDto(
         colorArgb: stroke.colorArgb & 0xFFFFFFFF,
@@ -1184,17 +1331,44 @@ class FfiSession extends PixelitySessionBase {
   static ffi.LayerStyleDto _toLayerStyleDto(LayerStyleData style) =>
       ffi.LayerStyleDto(
         stroke: style.stroke == null ? null : _toStyleStrokeDto(style.stroke!),
+        strokes: [
+          for (final stroke in style.strokes) _toStyleStrokeDto(stroke),
+        ],
         shadows: [for (final shadow in style.shadows) _toDropShadowDto(shadow)],
         fill: style.fill == null ? null : _toFillDto(style.fill!),
+        innerShadows: [
+          for (final shadow in style.innerShadows) _toInnerShadowDto(shadow),
+        ],
+        outerGlow: style.outerGlow == null
+            ? null
+            : _toGlowDto(style.outerGlow!),
+        innerGlow: style.innerGlow == null
+            ? null
+            : _toGlowDto(style.innerGlow!),
+        bevel: style.bevel == null ? null : _toBevelDto(style.bevel!),
+        satin: style.satin == null ? null : _toSatinDto(style.satin!),
       );
 
-  static LayerStyleData _fromLayerStyle(
-    ffi.LayerStyleDto style,
-  ) => LayerStyleData(
-    stroke: style.stroke == null ? null : _fromStyleStrokeDto(style.stroke!),
-    shadows: [for (final shadow in style.shadows) _fromDropShadowDto(shadow)],
-    fill: style.fill == null ? null : _fromFillDto(style.fill!),
-  );
+  static LayerStyleData _fromLayerStyle(ffi.LayerStyleDto style) =>
+      LayerStyleData(
+        stroke: style.stroke == null ? null : _fromStyleStrokeDto(style.stroke!),
+        strokes: [
+          for (final stroke in style.strokes) _fromStyleStrokeDto(stroke),
+        ],
+        shadows: [for (final shadow in style.shadows) _fromDropShadowDto(shadow)],
+        fill: style.fill == null ? null : _fromFillDto(style.fill!),
+        innerShadows: [
+          for (final shadow in style.innerShadows) _fromInnerShadowDto(shadow),
+        ],
+        outerGlow: style.outerGlow == null
+            ? null
+            : _fromGlowDto(style.outerGlow!),
+        innerGlow: style.innerGlow == null
+            ? null
+            : _fromGlowDto(style.innerGlow!),
+        bevel: style.bevel == null ? null : _fromBevelDto(style.bevel!),
+        satin: style.satin == null ? null : _fromSatinDto(style.satin!),
+      );
 
   // --- descripteurs -------------------------------------------------------
 
@@ -1255,6 +1429,36 @@ class FfiSession extends PixelitySessionBase {
   @override
   void resetOwner(String ownerId) =>
       unawaited(_enqueue(() => _handle.resetOwner(ownerId: ownerId)));
+
+  @override
+  void setControls(
+    String ownerId, {
+    Map<String, num> numbers = const {},
+    Map<String, String> choices = const {},
+    Iterable<String> remove = const [],
+  }) => unawaited(
+    _enqueue(
+      () => _handle.setControls(
+        ownerId: ownerId,
+        numbers: [
+          for (final entry in numbers.entries)
+            ffi.ControlNumberDto(
+              controlId: entry.key,
+              value: entry.value.toDouble(),
+            ),
+        ],
+        choices: [
+          for (final entry in choices.entries)
+            ffi.ControlChoiceDto(controlId: entry.key, value: entry.value),
+        ],
+        remove: remove.toList(growable: false),
+      ),
+    ),
+  );
+
+  @override
+  void removeControl(String ownerId, String controlId) =>
+      setControls(ownerId, remove: [controlId]);
 
   // --- réglages appliqués -------------------------------------------------
 

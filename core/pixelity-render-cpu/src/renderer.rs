@@ -24,11 +24,10 @@ use pixelity_core::{
 use rayon::prelude::*;
 
 use crate::cache::{TileCache, DEFAULT_CACHE_BUDGET};
-use crate::styles::apply_styles_to_grid;
 use crate::text::{rasterize_text_grid, FontRegistry};
 use crate::{
-    rasterize_vector_asset, rasterize_vector_grid_transformed, vector_asset_mapping,
-    VectorAssetMapping,
+    fill_layer_vector, prepare_styled_grid, rasterize_vector_asset,
+    rasterize_vector_grid_transformed, vector_asset_mapping, VectorAssetMapping, VectorMaskAssets,
 };
 
 /// Compteurs de diagnostic du renderer.
@@ -61,6 +60,9 @@ pub struct RenderStats {
 #[derive(Clone, Debug)]
 struct AssetKey {
     kind: AssetKind,
+    /// Opacité de remplissage PSD intégrée au contenu de base préparé ;
+    /// sa modification invalide l'asset.
+    fill_opacity: f32,
     /// Pile d'effets (ordre et activation compris) appliquée au contenu.
     effects: Vec<EffectInstance>,
     /// Dérogations de contrôles pertinentes pour les seules instances de ce
@@ -89,7 +91,10 @@ enum AssetKind {
 
 impl PartialEq for AssetKey {
     fn eq(&self, other: &Self) -> bool {
-        if self.effects != other.effects || self.effect_controls != other.effect_controls {
+        if self.fill_opacity.to_bits() != other.fill_opacity.to_bits()
+            || self.effects != other.effects
+            || self.effect_controls != other.effect_controls
+        {
             return false;
         }
         match (&self.kind, &other.kind) {
@@ -263,6 +268,8 @@ fn make_effect_layer(
 /// Adaptateur exposant les caches d'effets par tuile au compositeur.
 struct EffectTileProvider<'a> {
     layers: &'a BTreeMap<NodeId, Arc<EffectLayer>>,
+    masks: &'a BTreeMap<NodeId, Arc<TileGrid>>,
+    fill_attenuated: &'a BTreeSet<NodeId>,
 }
 
 impl EffectTileSource for EffectTileProvider<'_> {
@@ -274,6 +281,14 @@ impl EffectTileSource for EffectTileProvider<'_> {
         self.layers
             .get(node_id)
             .and_then(|layer| layer.tile(base, tile))
+    }
+
+    fn masks(&self) -> Option<&BTreeMap<NodeId, Arc<TileGrid>>> {
+        Some(self.masks)
+    }
+
+    fn fill_opacity_applied(&self, node_id: &NodeId) -> bool {
+        self.fill_attenuated.contains(node_id)
     }
 }
 
@@ -297,6 +312,11 @@ pub struct CpuRenderer {
     assets: BTreeMap<NodeId, Arc<TileGrid>>,
     /// Calques dont l'asset vectoriel est déjà rastérisé dans le repère source.
     source_space: BTreeSet<NodeId>,
+    /// Masques vectoriels effectifs (rastérisés, combinés au bitmap éventuel).
+    vector_masks: VectorMaskAssets,
+    /// Nœuds dont l'asset préparé a déjà intégré `fill_opacity` (contenu de
+    /// base atténué avant styles/effets).
+    fill_attenuated: BTreeSet<NodeId>,
     asset_keys: BTreeMap<NodeId, AssetKey>,
     /// Caches par tuile des effets évalués paresseusement avec halo.
     effect_layers: BTreeMap<NodeId, Arc<EffectLayer>>,
@@ -323,6 +343,8 @@ impl CpuRenderer {
             stats: RenderStats::default(),
             assets: BTreeMap::new(),
             source_space: BTreeSet::new(),
+            vector_masks: VectorMaskAssets::default(),
+            fill_attenuated: BTreeSet::new(),
             asset_keys: BTreeMap::new(),
             effect_layers: BTreeMap::new(),
             last_frame: None,
@@ -358,6 +380,8 @@ impl CpuRenderer {
         self.stats = RenderStats::default();
         self.assets.clear();
         self.source_space.clear();
+        self.vector_masks.clear();
+        self.fill_attenuated.clear();
         self.asset_keys.clear();
         self.effect_layers.clear();
         self.last_frame = None;
@@ -374,14 +398,19 @@ impl CpuRenderer {
         if doc.source_width == 0 || doc.source_height == 0 {
             self.assets.clear();
             self.source_space.clear();
+            self.vector_masks.clear();
+            self.fill_attenuated.clear();
             self.asset_keys.clear();
             self.effect_layers.clear();
             return;
         }
+        self.vector_masks
+            .prepare(&doc.root, doc.source_width, doc.source_height);
         let old_assets = std::mem::take(&mut self.assets);
         let old_source_space = std::mem::take(&mut self.source_space);
         let old_keys = std::mem::take(&mut self.asset_keys);
         let old_effect_layers = std::mem::take(&mut self.effect_layers);
+        self.fill_attenuated.clear();
         collect_assets(
             &doc.root,
             doc,
@@ -394,6 +423,7 @@ impl CpuRenderer {
             &mut self.source_space,
             &mut self.asset_keys,
             &mut self.effect_layers,
+            &mut self.fill_attenuated,
         );
     }
 
@@ -432,6 +462,8 @@ impl CpuRenderer {
             let source_space = &self.source_space;
             let effects = EffectTileProvider {
                 layers: &self.effect_layers,
+                masks: self.vector_masks.masks(),
+                fill_attenuated: &self.fill_attenuated,
             };
             ids.into_par_iter()
                 .map(|id| {
@@ -752,6 +784,8 @@ impl Renderer for CpuRenderer {
             let source_space = &self.source_space;
             let effects = EffectTileProvider {
                 layers: &self.effect_layers,
+                masks: self.vector_masks.masks(),
+                fill_attenuated: &self.fill_attenuated,
             };
             pixels
                 .par_chunks_mut(chunk_rows)
@@ -824,10 +858,12 @@ fn reuse_asset(
     source_space: &mut BTreeSet<NodeId>,
     keys: &mut BTreeMap<NodeId, AssetKey>,
     effect_layers: &mut BTreeMap<NodeId, Arc<EffectLayer>>,
+    fill_attenuated: &mut BTreeSet<NodeId>,
 ) -> bool {
     if old_keys.get(&node.id) == Some(key) {
         if let Some(existing) = old_assets.get(&node.id) {
             assets.insert(node.id.clone(), Arc::clone(existing));
+            fill_attenuated.insert(node.id.clone());
             if old_source_space.contains(&node.id) {
                 source_space.insert(node.id.clone());
             }
@@ -853,9 +889,11 @@ fn store_styled(
     styled: Arc<TileGrid>,
     assets: &mut BTreeMap<NodeId, Arc<TileGrid>>,
     effect_layers: &mut BTreeMap<NodeId, Arc<EffectLayer>>,
+    fill_attenuated: &mut BTreeSet<NodeId>,
 ) {
     if tiled {
         assets.insert(node.id.clone(), styled);
+        fill_attenuated.insert(node.id.clone());
         if let Some(layer) =
             make_effect_layer(node, effect_controls, doc.source_width, doc.source_height)
         {
@@ -865,6 +903,7 @@ fn store_styled(
         let styled = with_effects(styled, node, doc, active_effects);
         if !styled.is_empty() {
             assets.insert(node.id.clone(), styled);
+            fill_attenuated.insert(node.id.clone());
         }
     }
 }
@@ -890,11 +929,17 @@ fn collect_assets(
     source_space: &mut BTreeSet<NodeId>,
     keys: &mut BTreeMap<NodeId, AssetKey>,
     effect_layers: &mut BTreeMap<NodeId, Arc<EffectLayer>>,
+    fill_attenuated: &mut BTreeSet<NodeId>,
 ) {
     let active_effects = has_active_effects(&node.effects);
     let world_transform = parent_transform * node.transform;
     let effect_controls = effect_controls_for(&node.effects, &doc.effect_controls);
     let effects_signature = node.effects.clone();
+    let fill_opacity = if node.fill_opacity.is_finite() {
+        node.fill_opacity.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     let tiled = active_effects
         && tiled_effect(
             &node.effects,
@@ -906,13 +951,18 @@ fn collect_assets(
     match node.kind {
         NodeKind::Vector => {
             if let Some(data) = &node.vector {
-                let mapping = vector_asset_mapping(data, node.mask.is_some(), world_transform);
+                let mapping = vector_asset_mapping(
+                    data,
+                    node.mask.is_some() || node.vector_mask_applies(),
+                    world_transform,
+                );
                 let key = AssetKey {
                     kind: AssetKind::Vector {
                         data: data.clone(),
                         styles: node.styles.clone(),
                         mapping,
                     },
+                    fill_opacity,
                     effects: effects_signature,
                     effect_controls: effect_controls.clone(),
                 };
@@ -927,6 +977,7 @@ fn collect_assets(
                     source_space,
                     keys,
                     effect_layers,
+                    fill_attenuated,
                 ) {
                     let grid = match mapping {
                         VectorAssetMapping::Local => rasterize_vector_asset(
@@ -942,12 +993,13 @@ fn collect_assets(
                             doc.source_height,
                         ),
                     };
-                    let styled = match &node.styles {
-                        Some(style) => {
-                            apply_styles_to_grid(&grid, style, doc.source_width, doc.source_height)
-                        }
-                        None => Arc::new(grid),
-                    };
+                    let styled = prepare_styled_grid(
+                        &grid,
+                        node.styles.as_ref(),
+                        doc.source_width,
+                        doc.source_height,
+                        fill_opacity,
+                    );
                     if matches!(mapping, VectorAssetMapping::Baked(_)) {
                         source_space.insert(node.id.clone());
                     }
@@ -960,6 +1012,73 @@ fn collect_assets(
                         styled,
                         assets,
                         effect_layers,
+                        fill_attenuated,
+                    );
+                    keys.insert(node.id.clone(), key);
+                }
+            }
+        }
+        NodeKind::Fill => {
+            if let Some(data) = fill_layer_vector(node, doc.source_width, doc.source_height) {
+                let data = &data;
+                let mapping = vector_asset_mapping(data, node.mask.is_some(), world_transform);
+                let key = AssetKey {
+                    kind: AssetKind::Vector {
+                        data: data.clone(),
+                        styles: node.styles.clone(),
+                        mapping,
+                    },
+                    fill_opacity,
+                    effects: effects_signature,
+                    effect_controls: effect_controls.clone(),
+                };
+                if !reuse_asset(
+                    node,
+                    &key,
+                    old_assets,
+                    old_source_space,
+                    old_keys,
+                    old_effect_layers,
+                    assets,
+                    source_space,
+                    keys,
+                    effect_layers,
+                    fill_attenuated,
+                ) {
+                    let grid = match mapping {
+                        VectorAssetMapping::Local => rasterize_vector_asset(
+                            data,
+                            doc.source_width,
+                            doc.source_height,
+                            !active_effects,
+                        ),
+                        VectorAssetMapping::Baked(_) => rasterize_vector_grid_transformed(
+                            data,
+                            world_transform,
+                            doc.source_width,
+                            doc.source_height,
+                        ),
+                    };
+                    let styled = prepare_styled_grid(
+                        &grid,
+                        node.styles.as_ref(),
+                        doc.source_width,
+                        doc.source_height,
+                        fill_opacity,
+                    );
+                    if matches!(mapping, VectorAssetMapping::Baked(_)) {
+                        source_space.insert(node.id.clone());
+                    }
+                    store_styled(
+                        node,
+                        doc,
+                        active_effects,
+                        tiled,
+                        &effect_controls,
+                        styled,
+                        assets,
+                        effect_layers,
+                        fill_attenuated,
                     );
                     keys.insert(node.id.clone(), key);
                 }
@@ -980,6 +1099,7 @@ fn collect_assets(
                         styles: node.styles.clone(),
                         path: path_vector.clone(),
                     },
+                    fill_opacity,
                     effects: effects_signature,
                     effect_controls: effect_controls.clone(),
                 };
@@ -994,6 +1114,7 @@ fn collect_assets(
                     source_space,
                     keys,
                     effect_layers,
+                    fill_attenuated,
                 ) {
                     let fonts = FontRegistry::bundled();
                     let grid = rasterize_text_grid(
@@ -1003,12 +1124,13 @@ fn collect_assets(
                         doc.source_height,
                         fonts,
                     );
-                    let styled = match &node.styles {
-                        Some(style) => {
-                            apply_styles_to_grid(&grid, style, doc.source_width, doc.source_height)
-                        }
-                        None => Arc::new(grid),
-                    };
+                    let styled = prepare_styled_grid(
+                        &grid,
+                        node.styles.as_ref(),
+                        doc.source_width,
+                        doc.source_height,
+                        fill_opacity,
+                    );
                     store_styled(
                         node,
                         doc,
@@ -1018,6 +1140,7 @@ fn collect_assets(
                         styled,
                         assets,
                         effect_layers,
+                        fill_attenuated,
                     );
                     keys.insert(node.id.clone(), key);
                 }
@@ -1035,6 +1158,7 @@ fn collect_assets(
                         base: base_for_key,
                         styles: node.styles.clone(),
                     },
+                    fill_opacity,
                     effects: effects_signature,
                     effect_controls: effect_controls.clone(),
                 };
@@ -1049,19 +1173,18 @@ fn collect_assets(
                     source_space,
                     keys,
                     effect_layers,
+                    fill_attenuated,
                 ) {
                     let base_grid = base.unwrap_or_else(|| {
                         Arc::new(TileGrid::new(doc.source_width, doc.source_height))
                     });
-                    let styled = match &node.styles {
-                        Some(style) => apply_styles_to_grid(
-                            &base_grid,
-                            style,
-                            doc.source_width,
-                            doc.source_height,
-                        ),
-                        None => base_grid,
-                    };
+                    let styled = prepare_styled_grid(
+                        &base_grid,
+                        node.styles.as_ref(),
+                        doc.source_width,
+                        doc.source_height,
+                        fill_opacity,
+                    );
                     store_styled(
                         node,
                         doc,
@@ -1071,6 +1194,7 @@ fn collect_assets(
                         styled,
                         assets,
                         effect_layers,
+                        fill_attenuated,
                     );
                     keys.insert(node.id.clone(), key);
                 }
@@ -1091,6 +1215,7 @@ fn collect_assets(
             source_space,
             keys,
             effect_layers,
+            fill_attenuated,
         );
     }
 }

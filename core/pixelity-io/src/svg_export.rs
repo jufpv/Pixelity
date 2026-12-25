@@ -2,12 +2,13 @@
 //! remplissages et contours unis ou dégradés), calques texte et calques raster
 //! incorporés en PNG base64.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use pixelity_app::SessionArchive;
 use pixelity_core::{
     layer_frame_in, Affine, Fill, FillRule, GradientStop, Layer, LayerKind, LineCap, LineJoin,
-    PathStroke, Rgba8, TextAlign, VectorData,
+    PathStroke, Rgba8, TextAlign, TileGrid, VectorData,
 };
 
 use crate::{encode_image, EncodeOptions, ImageFormat, IoError, IoResult};
@@ -15,6 +16,8 @@ use crate::{encode_image, EncodeOptions, ImageFormat, IoError, IoResult};
 struct SvgWriter {
     defs: String,
     gradient_count: usize,
+    mask_count: usize,
+    clip_count: usize,
 }
 
 impl SvgWriter {
@@ -22,7 +25,136 @@ impl SvgWriter {
         Self {
             defs: String::new(),
             gradient_count: 0,
+            mask_count: 0,
+            clip_count: 0,
         }
+    }
+
+    /// Ajoute un `<clipPath>` couvrant le tracé du masque vectoriel et renvoie
+    /// son identifiant. Le repère est celui du calque (`userSpaceOnUse`), donc
+    /// aligné sur le contenu avant transformation du calque.
+    fn add_clip_path(&mut self, mask: &VectorData) -> String {
+        let id = format!("clip{}", self.clip_count + 1);
+        self.clip_count += 1;
+        let resolved = mask.resolved_path();
+        let d = vector_path_data(&resolved);
+        let rule = if mask.fill_rule == FillRule::EvenOdd {
+            " clip-rule=\"evenodd\""
+        } else {
+            ""
+        };
+        let _ = write!(
+            self.defs,
+            "<clipPath id=\"{id}\" clipPathUnits=\"userSpaceOnUse\"><path d=\"{d}\"{rule}/></clipPath>"
+        );
+        id
+    }
+
+    /// Ajoute un `<mask>` pour un masque vectoriel avec densité ou inversion.
+    ///
+    /// - Non inversé : fond gris `1 − densité`, tracé blanc (couverture brute),
+    ///   ce qui donne `1 − d + d × couverture` comme le rendu.
+    /// - Inversé : fond blanc, tracé noir d'opacité `densité`, soit
+    ///   `1 − d × couverture`.
+    fn add_vector_mask_def(
+        &mut self,
+        mask: &VectorData,
+        density: f32,
+        inverted: bool,
+        width: u32,
+        height: u32,
+    ) -> String {
+        let id = format!("mask{}", self.mask_count + 1);
+        self.mask_count += 1;
+        let resolved = mask.resolved_path();
+        let d = vector_path_data(&resolved);
+        let rule = if mask.fill_rule == FillRule::EvenOdd {
+            " fill-rule=\"evenodd\""
+        } else {
+            ""
+        };
+        let _ = write!(
+            self.defs,
+            "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\">"
+        );
+        if inverted {
+            let _ = write!(
+                self.defs,
+                "<rect x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" fill=\"#ffffff\"/>"
+            );
+            let _ = write!(
+                self.defs,
+                "<path d=\"{d}\" fill=\"#000000\" fill-opacity=\"{}\"{rule}/>",
+                num(density)
+            );
+        } else {
+            let _ = write!(
+                self.defs,
+                "<rect x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" fill=\"{}\"/>",
+                gray_hex(1.0 - density)
+            );
+            let _ = write!(self.defs, "<path d=\"{d}\" fill=\"#ffffff\"{rule}/>");
+        }
+        self.defs.push_str("</mask>");
+        id
+    }
+
+    /// Ajoute un `<mask>` bitmap (image PNG base64) et renvoie son identifiant.
+    ///
+    /// Le PNG est un voile blanc (non inversé) ou noir (inversé) dont le canal
+    /// alpha porte la couverture du masque. Un fond gris/blanc complète la
+    /// formule PSD densité/inversion. `clip_id` éventuel restreint l'image au
+    /// masque vectoriel (produit bitmap × vectoriel).
+    #[allow(clippy::too_many_arguments)]
+    fn add_bitmap_mask_def(
+        &mut self,
+        grid: &TileGrid,
+        density: f32,
+        inverted: bool,
+        width: u32,
+        height: u32,
+        clip_id: Option<&str>,
+    ) -> Option<String> {
+        let png = if grid.width() > 0 && grid.height() > 0 {
+            encode_mask_png(grid, density, inverted).ok()
+        } else {
+            None
+        };
+        let id = format!("mask{}", self.mask_count + 1);
+        self.mask_count += 1;
+        let _ = write!(
+            self.defs,
+            "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\">"
+        );
+        if inverted {
+            let _ = write!(
+                self.defs,
+                "<rect x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" fill=\"#ffffff\"/>"
+            );
+        } else if density < 1.0 {
+            let _ = write!(
+                self.defs,
+                "<rect x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" fill=\"{}\"/>",
+                gray_hex(1.0 - density)
+            );
+        }
+        if let Some(clip_id) = clip_id {
+            let _ = write!(self.defs, "<g clip-path=\"url(#{clip_id})\">");
+        }
+        if let Some(png) = png {
+            let _ = write!(
+                self.defs,
+                "<image x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" href=\"data:image/png;base64,{}\"/>",
+                grid.width(),
+                grid.height(),
+                base64_encode(&png)
+            );
+        }
+        if clip_id.is_some() {
+            self.defs.push_str("</g>");
+        }
+        self.defs.push_str("</mask>");
+        Some(id)
     }
 
     fn add_gradient(&mut self, fill: &Fill) -> Option<String> {
@@ -119,6 +251,7 @@ fn stroke_attrs(writer: &mut SvgWriter, stroke: Option<&PathStroke>) -> String {
     if !stroke.is_visible() {
         return String::new();
     }
+    let opacity = stroke.clamped_opacity();
     let paint = if let Some(gradient) = &stroke.gradient {
         match writer.add_gradient(gradient) {
             Some(id) => format!("stroke=\"url(#{id})\""),
@@ -126,12 +259,9 @@ fn stroke_attrs(writer: &mut SvgWriter, stroke: Option<&PathStroke>) -> String {
         }
     } else {
         let mut attrs = format!("stroke=\"{}\"", hex(stroke.color));
-        if stroke.color.a < 255 {
-            let _ = write!(
-                attrs,
-                " stroke-opacity=\"{}\"",
-                num(stroke.color.a as f32 / 255.0)
-            );
+        let alpha = (f32::from(stroke.color.a) / 255.0 * opacity).clamp(0.0, 1.0);
+        if alpha < 1.0 {
+            let _ = write!(attrs, " stroke-opacity=\"{}\"", num(alpha));
         }
         attrs
     };
@@ -149,6 +279,9 @@ fn stroke_attrs(writer: &mut SvgWriter, stroke: Option<&PathStroke>) -> String {
         " {paint} stroke-width=\"{}\" stroke-linecap=\"{cap}\" stroke-linejoin=\"{join}\"",
         num(stroke.width)
     );
+    if stroke.gradient.is_some() && opacity < 1.0 {
+        let _ = write!(attrs, " stroke-opacity=\"{}\"", num(opacity));
+    }
     if !stroke.dash.is_empty() {
         let _ = write!(attrs, " stroke-dasharray=\"");
         for (index, value) in stroke.dash.iter().enumerate() {
@@ -243,9 +376,11 @@ fn vector_element(
     if d.is_empty() {
         return String::new();
     }
-    let effective_fill = style_fill.or(data.fill.as_ref());
-    let fill = fill_attrs(writer, effective_fill);
-    let stroke = stroke_attrs(writer, data.stroke.as_ref());
+    let fills: Vec<&Fill> = match style_fill {
+        Some(fill) => vec![fill],
+        None => data.effective_fills(),
+    };
+    let strokes = data.effective_strokes();
     let rule = if data.fill_rule == FillRule::EvenOdd {
         " fill-rule=\"evenodd\""
     } else {
@@ -256,7 +391,28 @@ fn vector_element(
     } else {
         String::new()
     };
-    format!("<path d=\"{d}\" {fill}{stroke}{rule}{opacity_attr}/>")
+    // Cas historique (au plus un remplissage et un contour) : un seul élément
+    // `<path>` combinant les deux, sortie inchangée.
+    if fills.len() <= 1 && strokes.len() <= 1 {
+        let fill = fill_attrs(writer, fills.first().copied());
+        let stroke = stroke_attrs(writer, strokes.first().copied());
+        return format!("<path d=\"{d}\" {fill}{stroke}{rule}{opacity_attr}/>");
+    }
+    // Styles multiples : un `<path>` par couche dans l'ordre du rendu (tous les
+    // remplissages, puis tous les contours).
+    let mut out = String::new();
+    for fill in fills {
+        let attrs = fill_attrs(writer, Some(fill));
+        let _ = write!(out, "<path d=\"{d}\" {attrs}{rule}{opacity_attr}/>");
+    }
+    for stroke in strokes {
+        let attrs = stroke_attrs(writer, Some(stroke));
+        if attrs.is_empty() {
+            continue;
+        }
+        let _ = write!(out, "<path d=\"{d}\" fill=\"none\"{attrs}{opacity_attr}/>");
+    }
+    out
 }
 
 fn escape_xml(text: &str) -> String {
@@ -320,6 +476,210 @@ fn base64_encode(bytes: &[u8]) -> String {
         index += 3;
     }
     out
+}
+
+/// Grille de couverture d'un masque bitmap encodée en PNG pour un `<mask>` SVG.
+///
+/// Le canal rouge de la grille est la couverture PSD (`0..255`). Non inversé,
+/// on peint un voile blanc dont l'alpha vaut la couverture brute (le fond gris
+/// `1 − densité` et la composition alpha réalisent la densité). Inversé, le
+/// voile est noir avec un alpha `densité × couverture` posé sur fond blanc.
+/// La plume (`mask_feather`) n'est pas reproduite (pas de flou SVG exact).
+fn encode_mask_png(grid: &TileGrid, density: f32, inverted: bool) -> IoResult<Vec<u8>> {
+    let width = grid.width();
+    let height = grid.height();
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    for y in 0..height as i32 {
+        for x in 0..width as i32 {
+            let coverage = grid.get(x, y).r;
+            let offset = (((y as u32) * width + x as u32) * 4) as usize;
+            if inverted {
+                let alpha = (f32::from(coverage) * density).round().clamp(0.0, 255.0) as u8;
+                pixels[offset] = 0;
+                pixels[offset + 1] = 0;
+                pixels[offset + 2] = 0;
+                pixels[offset + 3] = alpha;
+            } else {
+                pixels[offset] = 255;
+                pixels[offset + 1] = 255;
+                pixels[offset + 2] = 255;
+                pixels[offset + 3] = coverage;
+            }
+        }
+    }
+    encode_image(
+        width,
+        height,
+        &pixels,
+        &EncodeOptions {
+            format: ImageFormat::Png,
+            quality: 1.0,
+            keep_metadata: false,
+            transparent: true,
+        },
+    )
+}
+
+fn gray_hex(value: f32) -> String {
+    let level = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{level:02x}{level:02x}{level:02x}")
+}
+
+/// Références SVG de masquage d'un calque ou d'un groupe.
+#[derive(Clone, Debug, Default)]
+struct MaskRefs {
+    mask_id: Option<String>,
+    clip_id: Option<String>,
+}
+
+impl MaskRefs {
+    fn is_empty(&self) -> bool {
+        self.mask_id.is_none() && self.clip_id.is_none()
+    }
+
+    /// Attributs `mask` / `clip-path` à poser sur le groupe porteur.
+    fn attrs(&self) -> String {
+        let mut attrs = String::new();
+        if let Some(id) = &self.mask_id {
+            let _ = write!(attrs, " mask=\"url(#{id})\"");
+        }
+        if let Some(id) = &self.clip_id {
+            let _ = write!(attrs, " clip-path=\"url(#{id})\"");
+        }
+        attrs
+    }
+}
+
+/// Construit les définitions SVG des masques effectifs d'un calque (ou groupe).
+///
+/// Un masque désactivé ou de densité nulle est ignoré (couverture 1 partout).
+/// Pour un calque `Fill`, `vector_mask` est sa forme et n'est jamais traité
+/// comme un masque séparé ; seul un éventuel masque bitmap s'applique.
+fn build_mask_refs(
+    writer: &mut SvgWriter,
+    archive: &SessionArchive,
+    layer: &Layer,
+    doc_width: u32,
+    doc_height: u32,
+) -> MaskRefs {
+    if layer.mask_disabled {
+        return MaskRefs::default();
+    }
+    let density = if layer.mask_density.is_finite() {
+        layer.mask_density.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    // Densité nulle : `1 − 0 + 0 × couverture = 1`, le masque est neutralisé.
+    if density <= 0.0 {
+        return MaskRefs::default();
+    }
+    let bitmap = archive.content.mask(&layer.id).map(|grid| grid.as_ref());
+    let vector = if layer.kind == LayerKind::Fill {
+        None
+    } else {
+        layer.vector_mask.as_ref()
+    };
+    if bitmap.is_none() && vector.is_none() {
+        return MaskRefs::default();
+    }
+    let width = doc_width.max(1);
+    let height = doc_height.max(1);
+    let requires_mask = layer.mask_inverted || density < 1.0;
+    match (bitmap, vector) {
+        (None, Some(mask)) => {
+            if requires_mask {
+                let mask_id =
+                    writer.add_vector_mask_def(mask, density, layer.mask_inverted, width, height);
+                MaskRefs {
+                    mask_id: Some(mask_id),
+                    clip_id: None,
+                }
+            } else {
+                let clip_id = writer.add_clip_path(mask);
+                MaskRefs {
+                    mask_id: None,
+                    clip_id: Some(clip_id),
+                }
+            }
+        }
+        (Some(grid), None) => match writer.add_bitmap_mask_def(
+            grid,
+            density,
+            layer.mask_inverted,
+            width,
+            height,
+            None,
+        ) {
+            Some(mask_id) => MaskRefs {
+                mask_id: Some(mask_id),
+                clip_id: None,
+            },
+            None => MaskRefs::default(),
+        },
+        (Some(grid), Some(mask)) => {
+            if requires_mask {
+                // Produit bitmap × vectoriel dans un seul masque : le tracé
+                // vectoriel écrête l'image bitmap (clipPath interne), puis la
+                // densité/inversion s'applique au produit comme au rendu.
+                let clip_id = writer.add_clip_path(mask);
+                match writer.add_bitmap_mask_def(
+                    grid,
+                    density,
+                    layer.mask_inverted,
+                    width,
+                    height,
+                    Some(&clip_id),
+                ) {
+                    Some(mask_id) => MaskRefs {
+                        mask_id: Some(mask_id),
+                        clip_id: None,
+                    },
+                    None => MaskRefs {
+                        mask_id: None,
+                        clip_id: Some(clip_id),
+                    },
+                }
+            } else {
+                // Cas courant : le clipPath et le mask se multiplient sur le
+                // même groupe porteur.
+                let clip_id = writer.add_clip_path(mask);
+                match writer.add_bitmap_mask_def(grid, density, false, width, height, None) {
+                    Some(mask_id) => MaskRefs {
+                        mask_id: Some(mask_id),
+                        clip_id: Some(clip_id),
+                    },
+                    None => MaskRefs {
+                        mask_id: None,
+                        clip_id: Some(clip_id),
+                    },
+                }
+            }
+        }
+        (None, None) => MaskRefs::default(),
+    }
+}
+
+/// Groupes ancêtres d'un calque, du plus externe au plus proche.
+fn ancestor_layers<'a>(layers: &'a [Layer], layer_id: &str) -> Vec<&'a Layer> {
+    let Some(mut index) = layers.iter().position(|layer| layer.id == layer_id) else {
+        return Vec::new();
+    };
+    let mut ancestors = Vec::new();
+    let mut depth = layers[index].depth;
+    while depth > 0 {
+        let Some(parent) = layers[..index]
+            .iter()
+            .rposition(|candidate| candidate.depth < depth)
+        else {
+            break;
+        };
+        ancestors.push(&layers[parent]);
+        depth = layers[parent].depth;
+        index = parent;
+    }
+    ancestors.reverse();
+    ancestors
 }
 
 fn raster_element(archive: &SessionArchive, layer: &Layer, opacity: f32) -> IoResult<String> {
@@ -433,6 +793,19 @@ pub fn export_svg(archive: &SessionArchive, scale: f64) -> IoResult<Vec<u8>> {
     let out_width = ((document.width as f64 * scale).round().max(1.0)) as u32;
     let out_height = ((document.height as f64 * scale).round().max(1.0)) as u32;
     let mut writer = SvgWriter::new();
+    // Les groupes ne sont pas émis comme éléments propres dans l'export plat
+    // actuel : leurs masques sont préparés une fois puis appliqués enveloppés
+    // autour de chaque descendant, dans le repère local du groupe.
+    let mut group_masks: HashMap<String, MaskRefs> = HashMap::new();
+    for layer in &archive.layers {
+        if layer.kind != LayerKind::Group {
+            continue;
+        }
+        let refs = build_mask_refs(&mut writer, archive, layer, document.width, document.height);
+        if !refs.is_empty() {
+            group_masks.insert(layer.id.clone(), refs);
+        }
+    }
     let mut body = String::new();
     for layer in archive.layers.iter().rev() {
         if !layer.visible || layer.kind == LayerKind::Group || layer.kind == LayerKind::Adjustment {
@@ -459,6 +832,13 @@ pub fn export_svg(archive: &SessionArchive, scale: f64) -> IoResult<Vec<u8>> {
                 Ok(element) => element,
                 Err(_) => continue,
             },
+            LayerKind::Fill => {
+                let Some(vector) = layer.fill_vector_data(document.width, document.height) else {
+                    continue;
+                };
+                let style_fill = layer.styles.as_ref().and_then(|style| style.fill.as_ref());
+                vector_element(&mut writer, &vector, style_fill, opacity)
+            }
             LayerKind::Group | LayerKind::Adjustment => continue,
         };
         if content.is_empty() {
@@ -469,12 +849,47 @@ pub fn export_svg(archive: &SessionArchive, scale: f64) -> IoResult<Vec<u8>> {
         let world = layer_frame_in(&archive.layers, &layer.id)
             .map(|frame| frame.to_document())
             .unwrap_or(layer.transform);
-        let transform = transform_attr(world);
-        if transform.is_empty() {
-            body.push_str(&content);
-        } else {
-            let _ = write!(body, "<g{transform}>{content}</g>");
+        let own_refs =
+            build_mask_refs(&mut writer, archive, layer, document.width, document.height);
+        let mut masked_ancestors: Vec<(String, Affine)> = Vec::new();
+        for ancestor in ancestor_layers(&archive.layers, &layer.id) {
+            if let Some(refs) = group_masks.get(&ancestor.id) {
+                let group_world = layer_frame_in(&archive.layers, &ancestor.id)
+                    .map(|frame| frame.to_document())
+                    .unwrap_or(ancestor.transform);
+                masked_ancestors.push((refs.attrs(), group_world));
+            }
         }
+        let own_transform = match masked_ancestors.last() {
+            Some((_, parent_world)) => parent_world
+                .inverse()
+                .map(|inverse| inverse * world)
+                .unwrap_or(world),
+            None => world,
+        };
+        let mut own_attrs = transform_attr(own_transform);
+        own_attrs.push_str(&own_refs.attrs());
+        let mut element = if own_attrs.is_empty() {
+            content
+        } else {
+            format!("<g{own_attrs}>{content}</g>")
+        };
+        for index in (0..masked_ancestors.len()).rev() {
+            let (attrs, group_world) = &masked_ancestors[index];
+            let transform = if index == 0 {
+                *group_world
+            } else {
+                let parent_world = masked_ancestors[index - 1].1;
+                parent_world
+                    .inverse()
+                    .map(|inverse| inverse * *group_world)
+                    .unwrap_or(*group_world)
+            };
+            let mut wrapper_attrs = transform_attr(transform);
+            wrapper_attrs.push_str(attrs);
+            element = format!("<g{wrapper_attrs}>{element}</g>");
+        }
+        body.push_str(&element);
     }
     let mut svg = String::new();
     let _ = write!(

@@ -61,6 +61,13 @@ impl ControlStore {
         );
     }
 
+    /// Supprime une dérogation ciblée. Retourne `true` si une valeur existait.
+    pub fn remove(&mut self, owner_id: &str, control_id: &str) -> bool {
+        self.values
+            .remove(&Self::key(owner_id, control_id))
+            .is_some()
+    }
+
     /// Supprime toutes les dérogations d'un propriétaire.
     pub fn reset_owner(&mut self, owner_id: &str) {
         let prefix = format!("{owner_id}/");
@@ -178,6 +185,23 @@ mod tests {
         store.reset_owner("adj:absent");
         assert_eq!(store.len(), 1);
         assert_eq!(store.number("adj:a", "exposure"), Some(1.0));
+    }
+
+    #[test]
+    fn suppression_ciblee_conserve_les_autres_controles() {
+        let mut store = ControlStore::new();
+        store.set_number("adj:a", "psd.curves.rgb.0.x", 0.0);
+        store.set_number("adj:a", "psd.curves.rgb.0.y", 0.0);
+        store.set_number("adj:a", "psd.curves.rgb.1.x", 1.0);
+        store.set_number("adj:a", "exposure", 0.5);
+
+        assert!(store.remove("adj:a", "psd.curves.rgb.1.x"));
+        assert!(!store.remove("adj:a", "psd.curves.rgb.1.x"));
+        assert_eq!(store.number("adj:a", "psd.curves.rgb.1.x"), None);
+        assert_eq!(store.number("adj:a", "psd.curves.rgb.0.x"), Some(0.0));
+        assert_eq!(store.number("adj:a", "psd.curves.rgb.0.y"), Some(0.0));
+        assert_eq!(store.number("adj:a", "exposure"), Some(0.5));
+        assert_eq!(store.len(), 3);
     }
 
     #[test]

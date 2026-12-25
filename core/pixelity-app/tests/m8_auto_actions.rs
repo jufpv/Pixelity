@@ -24,6 +24,7 @@ fn archive_state(
         resolution: 72.0,
         color_space: "sRGB".to_string(),
         bit_depth: 8,
+        icc_profile: None,
         dirty: false,
         seed: 1,
     };
@@ -401,6 +402,7 @@ fn super_resolution_refuse_serveur_et_garde_fou_100_mp_sans_mutation() {
         resolution: 72.0,
         color_space: "sRGB".to_string(),
         bit_depth: 8,
+        icc_profile: None,
         dirty: false,
         seed: 1,
     };

@@ -3,7 +3,7 @@
 use crate::geom::{Affine, Rect};
 use crate::styles::LayerStyle;
 use crate::text::TextData;
-use crate::vector::VectorData;
+use crate::vector::{Fill, FillRule, PathNode, Subpath, Vec2, VectorData, VectorPath};
 
 /// Nature d'un calque.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -18,6 +18,9 @@ pub enum LayerKind {
     Vector,
     /// Calque de réglage non destructif.
     Adjustment,
+    /// Calque de remplissage (couleur unie ou dégradé, éventuellement
+    /// masqué par un tracé vectoriel).
+    Fill,
 }
 
 impl LayerKind {
@@ -29,6 +32,7 @@ impl LayerKind {
             LayerKind::Text => "text",
             LayerKind::Vector => "vector",
             LayerKind::Adjustment => "adjustment",
+            LayerKind::Fill => "fill",
         }
     }
 
@@ -40,6 +44,7 @@ impl LayerKind {
             "text" => Some(LayerKind::Text),
             "vector" => Some(LayerKind::Vector),
             "adjustment" => Some(LayerKind::Adjustment),
+            "fill" => Some(LayerKind::Fill),
             _ => None,
         }
     }
@@ -92,14 +97,33 @@ pub struct Layer {
     pub kind: LayerKind,
     /// Opacité `[0, 1]`.
     pub opacity: f32,
+    /// Opacité de remplissage `[0, 1]` distincte de l'opacité du calque
+    /// (sémantique PSD : atténue le contenu sans masquer les styles/effets).
+    pub fill_opacity: f32,
     /// Mode de fusion (libellé du catalogue, 27 modes en M1).
     pub blend: String,
     /// Visibilité.
     pub visible: bool,
-    /// Verrouillage.
+    /// Verrouillage global (interface).
     pub locked: bool,
+    /// Verrouillage de la transparence (sémantique PSD).
+    pub lock_transparency: bool,
+    /// Verrouillage de la position (sémantique PSD).
+    pub lock_position: bool,
     /// Présence d'un masque.
     pub has_mask: bool,
+    /// Masque écrêté au calque de base situé en dessous (sémantique PSD).
+    pub clipping: bool,
+    /// Densité du masque `[0, 1]` (0 = masque neutralisé, 1 = normal).
+    pub mask_density: f32,
+    /// Plume du masque en pixels (0 = bord net).
+    pub mask_feather: f32,
+    /// Inverse la lecture du masque.
+    pub mask_inverted: bool,
+    /// Masque lié au calque (déplacements/transformations solidaires).
+    pub mask_linked: bool,
+    /// Masque désactivé pour le rendu.
+    pub mask_disabled: bool,
     /// Profondeur d'indentation dans le panneau.
     pub depth: u32,
     /// Sous-titre affiché (taille, police, résumé de réglage…).
@@ -117,6 +141,11 @@ pub struct Layer {
     pub text: Option<TextData>,
     /// Style de calque non destructif (contour, ombres, remplissage) (M7).
     pub styles: Option<LayerStyle>,
+    /// Contenu d'un calque de remplissage (couleur unie ou dégradé).
+    pub fill: Option<Fill>,
+    /// Masque vectoriel attaché au calque (tracé définissant la forme d'un
+    /// calque de remplissage ou le masque d'un calque).
+    pub vector_mask: Option<VectorData>,
     /// Pile ordonnée d'effets non destructifs (M8) ; l'ordre d'ajout est
     /// l'ordre d'application. Vide par défaut (chemin rapide).
     pub effects: Vec<EffectInstance>,
@@ -138,10 +167,19 @@ impl Layer {
             name: name.into(),
             kind,
             opacity: 1.0,
+            fill_opacity: 1.0,
             blend: "Normal".to_string(),
             visible: true,
             locked: false,
+            lock_transparency: false,
+            lock_position: false,
             has_mask: false,
+            clipping: false,
+            mask_density: 1.0,
+            mask_feather: 0.0,
+            mask_inverted: false,
+            mask_linked: true,
+            mask_disabled: false,
             depth: 0,
             subtitle: None,
             expanded: true,
@@ -150,6 +188,8 @@ impl Layer {
             vector: None,
             text: None,
             styles: None,
+            fill: None,
+            vector_mask: None,
             effects: Vec::new(),
             bounds: Rect::empty(),
         }
@@ -196,6 +236,26 @@ impl Layer {
         self
     }
 
+    /// Renseigne l'opacité de remplissage distincte.
+    pub fn with_fill_opacity(mut self, fill_opacity: f32) -> Self {
+        self.fill_opacity = fill_opacity;
+        self
+    }
+
+    /// Marque ce calque comme écrêté au calque de base inférieur.
+    pub fn with_clipping(mut self, clipping: bool) -> Self {
+        self.clipping = clipping;
+        self
+    }
+
+    /// Renseigne les paramètres du masque bitmap.
+    pub fn with_mask_settings(mut self, density: f32, feather: f32, inverted: bool) -> Self {
+        self.mask_density = density;
+        self.mask_feather = feather;
+        self.mask_inverted = inverted;
+        self
+    }
+
     /// Renseigne les données vectorielles du calque.
     pub fn with_vector(mut self, vector: VectorData) -> Self {
         self.vector = Some(vector);
@@ -212,6 +272,56 @@ impl Layer {
     pub fn with_styles(mut self, styles: LayerStyle) -> Self {
         self.styles = Some(styles);
         self
+    }
+
+    /// Renseigne le contenu d'un calque de remplissage.
+    pub fn with_fill(mut self, fill: Fill) -> Self {
+        self.fill = Some(fill);
+        self
+    }
+
+    /// Renseigne le masque vectoriel du calque.
+    pub fn with_vector_mask(mut self, vector_mask: VectorData) -> Self {
+        self.vector_mask = Some(vector_mask);
+        self
+    }
+
+    /// Contenu vectoriel effectif d'un calque de remplissage : le masque
+    /// vectoriel fournit le tracé (ou un rectangle plein canevas si absent) et
+    /// `fill` fournit la couleur ou le dégradé.
+    pub fn fill_vector_data(&self, width: u32, height: u32) -> Option<VectorData> {
+        let fill = self.fill.clone()?;
+        let (path, fill_rule) = match &self.vector_mask {
+            Some(mask) => (mask.resolved_path(), mask.fill_rule),
+            None => {
+                let path = if width == 0 || height == 0 {
+                    VectorPath::new()
+                } else {
+                    VectorPath {
+                        subpaths: vec![Subpath {
+                            nodes: vec![
+                                PathNode::corner(Vec2::new(0.0, 0.0)),
+                                PathNode::corner(Vec2::new(width as f32, 0.0)),
+                                PathNode::corner(Vec2::new(width as f32, height as f32)),
+                                PathNode::corner(Vec2::new(0.0, height as f32)),
+                            ],
+                            closed: true,
+                        }],
+                    }
+                };
+                (path, FillRule::NonZero)
+            }
+        };
+        Some(VectorData {
+            shape: None,
+            path,
+            fill: Some(fill),
+            stroke: None,
+            fill_rule,
+
+            fills: Vec::new(),
+            strokes: Vec::new(),
+        })
     }
 
     /// Renseigne la pile d'effets non destructifs du calque.

@@ -333,27 +333,59 @@ fn sanitized_stops(stops: &[GradientStop]) -> Vec<GradientStop> {
     sanitized
 }
 
-fn build_paint(fill: &Fill) -> Option<Paint<'static>> {
+/// Applique une opacité `[0, 1]` au canal alpha d'une couleur.
+fn with_opacity(color: Rgba8, opacity: f32) -> Rgba8 {
+    let opacity = if opacity.is_finite() {
+        opacity.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    if opacity >= 1.0 {
+        return color;
+    }
+    let alpha = (f32::from(color.a) * opacity).round().clamp(0.0, 255.0) as u8;
+    Rgba8::new(color.r, color.g, color.b, alpha)
+}
+
+fn solid_paint(color: Rgba8, opacity: f32) -> Option<Paint<'static>> {
+    let color = with_opacity(color, opacity);
+    if color.a == 0 {
+        return None;
+    }
+    let mut paint = Paint {
+        anti_alias: true,
+        ..Paint::default()
+    };
+    paint.set_color(tiny_color(color));
+    Some(paint)
+}
+
+fn build_paint(fill: &Fill, opacity: f32) -> Option<Paint<'static>> {
+    let opacity = if opacity.is_finite() {
+        opacity.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    if opacity <= 0.0 {
+        return None;
+    }
     match fill {
-        Fill::Solid(color) => {
-            if color.a == 0 {
-                return None;
-            }
-            let mut paint = Paint {
-                anti_alias: true,
-                ..Paint::default()
-            };
-            paint.set_color(tiny_color(*color));
-            Some(paint)
-        }
+        Fill::Solid(color) => solid_paint(*color, opacity),
         Fill::LinearGradient { start, end, stops } => {
             if stops.is_empty() || !start.is_finite() || !end.is_finite() {
                 return None;
             }
-            if stops.iter().all(|stop| stop.color.a == 0) {
+            let scaled: Vec<GradientStop> = stops
+                .iter()
+                .map(|stop| GradientStop {
+                    offset: stop.offset,
+                    color: with_opacity(stop.color, opacity),
+                })
+                .collect();
+            if scaled.iter().all(|stop| stop.color.a == 0) {
                 return None;
             }
-            let tiny_stops = sanitized_stops(stops)
+            let tiny_stops = sanitized_stops(&scaled)
                 .into_iter()
                 .map(|stop| tiny_skia::GradientStop::new(stop.offset, tiny_color(stop.color)))
                 .collect();
@@ -378,10 +410,17 @@ fn build_paint(fill: &Fill) -> Option<Paint<'static>> {
             if stops.is_empty() || !center.is_finite() || !radius.is_finite() || *radius <= 0.0 {
                 return None;
             }
-            if stops.iter().all(|stop| stop.color.a == 0) {
+            let scaled: Vec<GradientStop> = stops
+                .iter()
+                .map(|stop| GradientStop {
+                    offset: stop.offset,
+                    color: with_opacity(stop.color, opacity),
+                })
+                .collect();
+            if scaled.iter().all(|stop| stop.color.a == 0) {
                 return None;
             }
-            let tiny_stops = sanitized_stops(stops)
+            let tiny_stops = sanitized_stops(&scaled)
                 .into_iter()
                 .map(|stop| tiny_skia::GradientStop::new(stop.offset, tiny_color(stop.color)))
                 .collect();
@@ -453,6 +492,46 @@ fn build_stroke(stroke: &PathStroke) -> Option<Stroke> {
     })
 }
 
+fn stroke_paint(stroke_data: &PathStroke) -> Option<Paint<'static>> {
+    let opacity = stroke_data.clamped_opacity();
+    if opacity <= 0.0 {
+        return None;
+    }
+    if let Some(gradient) = &stroke_data.gradient {
+        if let Some(paint) = build_paint(gradient, opacity) {
+            return Some(paint);
+        }
+    }
+    solid_paint(stroke_data.color, opacity)
+}
+
+/// Peint tous les remplissages effectifs dans l'ordre puis tous les contours
+/// effectifs dans l'ordre, avec transformation du tracé et des dégradés.
+fn paint_vector_contents(
+    data: &VectorData,
+    path: &Path,
+    pixmap: &mut Pixmap,
+    transform: Transform,
+) {
+    let rule = match data.fill_rule {
+        FillRule::NonZero => TinyFillRule::Winding,
+        FillRule::EvenOdd => TinyFillRule::EvenOdd,
+    };
+    for fill in data.effective_fills() {
+        if let Some(paint) = build_paint(fill, 1.0) {
+            pixmap.fill_path(path, &paint, rule, transform, None);
+        }
+    }
+    for stroke_data in data.effective_strokes() {
+        if let Some(stroke) = build_stroke(stroke_data) {
+            if let Some(mut paint) = stroke_paint(stroke_data) {
+                paint.anti_alias = true;
+                pixmap.stroke_path(path, &paint, &stroke, transform, None);
+            }
+        }
+    }
+}
+
 /// Origine entière (pixels locaux) d'une tuile, coordonnées signées admises.
 fn tile_origin(tile: TileId) -> (i64, i64) {
     (
@@ -464,7 +543,7 @@ fn tile_origin(tile: TileId) -> (i64, i64) {
 /// Peint un calque vectoriel dans le pixmap d'une tuile (translations
 /// signées admises, sans borne document).
 fn render_vector_pixmap(data: &VectorData, tile: TileId) -> Option<Pixmap> {
-    if data.fill.is_none() && data.stroke.is_none() {
+    if data.effective_fills().is_empty() && data.effective_strokes().is_empty() {
         return None;
     }
     let resolved = data.effective_path();
@@ -472,34 +551,7 @@ fn render_vector_pixmap(data: &VectorData, tile: TileId) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(TILE_SIZE, TILE_SIZE)?;
     let (origin_x, origin_y) = tile_origin(tile);
     let transform = Transform::from_translate(-(origin_x as f32), -(origin_y as f32));
-
-    if let Some(fill) = &data.fill {
-        if let Some(paint) = build_paint(fill) {
-            let rule = match data.fill_rule {
-                FillRule::NonZero => TinyFillRule::Winding,
-                FillRule::EvenOdd => TinyFillRule::EvenOdd,
-            };
-            pixmap.fill_path(&path, &paint, rule, transform, None);
-        }
-    }
-    if let Some(stroke_data) = &data.stroke {
-        if let Some(stroke) = build_stroke(stroke_data) {
-            let mut paint = stroke_data
-                .gradient
-                .as_ref()
-                .and_then(build_paint)
-                .unwrap_or_else(|| {
-                    let mut solid = Paint {
-                        anti_alias: true,
-                        ..Paint::default()
-                    };
-                    solid.set_color(tiny_color(stroke_data.color));
-                    solid
-                });
-            paint.anti_alias = true;
-            pixmap.stroke_path(&path, &paint, &stroke, transform, None);
-        }
-    }
+    paint_vector_contents(data, &path, &mut pixmap, transform);
     Some(pixmap)
 }
 
@@ -604,39 +656,13 @@ pub fn rasterize_vector_tile_transformed(
     {
         return None;
     }
-    if data.fill.is_none() && data.stroke.is_none() {
+    if data.effective_fills().is_empty() && data.effective_strokes().is_empty() {
         return None;
     }
     let resolved = data.effective_path();
     let path = build_tiny_path(resolved.as_ref())?;
     let mut pixmap = Pixmap::new(TILE_SIZE, TILE_SIZE)?;
     let transform = tiny_transform(affine, tile);
-    if let Some(fill) = &data.fill {
-        if let Some(paint) = build_paint(fill) {
-            let rule = match data.fill_rule {
-                FillRule::NonZero => TinyFillRule::Winding,
-                FillRule::EvenOdd => TinyFillRule::EvenOdd,
-            };
-            pixmap.fill_path(&path, &paint, rule, transform, None);
-        }
-    }
-    if let Some(stroke_data) = &data.stroke {
-        if let Some(stroke) = build_stroke(stroke_data) {
-            let mut paint = stroke_data
-                .gradient
-                .as_ref()
-                .and_then(build_paint)
-                .unwrap_or_else(|| {
-                    let mut solid = Paint {
-                        anti_alias: true,
-                        ..Paint::default()
-                    };
-                    solid.set_color(tiny_color(stroke_data.color));
-                    solid
-                });
-            paint.anti_alias = true;
-            pixmap.stroke_path(&path, &paint, &stroke, transform, None);
-        }
-    }
+    paint_vector_contents(data, &path, &mut pixmap, transform);
     pixmap_to_tile(&pixmap, tile, Some((doc_width, doc_height)))
 }

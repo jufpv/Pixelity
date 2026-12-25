@@ -130,6 +130,22 @@ abstract class PixelitySession extends ChangeNotifier {
 
   void setLayerBlend(String id, String mode);
 
+  /// Change l'opacité de remplissage d'un calque.
+  void setLayerFillOpacity(String id, double value);
+
+  /// Active ou désactive l'écrêtage d'un calque au calque inférieur.
+  void setLayerClipping(String id, bool clipping);
+
+  /// Remplace les paramètres du masque bitmap d'un calque.
+  void setLayerMaskSettings(
+    String id, {
+    double density,
+    double feather,
+    bool inverted,
+    bool linked,
+    bool disabled,
+  });
+
   void renameLayer(String id, String name);
 
   void addLayer({LayerKind kind, String name});
@@ -185,6 +201,22 @@ abstract class PixelitySession extends ChangeNotifier {
 
   void resetOwner(String ownerId);
 
+  /// Applique atomiquement des dérogations de contrôles à [ownerId].
+  ///
+  /// Les identifiants de [remove] sont supprimés d'abord, puis [numbers] et
+  /// [choices] sont écrits. Les contrôles non mentionnés sont conservés : les
+  /// éditeurs PSD structurés (courbes à points variables) peuvent ainsi retirer
+  /// les clés obsolètes sans réinitialiser les contrôles standard.
+  void setControls(
+    String ownerId, {
+    Map<String, num> numbers = const {},
+    Map<String, String> choices = const {},
+    Iterable<String> remove = const [],
+  });
+
+  /// Supprime une dérogation ciblée sans toucher aux autres contrôles.
+  void removeControl(String ownerId, String controlId);
+
   // --- réglages appliqués -------------------------------------------------
   List<AppliedAdjustment> get appliedAdjustments;
 
@@ -235,10 +267,11 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Encode réellement le document dans le format demandé (M6).
   Future<ExportArtifact?> exportDocumentFile(ExportSettings settings);
 
-  /// Sérialise le document courant au format natif `.imgn` (M6).
+  /// Sérialise le document courant au format natif `.pixelity` (M6).
   Future<Uint8List?> saveNativeDocument();
 
-  /// Ouvre des octets bruts : conteneur `.imgn` ou image (JPEG/PNG/WebP/TIFF/HEIC).
+  /// Ouvre des octets bruts : conteneur `.pixelity` (ou `.imgn` legacy converti),
+  /// SVG ou image (JPEG/PNG/WebP/TIFF/HEIC).
   Future<bool> openDocumentBytes(Uint8List bytes, {String name = 'document'});
 
   /// Importe un fichier dans le document courant : image (JPEG, PNG…) en
@@ -699,6 +732,16 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Convertit des calques non Pixel en calques Pixel (« Tramer »).
   void tramerLayers(Iterable<String> ids);
 
+  /// Ajoute un calque de remplissage (couleur unie ou dégradé) avec un
+  /// masque vectoriel optionnel.
+  void addFillLayer(FillData fill, {VectorData? vectorMask, String? name});
+
+  /// Définit ou efface le remplissage d'un calque `Fill`.
+  void setLayerFill(String layerId, FillData? fill);
+
+  /// Définit ou efface le masque vectoriel d'un calque.
+  void setLayerVectorMask(String layerId, VectorData? mask);
+
   /// Définit ou efface le style non destructif d'un calque.
   void setLayerStyle(String id, LayerStyleData? style);
 
@@ -917,8 +960,7 @@ abstract class PixelitySessionBase extends PixelitySession {
     if (selectedLayerCount != 1) return false;
     final layer = selectedLayer;
     if (layer == null) return false;
-    return layer.kind == LayerKind.raster ||
-        layer.kind == LayerKind.vector;
+    return layer.kind == LayerKind.raster || layer.kind == LayerKind.vector;
   }
 
   @override
@@ -1010,6 +1052,22 @@ abstract class PixelitySessionBase extends PixelitySession {
   void setLayerBlend(String id, String mode);
 
   @override
+  void setLayerFillOpacity(String id, double value);
+
+  @override
+  void setLayerClipping(String id, bool clipping);
+
+  @override
+  void setLayerMaskSettings(
+    String id, {
+    double density = 1,
+    double feather = 0,
+    bool inverted = false,
+    bool linked = true,
+    bool disabled = false,
+  });
+
+  @override
   void renameLayer(String id, String name);
 
   @override
@@ -1086,6 +1144,17 @@ abstract class PixelitySessionBase extends PixelitySession {
   @override
   void resetOwner(String ownerId);
 
+  @override
+  void setControls(
+    String ownerId, {
+    Map<String, num> numbers = const {},
+    Map<String, String> choices = const {},
+    Iterable<String> remove = const [],
+  }) {}
+
+  @override
+  void removeControl(String ownerId, String controlId) {}
+
   // --- réglages appliqués -------------------------------------------------
   @override
   List<AppliedAdjustment> get appliedAdjustments;
@@ -1157,11 +1226,12 @@ abstract class PixelitySessionBase extends PixelitySession {
   Future<ExportArtifact?> exportDocumentFile(ExportSettings settings) async =>
       null;
 
-  /// Sérialise le document courant au format natif `.imgn` (M6).
+  /// Sérialise le document courant au format natif `.pixelity` (M6).
   @override
   Future<Uint8List?> saveNativeDocument() async => null;
 
-  /// Ouvre des octets bruts : conteneur `.imgn` ou image (JPEG/PNG/WebP/TIFF/HEIC).
+  /// Ouvre des octets bruts : conteneur `.pixelity` (ou `.imgn` legacy converti),
+  /// SVG ou image (JPEG/PNG/WebP/TIFF/HEIC).
   @override
   Future<bool> openDocumentBytes(
     Uint8List bytes, {
@@ -1765,6 +1835,7 @@ abstract class PixelitySessionBase extends PixelitySession {
       join: existing?.join ?? 'round',
       dash: existing?.dash ?? const [],
       gradient: gradient.toFillData(bounds),
+      opacity: existing?.opacity ?? 1.0,
     );
     setVectorStroke(layer.id, stroke);
   }
@@ -1825,6 +1896,19 @@ abstract class PixelitySessionBase extends PixelitySession {
   /// Convertit des calques non Pixel en calques Pixel (« Tramer »).
   @override
   void tramerLayers(Iterable<String> ids) {}
+
+  /// Ajoute un calque de remplissage (couleur unie ou dégradé) avec un
+  /// masque vectoriel optionnel.
+  @override
+  void addFillLayer(FillData fill, {VectorData? vectorMask, String? name}) {}
+
+  /// Définit ou efface le remplissage d'un calque `Fill`.
+  @override
+  void setLayerFill(String layerId, FillData? fill) {}
+
+  /// Définit ou efface le masque vectoriel d'un calque.
+  @override
+  void setLayerVectorMask(String layerId, VectorData? mask) {}
 
   /// Définit ou efface le style non destructif d'un calque.
   @override

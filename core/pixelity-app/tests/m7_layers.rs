@@ -96,6 +96,8 @@ fn vector_data_with_shape() -> VectorData {
         fill: Some(Fill::Solid(Rgba8::rgb(255, 0, 0))),
         stroke: None,
         fill_rule: FillRule::NonZero,
+        fills: Vec::new(),
+        strokes: Vec::new(),
     }
 }
 
@@ -127,6 +129,8 @@ fn style_sample() -> LayerStyle {
                 },
             ],
         }),
+
+        ..LayerStyle::default()
     }
 }
 
@@ -193,6 +197,9 @@ fn style_forme_modifie_tous_les_traces_du_calque_vecteur_actif() {
                 fill: Some(Fill::Solid(Rgba8::rgb(255, 0, 0))),
                 stroke: None,
                 fill_rule: FillRule::NonZero,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             },
             name: Some("Vecteur".to_string()),
         },
@@ -275,6 +282,9 @@ fn style_plume_modifie_le_trace_vecteur_actif() {
                 fill: None,
                 stroke: None,
                 fill_rule: FillRule::NonZero,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             },
             name: Some("Tracé".to_string()),
         },
@@ -417,8 +427,13 @@ fn ajout_vectoriel_nom_sous_titre_selection_et_arbre() {
                     dash: vec![4.0, 2.0],
 
                     gradient: None,
+
+                    opacity: 1.0,
                 }),
                 fill_rule: FillRule::EvenOdd,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             },
             name: None,
         },
@@ -449,6 +464,9 @@ fn ajout_vectoriel_nom_sous_titre_selection_et_arbre() {
                 fill: None,
                 stroke: None,
                 fill_rule: FillRule::NonZero,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             },
             name: None,
         },
@@ -528,6 +546,9 @@ fn mise_a_jour_vectorielle_et_sous_titres() {
         fill: Some(Fill::Solid(Rgba8::WHITE)),
         stroke: None,
         fill_rule: FillRule::EvenOdd,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     let kind = apply(
         &mut state,
@@ -559,6 +580,9 @@ fn mise_a_jour_vectorielle_et_sous_titres() {
         fill: None,
         stroke: None,
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     apply(
         &mut state,
@@ -589,6 +613,9 @@ fn operations_booleennes_base_autre_historique_et_undo() {
             fill: Some(Fill::Solid(Rgba8::rgb(255, 0, 0))),
             stroke: None,
             fill_rule: FillRule::NonZero,
+
+            fills: Vec::new(),
+            strokes: Vec::new(),
         };
         let other_data = VectorData {
             shape: Some(rect_geometry(20, 20, 40, 40)),
@@ -599,6 +626,9 @@ fn operations_booleennes_base_autre_historique_et_undo() {
             fill: Some(Fill::Solid(Rgba8::rgb(0, 0, 255))),
             stroke: None,
             fill_rule: FillRule::NonZero,
+
+            fills: Vec::new(),
+            strokes: Vec::new(),
         };
         apply(
             &mut state,
@@ -939,6 +969,9 @@ fn conversion_texte_en_contour_conserve_proprietes_et_style() {
             fill: Some(Fill::Solid(text.color)),
             stroke: None,
             fill_rule: FillRule::NonZero,
+
+            fills: Vec::new(),
+            strokes: Vec::new(),
         })
     );
     assert_eq!(converted.opacity, 0.65);
@@ -1161,6 +1194,9 @@ fn historique_annule_retablit_les_commandes_m7() {
                 fill: Some(Fill::Solid(Rgba8::WHITE)),
                 stroke: None,
                 fill_rule: FillRule::NonZero,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             },
         },
     );
@@ -1256,8 +1292,13 @@ fn archive_session_conserve_vector_text_et_styles() {
                     dash: vec![6.0, 3.0],
 
                     gradient: None,
+
+                    opacity: 1.0,
                 }),
                 fill_rule: FillRule::EvenOdd,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             },
             name: Some("Forme".to_string()),
         },
@@ -1292,6 +1333,8 @@ fn archive_session_conserve_vector_text_et_styles() {
                 stroke: None,
                 shadows: Vec::new(),
                 fill: Some(Fill::Solid(Rgba8::new(0xAA, 0xBB, 0xCC, 0x80))),
+
+                ..LayerStyle::default()
             }),
         },
     );
@@ -1402,7 +1445,10 @@ fn fusion_des_traces_d_un_calque_vectoriel_met_a_jour_le_trace_et_l_historique()
 #[test]
 fn redimensionnement_boite_texte_une_entree_et_annulation() {
     let mut state = SessionState::seeded();
-    apply(&mut state, SessionCommand::AddTextLayer(text_sample("Bonjour")));
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(text_sample("Bonjour")),
+    );
     let id = "l-1".to_string();
     let initial = state.snapshot();
     let initial_layer = initial
@@ -1493,7 +1539,10 @@ fn redimensionnement_boite_texte_une_entree_et_annulation() {
 #[test]
 fn rognage_ignore_les_calques_texte_et_leur_masque() {
     let mut state = SessionState::seeded();
-    apply(&mut state, SessionCommand::AddTextLayer(text_sample("Texte")));
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(text_sample("Texte")),
+    );
     let id = state.snapshot().selected_layer.expect("calque texte");
     let before = state.snapshot();
     let before_text = before
@@ -1524,10 +1573,19 @@ fn rognage_ignore_les_calques_texte_et_leur_masque() {
 #[test]
 fn redimensionnement_texte_ignore_et_preserve_un_masque_existant() {
     let mut state = SessionState::seeded();
-    apply(&mut state, SessionCommand::AddTextLayer(text_sample("Masque")));
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(text_sample("Masque")),
+    );
     let id = "l-1".to_string();
     apply(&mut state, SessionCommand::AddMask(id.clone()));
-    let mask_before = state.document_model().find(&id).unwrap().mask.clone().expect("masque");
+    let mask_before = state
+        .document_model()
+        .find(&id)
+        .unwrap()
+        .mask
+        .clone()
+        .expect("masque");
     let mask_snapshot = Arc::clone(&mask_before);
 
     apply(
@@ -1556,7 +1614,13 @@ fn redimensionnement_texte_ignore_et_preserve_un_masque_existant() {
     assert_eq!(layer.bounds, Rect::new(20, 30, 500, 260));
     // Le masque existant n'est ni modifié ni supprimé par le geste.
     assert!(layer.has_mask);
-    let mask_after = state.document_model().find(&id).unwrap().mask.clone().expect("masque conservé");
+    let mask_after = state
+        .document_model()
+        .find(&id)
+        .unwrap()
+        .mask
+        .clone()
+        .expect("masque conservé");
     assert!(Arc::ptr_eq(&mask_before, &mask_after));
     assert!(Arc::ptr_eq(&mask_snapshot, &mask_after));
 }
@@ -1576,7 +1640,10 @@ fn redimensionnement_canvas_conserve_les_calques_et_s_annule() {
             background: "Transparent".to_string(),
         }),
     );
-    apply(&mut state, SessionCommand::AddTextLayer(text_sample("Texte")));
+    apply(
+        &mut state,
+        SessionCommand::AddTextLayer(text_sample("Texte")),
+    );
     let id = state.snapshot().selected_layer.expect("calque texte");
     let before = state.snapshot();
     let before_text = before

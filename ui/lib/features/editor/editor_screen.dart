@@ -27,7 +27,7 @@ import 'tool_bottom_router.dart';
 import 'vector_tools.dart';
 import 'warp_tool_controller.dart';
 
-enum _AddLayerAction { pixel, vector, text, importFile }
+enum _AddLayerAction { pixel, vector, text, fill, importFile }
 
 class EditorScreen extends StatefulWidget {
   const EditorScreen({
@@ -273,6 +273,17 @@ class _EditorScreenState extends State<EditorScreen> {
               ],
             ),
           ),
+          SimpleDialogOption(
+            key: const ValueKey('add-layer-type-fill'),
+            onPressed: () => Navigator.pop(dialogContext, _AddLayerAction.fill),
+            child: const Row(
+              children: [
+                Icon(Icons.format_color_fill_outlined, size: 20),
+                SizedBox(width: 12),
+                Text('Remplissage'),
+              ],
+            ),
+          ),
           const Divider(key: ValueKey('add-layer-type-divider'), height: 1),
           SimpleDialogOption(
             key: const ValueKey('add-layer-type-import'),
@@ -292,6 +303,13 @@ class _EditorScreenState extends State<EditorScreen> {
     if (action == null || !mounted) return;
     if (action == _AddLayerAction.importFile) {
       await _importLayerFile();
+      return;
+    }
+    if (action == _AddLayerAction.fill) {
+      session.addFillLayer(
+        FillData.solid(0xFF3B82F6),
+        name: 'Remplissage',
+      );
       return;
     }
     final kind = switch (action) {

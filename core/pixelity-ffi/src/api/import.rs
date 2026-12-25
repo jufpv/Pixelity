@@ -143,6 +143,7 @@ pub(super) fn archive_from_svg(
         resolution: 72.0,
         color_space: "sRGB".to_string(),
         bit_depth: 8,
+        icc_profile: None,
         dirty: false,
         seed: 1,
     };
@@ -212,6 +213,7 @@ pub(super) fn archive_from_decoded(
         pixels,
         metadata,
     } = decoded;
+    let mut pixels = pixels;
     let expected = (width as usize)
         .checked_mul(height as usize)
         .and_then(|pixels_count| pixels_count.checked_mul(4))
@@ -238,10 +240,24 @@ pub(super) fn archive_from_decoded(
         .resolution_dpi
         .filter(|dpi| dpi.is_finite() && *dpi > 0.0)
         .unwrap_or(72.0);
-    let color_space = metadata
+    let unknown_color_space = metadata.color_space.is_none();
+    let mut color_space = metadata
         .color_space
         .filter(|profile| !profile.trim().is_empty())
         .unwrap_or_else(|| "sRGB".to_string());
+    // Un ICC arbitraire non reconnu dans le catalogue est converti vers sRGB
+    // via lcms2 ; le profil brut reste conservé pour les métadonnées et les
+    // futurs exports PSD. Un ICC invalide laisse les pixels intacts.
+    if unknown_color_space {
+        if let Some(icc) = metadata.icc_profile.as_deref() {
+            if let Ok(converted) =
+                pixelity_color::convert_icc_rgba8(&pixels, icc, pixelity_color::ColorProfile::Srgb)
+            {
+                pixels = converted;
+                color_space = "sRGB".to_string();
+            }
+        }
+    }
     let document = Document {
         name: stem,
         width,
@@ -249,6 +265,7 @@ pub(super) fn archive_from_decoded(
         resolution,
         color_space,
         bit_depth: 8,
+        icc_profile: metadata.icc_profile,
         dirty: false,
         seed: 1,
     };
@@ -279,4 +296,80 @@ pub(super) fn archive_from_decoded(
         selection: None,
         preview_bypass: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pixelity_color::{icc_bytes, ColorProfile};
+    use pixelity_io::{ImageFormat, ImageMetadata};
+
+    fn decoded(pixels: Vec<u8>, color_space: Option<&str>, icc: Option<Vec<u8>>) -> DecodedImage {
+        DecodedImage {
+            width: 2,
+            height: 1,
+            pixels,
+            metadata: ImageMetadata {
+                format: ImageFormat::Png,
+                width: 2,
+                height: 1,
+                orientation: 1,
+                resolution_dpi: Some(72.0),
+                color_space: color_space.map(str::to_string),
+                icc_profile: icc,
+                exif: Vec::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn icc_arbitraire_converti_vers_srgb_a_l_import() {
+        let p3 = icc_bytes(ColorProfile::DisplayP3).expect("ICC P3");
+        let source = vec![200, 40, 80, 255, 10, 20, 30, 0];
+        let archive =
+            archive_from_decoded(decoded(source.clone(), None, Some(p3.clone())), "p3.png")
+                .expect("archive");
+        let document = archive.document.expect("document");
+        assert_eq!(document.color_space, "sRGB");
+        assert_eq!(document.icc_profile, Some(p3.clone()));
+        let expected =
+            pixelity_color::convert_rgba8(&source, ColorProfile::DisplayP3, ColorProfile::Srgb)
+                .expect("conversion de référence");
+        let grid = archive.content.tiles("l-1").expect("grille");
+        let actual = [
+            grid.get(0, 0).r,
+            grid.get(0, 0).g,
+            grid.get(0, 0).b,
+            grid.get(0, 0).a,
+            grid.get(1, 0).r,
+            grid.get(1, 0).g,
+            grid.get(1, 0).b,
+            grid.get(1, 0).a,
+        ];
+        assert_eq!(actual.to_vec(), expected);
+        assert_eq!(actual[7], 0, "pixel transparent inchangé");
+    }
+
+    #[test]
+    fn icc_invalide_laisse_les_pixels_intacts() {
+        let source = vec![12, 34, 56, 255, 78, 90, 123, 128];
+        let archive = archive_from_decoded(
+            decoded(source.clone(), None, Some(vec![0, 1, 2, 3, 255])),
+            "brut.png",
+        )
+        .expect("archive");
+        let document = archive.document.expect("document");
+        assert_eq!(document.color_space, "sRGB");
+        assert_eq!(document.icc_profile, Some(vec![0, 1, 2, 3, 255]));
+        let grid = archive.content.tiles("l-1").expect("grille");
+        assert_eq!(
+            [
+                grid.get(0, 0).r,
+                grid.get(0, 0).g,
+                grid.get(0, 0).b,
+                grid.get(0, 0).a
+            ],
+            [12, 34, 56, 255]
+        );
+    }
 }

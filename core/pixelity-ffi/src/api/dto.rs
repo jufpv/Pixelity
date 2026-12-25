@@ -18,6 +18,8 @@ pub enum LayerKindDto {
     Vector,
     /// Calque de réglage non destructif.
     Adjustment,
+    /// Calque de remplissage (couleur unie ou dégradé, forme vectorielle).
+    Fill,
 }
 
 /// Nature du changement diffusé par un événement.
@@ -140,14 +142,32 @@ pub struct LayerDto {
     pub kind: LayerKindDto,
     /// Opacité `[0, 1]`.
     pub opacity: f32,
+    /// Opacité de remplissage distincte `[0, 1]`.
+    pub fill_opacity: f32,
     /// Mode de fusion.
     pub blend: String,
     /// Visibilité.
     pub visible: bool,
-    /// Verrouillage.
+    /// Verrouillage global.
     pub locked: bool,
+    /// Verrouillage de la transparence.
+    pub lock_transparency: bool,
+    /// Verrouillage de la position.
+    pub lock_position: bool,
     /// Présence d'un masque.
     pub has_mask: bool,
+    /// Calque écrêté au calque de base inférieur.
+    pub clipping: bool,
+    /// Densité du masque `[0, 1]`.
+    pub mask_density: f32,
+    /// Plume du masque en pixels.
+    pub mask_feather: f32,
+    /// Masque inversé.
+    pub mask_inverted: bool,
+    /// Masque lié au calque.
+    pub mask_linked: bool,
+    /// Masque désactivé.
+    pub mask_disabled: bool,
     /// Profondeur d'indentation dans le panneau.
     pub depth: u32,
     /// Sous-titre affiché (taille, police, résumé de réglage…).
@@ -162,6 +182,10 @@ pub struct LayerDto {
     pub text: Option<TextDataDto>,
     /// Style de calque non destructif (M7).
     pub styles: Option<LayerStyleDto>,
+    /// Contenu d'un calque de remplissage (couleur unie ou dégradé).
+    pub fill: Option<FillDto>,
+    /// Masque vectoriel attaché au calque.
+    pub vector_mask: Option<VectorDataDto>,
     /// Pile ordonnée d'effets non destructifs (M8), vide par défaut.
     pub effects: Vec<EffectInstanceDto>,
     /// Abscisse de la boîte englobante du contenu (repère local du calque).
@@ -280,6 +304,8 @@ pub struct PathStrokeDto {
     pub dash: Vec<f32>,
     /// Dégradé optionnel du contour (sinon `color_argb` est utilisé).
     pub gradient: Option<FillDto>,
+    /// Opacité du contour dans `[0, 1]` (défaut `1.0`).
+    pub opacity: f32,
 }
 
 /// Données d'un calque vectoriel (M7).
@@ -293,6 +319,12 @@ pub struct VectorDataDto {
     pub fill: Option<FillDto>,
     /// Contour, `None` = aucun.
     pub stroke: Option<PathStrokeDto>,
+    /// Remplissages multiples empilés (prioritaires sur `fill` s'ils sont non
+    /// vides).
+    pub fills: Vec<FillDto>,
+    /// Contours multiples empilés (prioritaires sur `stroke` s'ils sont non
+    /// vides).
+    pub strokes: Vec<PathStrokeDto>,
     /// Règle de remplissage (`nonzero` ou `evenodd`).
     pub fill_rule: String,
 }
@@ -323,15 +355,85 @@ pub struct StyleStrokeDto {
     pub position: String,
 }
 
-/// Style de calque non destructif (M7).
+/// Ombre interne d'un style de calque (PP.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InnerShadowDto {
+    /// Couleur ARGB (`0xAARRGGBB`).
+    pub color_argb: u32,
+    /// Décalage horizontal en pixels.
+    pub offset_x: f32,
+    /// Décalage vertical en pixels.
+    pub offset_y: f32,
+    /// Rayon de flou en pixels.
+    pub blur: f32,
+    /// Choke : étend l'ombre vers l'intérieur.
+    pub spread: f32,
+}
+
+/// Lueur externe ou interne d'un style de calque (PP.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlowDto {
+    /// Couleur ARGB (`0xAARRGGBB`).
+    pub color_argb: u32,
+    /// Rayon de flou en pixels.
+    pub blur: f32,
+    /// Dilatation (positive) ou contraction (négative) avant flou.
+    pub spread: f32,
+}
+
+/// Biseau / relief directionnel d'un style de calque (PP.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BevelDto {
+    /// Profondeur du biseau en pixels.
+    pub size: f32,
+    /// Angle de la lumière en degrés.
+    pub angle_degrees: f32,
+    /// Altitude de la lumière en degrés (`0..=90`).
+    pub altitude: f32,
+    /// Adoucissement supplémentaire en pixels.
+    pub soften: f32,
+    /// Couleur de la face éclairée (ARGB).
+    pub highlight_color_argb: u32,
+    /// Couleur de la face ombrée (ARGB).
+    pub shadow_color_argb: u32,
+}
+
+/// Satin d'un style de calque (PP.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SatinDto {
+    /// Couleur ARGB (`0xAARRGGBB`).
+    pub color_argb: u32,
+    /// Angle de l'axe du motif en degrés.
+    pub angle_degrees: f32,
+    /// Décalage du motif en pixels.
+    pub distance: f32,
+    /// Largeur caractéristique des bandes en pixels.
+    pub size: f32,
+    /// Rayon de flou en pixels.
+    pub blur: f32,
+}
+
+/// Style de calque non destructif (M7 + PP.5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerStyleDto {
-    /// Contour ajouté autour de la silhouette.
+    /// Contour historique (premier contour de la liste effective).
     pub stroke: Option<StyleStrokeDto>,
+    /// Contours multiples empilés.
+    pub strokes: Vec<StyleStrokeDto>,
     /// Ombres portées.
     pub shadows: Vec<DropShadowDto>,
     /// Remplissage par-dessus la silhouette.
     pub fill: Option<FillDto>,
+    /// Ombres internes.
+    pub inner_shadows: Vec<InnerShadowDto>,
+    /// Lueur externe.
+    pub outer_glow: Option<GlowDto>,
+    /// Lueur interne.
+    pub inner_glow: Option<GlowDto>,
+    /// Biseau / relief.
+    pub bevel: Option<BevelDto>,
+    /// Satin.
+    pub satin: Option<SatinDto>,
 }
 
 /// Paramètres d'un calque texte (M7).

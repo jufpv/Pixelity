@@ -1,5 +1,6 @@
-//! Application non destructive des styles de calque (M7) sur une grille de
-//! tuiles : contour, ombres portées multiples et remplissage.
+//! Application non destructive des styles de calque (M7 + PP.5) sur une grille
+//! de tuiles : contours multiples, ombres portées et internes, lueurs
+//! externe/interne, biseau, satin et remplissage.
 //!
 //! ## Sémantique retenue
 //!
@@ -12,25 +13,36 @@
 //! Ordre de composition (de l'arrière vers l'avant) :
 //! 1. ombres portées, dans l'ordre de `LayerStyle::shadows` (la première est
 //!    la plus lointaine, les suivantes sont composées par-dessus) ;
-//! 2. contour `Outside` (derrière le contenu) ;
-//! 3. contenu, recoloré par `fill` s'il est présent : le remplissage mélange
+//! 2. lueur externe (`outer_glow`) ;
+//! 3. contours `Outside` (derrière le contenu), dans l'ordre de
+//!    [`LayerStyle::stroke_list`] ;
+//! 4. contenu, recoloré par `fill` s'il est présent : le remplissage mélange
 //!    sa couleur/dégradé avec la couleur du contenu selon l'alpha du
-//!    remplissage puis **conserve l'alpha d'origine du contenu** ;
-//! 4. contours `Center` (moitié intérieure / moitié extérieure) et `Inside`
+//!    remplissage puis **conserve l'alpha d'origine du contenu**. L'opacité de
+//!    remplissage PSD (`fill_opacity`) n'atténue que ce contenu de base : la
+//!    silhouette utilisée pour les styles reste celle du contenu non atténué,
+//!    si bien que styles et effets conservent leur pleine force ;
+//! 5. effets internes, dans l'ordre : lueur interne, ombres internes, satin,
+//!    biseau — tous limités à l'intérieur de la silhouette ;
+//! 6. contours `Center` (moitié intérieure / moitié extérieure) et `Inside`
 //!    (bord intérieur), composés par-dessus le contenu.
 //!
-//! Les ombres utilisent un flou gaussien séparable d'écart-type `blur / 2`
-//! (tronqué à 3σ) appliqué au canal alpha après dilatation (`spread`). Le
-//! contour utilise une transformée de distance euclidienne (bords adoucis sur
-//! un pixel). Les styles portés par un groupe ne sont pas appliqués par le
-//! moteur (limite documentée) ; les valeurs d'effet extrêmes sont bornées
-//! (décalage ±256 px, spread ≤ 256 px, flou ≤ 340 px, halo maximal 1024 px).
+//! Les ombres et lueurs utilisent un flou gaussien séparable d'écart-type
+//! `blur / 2` (tronqué à 3σ) appliqué au canal alpha après dilatation
+//! (`spread`). Le contour utilise une transformée de distance euclidienne
+//! (bords adoucis sur un pixel). Le satin approche un motif de bandes douces
+//! par différence de deux silhouettes floutées décalées ; le biseau dérive un
+//! relief directionnel du gradient d'une silhouette floutée. Les styles portés
+//! par un groupe ne sont pas appliqués par le moteur (limite documentée) ; les
+//! valeurs d'effet extrêmes sont bornées (décalage ±256 px, spread ≤ 256 px,
+//! flou ≤ 340 px, halo maximal 1024 px).
 
 use std::sync::Arc;
 
+use pixelity_core::render::attenuate_grid_alpha;
 use pixelity_core::{
-    DropShadow, Fill, GradientStop, LayerStyle, Rect, Rgba8, StrokePosition, StyleStroke, Tile,
-    TileGrid, TileId, TILE_SIZE,
+    Bevel, DropShadow, Fill, Glow, GradientStop, InnerShadow, LayerStyle, Rect, Rgba8, Satin,
+    StrokePosition, StyleStroke, Tile, TileGrid, TileId, TILE_SIZE,
 };
 
 /// Halo maximal (en pixels) utilisé pour le calcul des effets.
@@ -47,20 +59,48 @@ pub fn apply_styles_to_grid(
     doc_width: u32,
     doc_height: u32,
 ) -> Arc<TileGrid> {
+    apply_styles_to_grid_with_fill_opacity(base, style, doc_width, doc_height, 1.0)
+}
+
+/// Variante de [`apply_styles_to_grid`] intégrant l'opacité de remplissage PSD
+/// `fill_opacity` au seul contenu de base.
+///
+/// Les ombres et contours sont calculés depuis la silhouette du contenu
+/// **non atténué** (`base`) afin que les styles conservent leur force ; le
+/// contenu composé au-dessus des ombres voit son alpha multiplié par
+/// `fill_opacity`. Avec `fill_opacity == 1`, le résultat est identique à
+/// [`apply_styles_to_grid`].
+pub fn apply_styles_to_grid_with_fill_opacity(
+    base: &TileGrid,
+    style: &LayerStyle,
+    doc_width: u32,
+    doc_height: u32,
+    fill_opacity: f32,
+) -> Arc<TileGrid> {
+    let fill_opacity = if fill_opacity.is_finite() {
+        fill_opacity.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     if base.is_unbounded() {
-        return apply_styles_to_unbounded_grid(base, style);
+        return apply_styles_to_unbounded_grid(base, style, fill_opacity);
     }
     if doc_width == 0 || doc_height == 0 {
         return Arc::new(TileGrid::new(doc_width, doc_height));
     }
     if !has_effect(style) {
-        if base.width() == doc_width && base.height() == doc_height {
-            return Arc::new(base.clone());
+        let content = if fill_opacity < 1.0 {
+            attenuate_grid_alpha(base, fill_opacity)
+        } else {
+            base.clone()
+        };
+        if content.width() == doc_width && content.height() == doc_height {
+            return Arc::new(content);
         }
         // Dimensions différentes : on reconstruit une grille aux bonnes
         // dimensions en copiant les tuiles communes.
         let mut grid = TileGrid::new(doc_width, doc_height);
-        for (id, tile) in base.iter_tiles() {
+        for (id, tile) in content.iter_tiles() {
             if id.x < grid.tile_columns() && id.y < grid.tile_rows() {
                 grid.set_tile(id, Arc::clone(tile));
             }
@@ -93,9 +133,14 @@ pub fn apply_styles_to_grid(
     for tile_y in first_y..=last_y {
         for tile_x in first_x..=last_x {
             let id = TileId::new(tile_x, tile_y);
-            if let Some(tile) =
-                render_styled_tile(base, style, id, Some((doc_width, doc_height)), halo)
-            {
+            if let Some(tile) = render_styled_tile(
+                base,
+                style,
+                id,
+                Some((doc_width, doc_height)),
+                halo,
+                fill_opacity,
+            ) {
                 if !tile.is_empty() {
                     grid.set_tile(id, Arc::new(tile));
                 }
@@ -107,8 +152,15 @@ pub fn apply_styles_to_grid(
 
 /// Variante non bornée : le style suit le contenu hors document et en
 /// coordonnées signées (aucune limite à la grille documentaire).
-fn apply_styles_to_unbounded_grid(base: &TileGrid, style: &LayerStyle) -> Arc<TileGrid> {
+fn apply_styles_to_unbounded_grid(
+    base: &TileGrid,
+    style: &LayerStyle,
+    fill_opacity: f32,
+) -> Arc<TileGrid> {
     if !has_effect(style) {
+        if fill_opacity < 1.0 {
+            return Arc::new(attenuate_grid_alpha(base, fill_opacity));
+        }
         return Arc::new(base.clone());
     }
     if base.is_empty() {
@@ -144,7 +196,7 @@ fn apply_styles_to_unbounded_grid(base: &TileGrid, style: &LayerStyle) -> Arc<Ti
     for tile_y in first_y..=last_y {
         for tile_x in first_x..=last_x {
             let id = TileId::from_signed(tile_x as i32, tile_y as i32);
-            if let Some(tile) = render_styled_tile(base, style, id, None, halo) {
+            if let Some(tile) = render_styled_tile(base, style, id, None, halo, fill_opacity) {
                 if !tile.is_empty() {
                     grid.set_tile(id, Arc::new(tile));
                 }
@@ -154,23 +206,47 @@ fn apply_styles_to_unbounded_grid(base: &TileGrid, style: &LayerStyle) -> Arc<Ti
     Arc::new(grid)
 }
 
+fn has_stroke_effect(stroke: &StyleStroke) -> bool {
+    stroke.width.is_finite() && stroke.width > 0.0 && stroke.color.a > 0
+}
+
+fn has_glow_effect(glow: &Glow) -> bool {
+    glow.color.a > 0 && glow.blur.is_finite() && glow.spread.is_finite()
+}
+
+fn has_inner_shadow_effect(shadow: &InnerShadow) -> bool {
+    shadow.color.a > 0 && shadow.offset_x.is_finite() && shadow.offset_y.is_finite()
+}
+
+fn has_bevel_effect(bevel: &Bevel) -> bool {
+    (bevel.highlight_color.a > 0 || bevel.shadow_color.a > 0)
+        && bevel.size.is_finite()
+        && bevel.size > 0.0
+}
+
+fn has_satin_effect(satin: &Satin) -> bool {
+    satin.color.a > 0 && satin.size.is_finite() && satin.size > 0.0
+}
+
 fn has_effect(style: &LayerStyle) -> bool {
-    let stroke = style
-        .stroke
-        .as_ref()
-        .is_some_and(|stroke| stroke.width.is_finite() && stroke.width > 0.0 && stroke.color.a > 0);
+    let strokes = style.stroke_list().iter().any(has_stroke_effect);
     let shadows = style.shadows.iter().any(|shadow| {
         shadow.color.a > 0 && shadow.offset_x.is_finite() && shadow.offset_y.is_finite()
     });
     let fill = style.fill.is_some();
-    stroke || shadows || fill
+    let inner_shadows = style.inner_shadows.iter().any(has_inner_shadow_effect);
+    let glows = style.outer_glow.as_ref().is_some_and(has_glow_effect)
+        || style.inner_glow.as_ref().is_some_and(has_glow_effect);
+    let bevel = style.bevel.as_ref().is_some_and(has_bevel_effect);
+    let satin = style.satin.as_ref().is_some_and(has_satin_effect);
+    strokes || shadows || fill || inner_shadows || glows || bevel || satin
 }
 
 /// Halo nécessaire autour du contenu pour calculer les effets d'un style.
 pub(crate) fn style_halo(style: &LayerStyle) -> i32 {
     let mut halo = 0.0f32;
-    if let Some(stroke) = &style.stroke {
-        if stroke.width.is_finite() && stroke.width > 0.0 && stroke.color.a > 0 {
+    for stroke in style.stroke_list() {
+        if has_stroke_effect(&stroke) {
             halo = halo.max(stroke.width.clamp(0.0, 512.0) + 2.0);
         }
     }
@@ -182,6 +258,14 @@ pub(crate) fn style_halo(style: &LayerStyle) -> i32 {
         let blur_radius = (sigma * 3.0).ceil();
         let reach = ox.abs().max(oy.abs()) + spread + blur_radius;
         halo = halo.max(reach + 1.0);
+    }
+    if let Some(glow) = &style.outer_glow {
+        if has_glow_effect(glow) {
+            let (spread, sigma) = clamped_glow(glow);
+            let blur_radius = (sigma * 3.0).ceil();
+            let reach = spread.max(0.0) + blur_radius;
+            halo = halo.max(reach + 1.0);
+        }
     }
     halo.clamp(0.0, MAX_HALO).ceil() as i32
 }
@@ -208,6 +292,44 @@ fn clamped_shadow(shadow: &DropShadow) -> (f32, f32, f32, f32) {
         0.0
     };
     (ox, oy, spread, sigma)
+}
+
+fn clamped_inner_shadow(shadow: &InnerShadow) -> (f32, f32, f32, f32) {
+    let ox = if shadow.offset_x.is_finite() {
+        shadow.offset_x.clamp(-256.0, 256.0)
+    } else {
+        0.0
+    };
+    let oy = if shadow.offset_y.is_finite() {
+        shadow.offset_y.clamp(-256.0, 256.0)
+    } else {
+        0.0
+    };
+    let spread = if shadow.spread.is_finite() {
+        shadow.spread.max(0.0).clamp(0.0, 256.0)
+    } else {
+        0.0
+    };
+    let sigma = if shadow.blur.is_finite() {
+        (shadow.blur.max(0.0) * 0.5).clamp(0.0, 170.0)
+    } else {
+        0.0
+    };
+    (ox, oy, spread, sigma)
+}
+
+fn clamped_glow(glow: &Glow) -> (f32, f32) {
+    let spread = if glow.spread.is_finite() {
+        glow.spread.clamp(-256.0, 256.0)
+    } else {
+        0.0
+    };
+    let sigma = if glow.blur.is_finite() {
+        (glow.blur.max(0.0) * 0.5).clamp(0.0, 170.0)
+    } else {
+        0.0
+    };
+    (spread, sigma)
 }
 
 #[derive(Clone, Copy, Default)]
@@ -277,12 +399,29 @@ fn in_tile_clip(x: i32, y: i32, clip: Option<(u32, u32)>) -> bool {
     }
 }
 
+/// Atténue uniquement l'alpha d'un pixel de contenu (couleurs droites
+/// inchangées), avec le même arrondi que `attenuate_grid_alpha`.
+fn attenuate_content_pixel(color: Rgba8, fill_opacity: f32) -> Rgba8 {
+    if fill_opacity >= 1.0 || color.a == 0 {
+        return color;
+    }
+    if fill_opacity <= 0.0 {
+        return Rgba8::TRANSPARENT;
+    }
+    let alpha = ((color.a as f32) * fill_opacity).round().clamp(0.0, 255.0) as u8;
+    if alpha == 0 {
+        return Rgba8::TRANSPARENT;
+    }
+    Rgba8::new(color.r, color.g, color.b, alpha)
+}
+
 fn render_styled_tile(
     base: &TileGrid,
     style: &LayerStyle,
     id: TileId,
     clip: Option<(u32, u32)>,
     halo: i32,
+    fill_opacity: f32,
 ) -> Option<Tile> {
     let halo = halo.max(0) as usize;
     let origin_x = id.signed_x().saturating_mul(TILE_SIZE as i32);
@@ -311,6 +450,7 @@ fn render_styled_tile(
         .map(|value| if *value { 1.0 } else { 0.0 })
         .collect();
     let fill = style.fill.as_ref().map(sanitize_fill);
+    let strokes = style.stroke_list();
 
     // 1. Ombres portées derrière le contenu.
     for shadow in &style.shadows {
@@ -319,12 +459,7 @@ fn render_styled_tile(
         }
         let (ox, oy, spread, sigma) = clamped_shadow(shadow);
         let expanded = expand_alpha(&silhouette, win_w, win_h, spread, &inside);
-        let blurred = if sigma > 0.01 {
-            let kernel = gaussian_kernel(sigma);
-            blur_separable(&expanded, win_w, win_h, &kernel)
-        } else {
-            expanded
-        };
+        let blurred = blur_if_needed(expanded, win_w, win_h, sigma);
         let shadow_color = RgbaF::from_rgba8(shadow.color);
         for local_y in 0..TILE_SIZE {
             let doc_y = origin_y.saturating_add(local_y as i32);
@@ -352,14 +487,17 @@ fn render_styled_tile(
         }
     }
 
-    // 2. Contour extérieur derrière le contenu.
-    if let Some(stroke) = &style.stroke {
-        if stroke.position == StrokePosition::Outside {
-            let coverage = stroke_coverage(&inside, win_w, win_h, halo, stroke);
-            composite_stroke_tile(
+    // 2. Lueur externe derrière le contenu.
+    if let Some(glow) = &style.outer_glow {
+        if has_glow_effect(glow) {
+            let (spread, sigma) = clamped_glow(glow);
+            let source = morph_mask(&silhouette, &inside, spread, win_w, win_h);
+            let blurred = blur_if_needed(source, win_w, win_h, sigma);
+            let coverage = sampled_coverage(&blurred, win_w, win_h, halo, 0.0, 0.0, &inside, false);
+            composite_coverage_tile(
                 &mut destination,
                 &coverage,
-                stroke.color,
+                glow.color,
                 origin_x,
                 origin_y,
                 clip,
@@ -367,7 +505,57 @@ fn render_styled_tile(
         }
     }
 
-    // 3. Contenu (recoloré par `fill` le cas échéant) par-dessus les ombres.
+    // 3. Contours extérieurs derrière le contenu.
+    let need_dist_inside = strokes.iter().any(|stroke| {
+        has_stroke_effect(stroke)
+            && matches!(
+                stroke.position,
+                StrokePosition::Outside | StrokePosition::Center
+            )
+    });
+    let need_dist_outside = strokes.iter().any(|stroke| {
+        has_stroke_effect(stroke)
+            && matches!(
+                stroke.position,
+                StrokePosition::Inside | StrokePosition::Center
+            )
+    });
+    let dist_to_inside = if need_dist_inside {
+        Some(distance_transform(&inside, win_w, win_h))
+    } else {
+        None
+    };
+    let inverse_inside: Option<Vec<bool>> = if need_dist_outside {
+        Some(inside.iter().map(|value| !*value).collect())
+    } else {
+        None
+    };
+    let dist_to_outside = inverse_inside
+        .as_ref()
+        .map(|inverse| distance_transform(inverse, win_w, win_h));
+    for stroke in &strokes {
+        if !has_stroke_effect(stroke) || stroke.position != StrokePosition::Outside {
+            continue;
+        }
+        let coverage = stroke_coverage(
+            &inside,
+            win_w,
+            halo,
+            stroke,
+            dist_to_inside.as_deref(),
+            dist_to_outside.as_deref(),
+        );
+        composite_coverage_tile(
+            &mut destination,
+            &coverage,
+            stroke.color,
+            origin_x,
+            origin_y,
+            clip,
+        );
+    }
+
+    // 4. Contenu (recoloré par `fill` le cas échéant) par-dessus les ombres.
     for local_y in 0..TILE_SIZE {
         let doc_y = origin_y.saturating_add(local_y as i32);
         if !in_tile_clip(origin_x, doc_y, clip) {
@@ -378,7 +566,8 @@ fn render_styled_tile(
             if !in_tile_clip(doc_x, doc_y, clip) {
                 continue;
             }
-            let base_pixel = base.get(doc_x, doc_y);
+            let raw_pixel = base.get(doc_x, doc_y);
+            let base_pixel = attenuate_content_pixel(raw_pixel, fill_opacity);
             let content_pixel = match &fill {
                 Some(fill) => apply_fill(base_pixel, fill, doc_x, doc_y),
                 None => base_pixel,
@@ -391,19 +580,188 @@ fn render_styled_tile(
         }
     }
 
-    // 4. Contours centré et intérieur par-dessus le contenu.
-    if let Some(stroke) = &style.stroke {
-        if stroke.position != StrokePosition::Outside {
-            let coverage = stroke_coverage(&inside, win_w, win_h, halo, stroke);
-            composite_stroke_tile(
+    // 5. Effets internes (lueur, ombres, satin, biseau), limités à la
+    // silhouette.
+    let inner_glow = style
+        .inner_glow
+        .as_ref()
+        .filter(|glow| has_glow_effect(glow));
+    let inner_shadows: Vec<&InnerShadow> = style
+        .inner_shadows
+        .iter()
+        .filter(|shadow| has_inner_shadow_effect(shadow))
+        .collect();
+    let satin = style.satin.as_ref().filter(|satin| has_satin_effect(satin));
+    let bevel = style.bevel.as_ref().filter(|bevel| has_bevel_effect(bevel));
+    let has_inner =
+        inner_glow.is_some() || !inner_shadows.is_empty() || satin.is_some() || bevel.is_some();
+    if has_inner {
+        let outside_bool: Vec<bool> = inside.iter().map(|value| !*value).collect();
+        let outside_alpha: Vec<f32> = outside_bool
+            .iter()
+            .map(|value| if *value { 1.0 } else { 0.0 })
+            .collect();
+
+        if let Some(glow) = inner_glow {
+            let (spread, sigma) = clamped_glow(glow);
+            let hole = morph_mask(&outside_alpha, &outside_bool, spread, win_w, win_h);
+            let blurred = blur_if_needed(hole, win_w, win_h, sigma);
+            let coverage = sampled_coverage(&blurred, win_w, win_h, halo, 0.0, 0.0, &inside, true);
+            composite_coverage_tile(
                 &mut destination,
                 &coverage,
-                stroke.color,
+                glow.color,
                 origin_x,
                 origin_y,
                 clip,
             );
         }
+
+        if !inner_shadows.is_empty() {
+            let mut hole_cache: Option<(f32, Vec<f32>)> = None;
+            for shadow in inner_shadows {
+                let (ox, oy, spread, sigma) = clamped_inner_shadow(shadow);
+                let hole = match &hole_cache {
+                    Some((cached_spread, cached))
+                        if (*cached_spread - spread).abs() <= f32::EPSILON =>
+                    {
+                        cached.clone()
+                    }
+                    _ => {
+                        let computed =
+                            morph_mask(&outside_alpha, &outside_bool, spread, win_w, win_h);
+                        hole_cache = Some((spread, computed.clone()));
+                        computed
+                    }
+                };
+                let blurred = blur_if_needed(hole, win_w, win_h, sigma);
+                let coverage =
+                    sampled_coverage(&blurred, win_w, win_h, halo, ox, oy, &inside, true);
+                composite_coverage_tile(
+                    &mut destination,
+                    &coverage,
+                    shadow.color,
+                    origin_x,
+                    origin_y,
+                    clip,
+                );
+            }
+        }
+
+        if let Some(satin) = satin {
+            let sigma = (satin.blur.max(0.0) * 0.5 + satin.size.max(0.0) * 0.25).clamp(0.0, 170.0);
+            let blurred = blur_if_needed(silhouette.clone(), win_w, win_h, sigma);
+            let angle = satin.angle_degrees.to_radians();
+            let distance = if satin.distance <= 1e-3 {
+                (satin.size * 0.5).max(1.0)
+            } else {
+                satin.distance
+            };
+            let dx = angle.cos() * distance;
+            let dy = angle.sin() * distance;
+            let mut coverage = vec![0f32; (TILE_SIZE * TILE_SIZE) as usize];
+            for local_y in 0..TILE_SIZE as usize {
+                let wy = halo + local_y;
+                for local_x in 0..TILE_SIZE as usize {
+                    let wx = halo + local_x;
+                    if !inside[wy * win_w + wx] {
+                        continue;
+                    }
+                    let a = sample_array(&blurred, win_w, win_h, wx as f32 - dx, wy as f32 - dy);
+                    let b = sample_array(&blurred, win_w, win_h, wx as f32 + dx, wy as f32 + dy);
+                    coverage[local_y * TILE_SIZE as usize + local_x] =
+                        ((a - b).abs() * 1.6).clamp(0.0, 1.0);
+                }
+            }
+            composite_coverage_tile(
+                &mut destination,
+                &coverage,
+                satin.color,
+                origin_x,
+                origin_y,
+                clip,
+            );
+        }
+
+        if let Some(bevel) = bevel {
+            let sigma =
+                (bevel.soften.max(0.0) * 0.5 + bevel.size.max(0.0) * 0.35).clamp(0.5, 170.0);
+            let blurred = blur_if_needed(silhouette.clone(), win_w, win_h, sigma);
+            let angle = bevel.angle_degrees.to_radians();
+            let lx = angle.cos();
+            let ly = -angle.sin();
+            let step = (bevel.size * 0.5).clamp(1.0, 32.0);
+            let altitude = (bevel.altitude.clamp(0.0, 90.0)).to_radians();
+            let gain = 2.0 * altitude.cos().clamp(0.1, 1.0);
+            let mut highlight = vec![0f32; (TILE_SIZE * TILE_SIZE) as usize];
+            let mut shade = vec![0f32; (TILE_SIZE * TILE_SIZE) as usize];
+            for local_y in 0..TILE_SIZE as usize {
+                let wy = halo + local_y;
+                for local_x in 0..TILE_SIZE as usize {
+                    let wx = halo + local_x;
+                    if !inside[wy * win_w + wx] {
+                        continue;
+                    }
+                    let h_plus = sample_array(
+                        &blurred,
+                        win_w,
+                        win_h,
+                        wx as f32 + lx * step,
+                        wy as f32 + ly * step,
+                    );
+                    let h_minus = sample_array(
+                        &blurred,
+                        win_w,
+                        win_h,
+                        wx as f32 - lx * step,
+                        wy as f32 - ly * step,
+                    );
+                    let value = (h_minus - h_plus) * gain;
+                    let index = local_y * TILE_SIZE as usize + local_x;
+                    highlight[index] = value.clamp(0.0, 1.0);
+                    shade[index] = (-value).clamp(0.0, 1.0);
+                }
+            }
+            composite_coverage_tile(
+                &mut destination,
+                &highlight,
+                bevel.highlight_color,
+                origin_x,
+                origin_y,
+                clip,
+            );
+            composite_coverage_tile(
+                &mut destination,
+                &shade,
+                bevel.shadow_color,
+                origin_x,
+                origin_y,
+                clip,
+            );
+        }
+    }
+
+    // 6. Contours centré et intérieur par-dessus le contenu.
+    for stroke in &strokes {
+        if !has_stroke_effect(stroke) || stroke.position == StrokePosition::Outside {
+            continue;
+        }
+        let coverage = stroke_coverage(
+            &inside,
+            win_w,
+            halo,
+            stroke,
+            dist_to_inside.as_deref(),
+            dist_to_outside.as_deref(),
+        );
+        composite_coverage_tile(
+            &mut destination,
+            &coverage,
+            stroke.color,
+            origin_x,
+            origin_y,
+            clip,
+        );
     }
 
     let mut tile = Tile::transparent();
@@ -433,7 +791,7 @@ fn render_styled_tile(
     }
 }
 
-fn composite_stroke_tile(
+fn composite_coverage_tile(
     destination: &mut [RgbaF],
     coverage: &[f32],
     color: Rgba8,
@@ -475,6 +833,78 @@ fn binary_inside(alpha: &[f32]) -> Vec<bool> {
         .collect()
 }
 
+fn blur_if_needed(source: Vec<f32>, width: usize, height: usize, sigma: f32) -> Vec<f32> {
+    if sigma > 0.01 {
+        let kernel = gaussian_kernel(sigma);
+        blur_separable(&source, width, height, &kernel)
+    } else {
+        source
+    }
+}
+
+/// Dilate (`spread > 0`) ou érode (`spread < 0`) un masque binaire décrit par
+/// `feature` (son alpha associé étant `alpha`).
+fn morph_mask(
+    alpha: &[f32],
+    feature: &[bool],
+    spread: f32,
+    width: usize,
+    height: usize,
+) -> Vec<f32> {
+    if spread.abs() <= 1e-6 {
+        return alpha.to_vec();
+    }
+    if spread > 0.0 {
+        return expand_alpha(alpha, width, height, spread, feature);
+    }
+    let amount = -spread;
+    let complement: Vec<bool> = feature.iter().map(|value| !*value).collect();
+    let mut out = vec![0f32; width * height];
+    if !complement.iter().any(|value| *value) {
+        return out;
+    }
+    let dist = distance_transform(&complement, width, height);
+    for index in 0..out.len() {
+        if !feature[index] {
+            continue;
+        }
+        let factor = (dist[index] - amount + 0.5).clamp(0.0, 1.0);
+        out[index] = alpha[index] * factor;
+    }
+    out
+}
+
+/// Échantillonne un tampon de fenêtre (flouté) pour chaque pixel de la tuile,
+/// avec un décalage éventuel, et restreint éventuellement à l'intérieur de la
+/// silhouette.
+#[allow(clippy::too_many_arguments)]
+fn sampled_coverage(
+    source: &[f32],
+    win_w: usize,
+    win_h: usize,
+    halo: usize,
+    offset_x: f32,
+    offset_y: f32,
+    inside: &[bool],
+    require_inside: bool,
+) -> Vec<f32> {
+    let mut coverage = vec![0f32; (TILE_SIZE * TILE_SIZE) as usize];
+    for local_y in 0..TILE_SIZE as usize {
+        let wy = halo + local_y;
+        for local_x in 0..TILE_SIZE as usize {
+            let wx = halo + local_x;
+            if require_inside && !inside[wy * win_w + wx] {
+                continue;
+            }
+            let sample_x = wx as f32 - offset_x;
+            let sample_y = wy as f32 - offset_y;
+            coverage[local_y * TILE_SIZE as usize + local_x] =
+                sample_array(source, win_w, win_h, sample_x, sample_y).clamp(0.0, 1.0);
+        }
+    }
+    coverage
+}
+
 /// Dilatation de la silhouette par un disque de rayon `spread` (sur le canal
 /// alpha, en conservant les valeurs intérieures).
 fn expand_alpha(
@@ -501,37 +931,20 @@ fn expand_alpha(
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stroke_coverage(
     inside: &[bool],
     win_w: usize,
-    win_h: usize,
     halo: usize,
     stroke: &StyleStroke,
+    dist_to_inside: Option<&[f32]>,
+    dist_to_outside: Option<&[f32]>,
 ) -> Vec<f32> {
     let width = stroke.width.clamp(0.0, 512.0);
     let mut coverage = vec![0f32; (TILE_SIZE * TILE_SIZE) as usize];
     if width <= 0.0 || stroke.color.a == 0 {
         return coverage;
     }
-    let need_outside = matches!(
-        stroke.position,
-        StrokePosition::Outside | StrokePosition::Center
-    );
-    let need_inside = matches!(
-        stroke.position,
-        StrokePosition::Inside | StrokePosition::Center
-    );
-    let dist_to_inside = if need_outside {
-        Some(distance_transform(inside, win_w, win_h))
-    } else {
-        None
-    };
-    let inverse: Vec<bool> = inside.iter().map(|value| !*value).collect();
-    let dist_to_outside = if need_inside {
-        Some(distance_transform(&inverse, win_w, win_h))
-    } else {
-        None
-    };
     for local_y in 0..TILE_SIZE as usize {
         let wy = halo + local_y;
         for local_x in 0..TILE_SIZE as usize {
@@ -543,23 +956,33 @@ fn stroke_coverage(
                     if is_inside {
                         0.0
                     } else {
-                        (width + 1.0 - dist_to_inside.as_ref().unwrap()[window_index])
-                            .clamp(0.0, 1.0)
+                        let Some(dist) = dist_to_inside else {
+                            continue;
+                        };
+                        (width + 1.0 - dist[window_index]).clamp(0.0, 1.0)
                     }
                 }
                 StrokePosition::Inside => {
                     if !is_inside {
                         0.0
                     } else {
-                        (width + 1.0 - dist_to_outside.as_ref().unwrap()[window_index])
-                            .clamp(0.0, 1.0)
+                        let Some(dist) = dist_to_outside else {
+                            continue;
+                        };
+                        (width + 1.0 - dist[window_index]).clamp(0.0, 1.0)
                     }
                 }
                 StrokePosition::Center => {
                     let dist = if is_inside {
-                        dist_to_outside.as_ref().unwrap()[window_index]
+                        let Some(dist) = dist_to_outside else {
+                            continue;
+                        };
+                        dist[window_index]
                     } else {
-                        dist_to_inside.as_ref().unwrap()[window_index]
+                        let Some(dist) = dist_to_inside else {
+                            continue;
+                        };
+                        dist[window_index]
                     };
                     (width * 0.5 + 1.0 - dist).clamp(0.0, 1.0)
                 }

@@ -44,13 +44,13 @@ Règles de dépendance (vérifiées en CI par `cargo-deny` + un test d'architect
 
 | Crate | Rôle | Dépendances clés |
 |---|---|---|
-| `pixelity-core` | Document, calques, tuiles, blending, historique, géométrie, sélections, pinceau/gomme, recadrage, transformations, **profils couleur purs, réglages, histogramme**, pipeline de rendu (description) | aucune (éventuellement `glam`, `smallvec`) |
-| `pixelity-app` | Cas d'usage (open, edit, export), ports (dont `DocumentJournal`), `SessionArchive` (M6), `SessionActor`, undo/redo transactionnel, recettes, commandes M5/M6 (`OpenArchive`, journal, réglages avec contrôles, avant/après, profil, histogramme) | `core`, `thiserror` |
-| `pixelity-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, styles, effets, 24 goldens (12 M3 + 4 M4 + 8 M5), benchmarks composition/trait/réglages | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
-| `pixelity-render-gpu` | Viewport temps réel `wgpu` (calques, masques, groupes, 27 modes de fusion, réglages ponctuels, effets/texte/vecteur/styles), surface Android, diagnostics et repli hôte | `wgpu`, `bytemuck` |
-| `pixelity-io` | **Codecs réels** PNG/JPEG/WebP/TIFF (`image = 0.25.8`), HEIC en lecture (`heif-oxide`), EXIF/orientation/DPI/ICC, conteneur `.imgn` 1.0 (ZIP/DEFLATE déterministe, `.imgnr`), WAL `WalJournal` (M6) | `image`, `heif-oxide`, `kamadak-exif`, `zip = 9.9`, `crc32fast`, `serde`, `serde_json` |
-| `pixelity-color` | **Profils ICC, conversions RGBA8 via `lcms2`, validation ΔE00** (M5) ; LUT 3D différée (non livrée en M6) | `lcms2` |
-| `pixelity-ffi` | API Dart (contrat **0.7.0**), DTO, mapping d'erreurs, frames, histogramme, export réel, `.imgn`, ouverture d'octets, stockage/reprise WAL, **sélection GPU, diagnostic renderer, présentation directe zéro-copie Android** (feature `gpu` active par défaut) | `flutter_rust_bridge`, `pixelity-io`, `pixelity-color`, `pixelity-render-gpu` (optionnel, défaut) |
+| `pixelity-core` | Document (profil, ICC brut, profondeur déclarée), calques (dont `LayerKind::Fill`, `vector_mask`, `clipping`, `fill_opacity`, paramètres de masque, verrouillages), tuiles, blending, historique, géométrie, sélections, pinceau/gomme, recadrage, transformations, **profils couleur purs, réglages dont contrôles PSD structurés (`psd.*`), histogramme**, pipeline de rendu (description) | aucune (éventuellement `glam`, `smallvec`) |
+| `pixelity-app` | Cas d'usage (open, edit, export), ports (dont `DocumentJournal`), `SessionArchive` (M6, champs additifs Phase 1.5), `SessionActor`, undo/redo transactionnel, recettes, commandes M5/M6/M7/Phase 1.5 (`OpenArchive`, journal, réglages avec contrôles, avant/après, profil, histogramme, fill/masque vectoriel/clipping) | `core`, `thiserror` |
+| `pixelity-render-cpu` | Rendu de référence déterministe, rasterisation vectorielle, texte, styles, fill/masques vectoriels, clipping, effets, 24 goldens (12 M3 + 4 M4 + 8 M5), benchmarks composition/trait/réglages | `tiny-skia`, `cosmic-text`, `swash`, `lyon`, `rayon` |
+| `pixelity-render-gpu` | Viewport temps réel `wgpu` (calques, masques avec densité/plume, groupes, clipping, opacité de remplissage, 27 modes de fusion, réglages ponctuels par LUT dont `psd.*`, effets/texte/vecteur/styles/fill), surface Android, diagnostics et repli hôte | `wgpu`, `bytemuck` |
+| `pixelity-io` | **Codecs réels** PNG/JPEG/WebP/TIFF (`image = 0.25.8`), HEIC en lecture (`heif-oxide`), EXIF/orientation/DPI/ICC et injection ICC (`encode_image_with_icc`), SVG import/export (sous-ensemble), conteneur natif `.pixelity` schéma `1.0` (ZIP/DEFLATE déterministe, `.imgnr`), legacy `.imgn` via `LegacyImgnToPixelityConverter`, WAL `WalJournal`, récents `.pixelity` | `image`, `heif-oxide`, `kamadak-exif`, `zip = 9.9`, `crc32fast`, `serde`, `serde_json`, `roxmltree` |
+| `pixelity-color` | **Profils ICC, conversions RGBA8 via `lcms2`, conversion ICC arbitraire → sRGB (`convert_icc_rgba8`), validation ΔE00** (M5/PP.1) ; LUT 3D différée (non livrée en M6) | `lcms2` |
+| `pixelity-ffi` | API Dart (contrat **0.7.0**), DTO, mapping d'erreurs, frames, histogramme, export réel (ICC, SVG), `.pixelity` (legacy `.imgn` converti), ouverture d'octets/SVG, stockage/reprise WAL, champs/commandes Phase 1.5 (fill, masque vectoriel, clipping, opacité de remplissage, réglages de masque), **sélection GPU, diagnostic renderer, présentation directe zéro-copie Android** (feature `gpu` active par défaut) | `flutter_rust_bridge`, `pixelity-io`, `pixelity-color`, `pixelity-render-gpu` (optionnel, défaut) |
 | `pixelity-bench` | Mesures de latence reproductibles (std) ; campagnes M9 (`pixelity-bench/m9`, `gpu_drag`) | aucune (std) |
 
 ---
@@ -79,15 +79,21 @@ pub struct DocModel {
 
 pub struct LayerNode {
     pub id: NodeId,
-    pub kind: NodeKind,              // Raster | Group | Text | Adjustment
+    pub kind: NodeKind,              // Raster | Group | Text | Adjustment | Vector | Fill
     pub name: String, pub subtitle: Option<String>,
     pub visible: bool, pub locked: bool, pub expanded: bool,
     pub opacity: f32,                // [0,1]
+    pub fill_opacity: f32,           // [0,1] (PP.3)
+    pub clipping: bool,              // masque d'écrêtage (PP.3)
     pub blend: BlendMode,            // 27 modes documentés
     pub transform: Affine,           // libre : translation, échelle, rotation, miroir
     pub content: LayerContent,       // Empty | Raster(Arc<TileGrid>)
+    pub fill: Option<Fill>,          // remplissage uni/linéaire/radial (PP.4)
+    pub vector_mask: Option<VectorData>, // masque vectoriel attaché au calque (PP.4)
     pub mask: Option<Arc<TileGrid>>,
-    pub adjustment: Option<AdjustmentOp>, // opérateur résolu (M5, NodeKind::Adjustment)
+    pub mask_density: f32, pub mask_feather: f32, // PP.3
+    pub mask_inverted: bool, pub mask_disabled: bool,
+    pub adjustment: Option<AdjustmentOp>, // opérateur résolu (M5 + contrôles psd.* PP.2)
     pub children: Vec<LayerNode>,    // ordre d'affichage (haut → bas)
 }
 
@@ -95,6 +101,26 @@ pub struct ContentMap {              // contenu raster par identifiant de calque
     layers: BTreeMap<NodeId, LayerContent>,
     masks:  BTreeMap<NodeId, Arc<TileGrid>>,
 }
+
+// Extensions Phase 1.5 / PP.5 (additives, legacy conservé, archive .pixelity)
+pub struct LayerStyle {             // styles de calque étendus
+    pub stroke: Option<StyleStroke>,        // legacy (premier contour effectif)
+    pub strokes: Vec<StyleStroke>,          // contours multiples
+    pub shadows: Vec<DropShadow>,
+    pub fill: Option<Fill>,                 // uni / linéaire / radial
+    pub inner_shadows: Vec<InnerShadow>,
+    pub outer_glow: Option<Glow>, pub inner_glow: Option<Glow>,
+    pub bevel: Option<Bevel>, pub satin: Option<Satin>,
+}
+pub struct VectorData {             // vecteurs enrichis
+    pub shape: Option<ShapeGeometry>,
+    pub path: VectorPath,
+    pub fill: Option<Fill>, pub stroke: Option<PathStroke>, // legacy
+    pub fills: Vec<Fill>, pub strokes: Vec<PathStroke>,     // listes effectives
+    pub fill_rule: FillRule,
+}
+// PathStroke.opacity: f32 (défaut 1.0, [0,1]) ; TextData.character_runs /
+// paragraph_runs portent les surcharges de plage UTF-16 du texte riche (PP.5).
 ```
 
 ```rust
@@ -146,7 +172,7 @@ impl<T> DocHistory<T> {
   (`CropSpec`), ce qui rend les opérations M4 réversibles.
 - Étiquettes et index conservent la sémantique M1 (troncature du futur,
   `setDepth` sans troncature immédiate, index `-1` si vide).
-- Reprise après crash (M6) : portée par le **WAL séparé** (`DocumentJournal`/`WalJournal`, ADR-0027), pas par `history.jsonl` — la pile undo/redo n'est pas sérialisée dans `.imgn` ni dans le WAL.
+- Reprise après crash (M6) : portée par le **WAL séparé** (`DocumentJournal`/`WalJournal`, ADR-0027), pas par `history.jsonl` — la pile undo/redo n'est pas sérialisée dans `.pixelity` ni dans le WAL.
 
 ### 3.3 Outils (machines à états)
 
@@ -206,6 +232,79 @@ Cela rend les outils testables sans UI et identiques sur Android et macOS.
   invalident le rendu (`render_revision++`, dirty plein document) ; l'acteur
   répond à une requête d'histogramme à la demande.
 
+**Phase 1.5 — prérequis PSD clos, gate « Go convertisseur » validé (2026-12-25)** :
+
+- **PP.1 (ICC/couleur)** : `Document.icc_profile: Option<Vec<u8>>` et champs
+  associés persistent l'ICC brut dans l'archive ; `pixelity-color` expose
+  `convert_icc_rgba8` (profil arbitraire → cible via `lcms2`) et l'export
+  cible un ICC brut arbitraire (`convert_to_icc_rgba8`/`convert_icc_to_icc_rgba8`) ;
+  à l'import, un ICC non reconnu dans le catalogue est converti vers sRGB (ICC
+  brut conservé, ICC invalide toléré) ; `pixelity-io::encode_image_with_icc`
+  injecte l'ICC dans PNG (`iCCP`), JPEG (`APP2`), WebP (`ICCP`) et TIFF
+  (tag 34675) ; corpus ΔE00 élargi (2600 pixels, 25 paires de profils, ICC arbitraires).
+- **PP.2 (réglages compatibles PSD)** : `ControlStore` porte les contrôles
+  structurés `psd.curves.*`, `psd.levels.*`, `psd.hsl.*`, `psd.mixer.*`,
+  `psd.colorBalance.*`, `psd.bw.*` ; `AdjustmentOp::resolve` les convertit en
+  paramètres typés et les applique dans le rendu CPU et la LUT GPU (parité
+  headless) ; éditeurs UI PSD dédiés dans
+  `ui/lib/features/editor/panels/psd_adjustment_editors.dart` (courbes à
+  points, niveaux, HSL, mélangeur, balance couleur, noir et blanc) couverts par
+  `ui/test/psd_adjustment_ui_test.dart` ; goldens dédiés `pp2_psd_*` (7 PNG +
+  assertions analytiques) ; presse-papiers des réglages transportant `psd.*`.
+- **PP.3 (sémantique de calque PSD)** : `Layer`/`LayerNode`/archive/DTO
+  ajoutent `fill_opacity`, `clipping`, `mask_density`, `mask_feather`,
+  `mask_inverted`, `mask_linked`, `mask_disabled`, `lock_transparency`,
+  `lock_position` ; le rendu CPU et GPU prend en charge l'opacité de
+  remplissage, les paramètres de masque et le clipping (groupes écrêtés sur
+  l'alpha du calque de base, `RenderNode::Clipped`) ; `fill_opacity` n'atténue
+  que le contenu de base, les styles/effets gardent leur pleine force ; commandes
+  de session `SetLayerFillOpacity`, `SetLayerClipping`, `SetLayerMaskSettings`.
+- **PP.4 (remplissages et masques vectoriels)** : `LayerKind::Fill`,
+  `Layer.fill` (uni/linéaire/radial) et `Layer.vector_mask` dans le modèle,
+  l'arbre, le manifeste, le DTO et Dart ; rendu CPU/GPU, export SVG des calques
+  et des masques (`clipPath`/`mask`, densité/inversion) ; commandes
+  `AddFillLayer`, `SetLayerFill`, `SetLayerVectorMask` ; UI `FillLayerEditor`
+  (couleur/dégradés, masque rectangle/ellipse/aucun) ; masque vectoriel
+  générique appliqué aux calques non-`Fill` (Raster/Vector/Text/Group/Adjustment)
+  avec densité/plume/inversion/désactivation et parité headless.
+- **PP.5 (styles étendus, texte riche UI, vecteurs enrichis)** :
+  - styles : `LayerStyle` porte `strokes: Vec<StyleStroke>` (legacy `stroke`
+    conservé, `stroke_list`/`normalize_strokes`), `inner_shadows`,
+    `outer_glow`, `inner_glow`, `bevel`, `satin` en plus de `shadows` et `fill`
+    (uni/linéaire/radial) ; rendu CPU `pixelity-render-cpu/src/styles.rs`
+    (ordre arrière→avant, `fill_opacity` respecté), GPU hérité via
+    `CpuAssetCache` + test `parite_styles_etendus`, archive `.pixelity`
+    additive, DTO/FRB/Dart, panneau Styles (`style_panel.dart`) ; tests
+    `pp5_extended_styles` (8) et `extended_styles_test` (2) ;
+  - texte riche UI : `RichTextControls`
+    (`ui/lib/features/editor/rich_text_controls.dart`) depuis les fenêtres
+    Police/Graisse de la pilule Texte, plage UTF-16 début/longueur + « Tout le
+    texte », surcharges `characterRuns`/`paragraphRuns` (police, corps,
+    graisse, italique, couleur ARGB, interlettrage, crénage, baseline, échelles,
+    ligatures, souligné, barré ; alignement, direction, césure, interligne,
+    espacements, retraits), fusion/découpage des plages, suppression
+    ciblée/totale via `updateTextLayer` ; tests `rich_text_ui_test.dart` (6) ;
+  - vecteurs enrichis : `VectorData.fills: Vec<Fill>` et
+    `strokes: Vec<PathStroke>` additifs (legacy `fill`/`stroke` conservé,
+    `effective_fills`/`effective_strokes`/`normalize_fills_strokes`),
+    `PathStroke.opacity` (défaut 1,0, plage `[0,1]`) ; rendu CPU
+    multi-remplissages/multi-contours + opacité, GPU hérité via assets CPU +
+    test `parite_vecteurs_enrichis`, archive `.pixelity` additive, export SVG
+    multi-`<path>`, DTO/FRB/Dart ; tests `enriched_vectors`, `imgn`,
+    `svg_masks`, `pp5_enriched_vectors` (4), FFI/Dart ;
+  - limites : motifs/pattern non modélisés (repli proxy/avertissement
+    convertisseur), SVG n'exporte pas les nouveaux styles (ni contours/ombres
+    existants), satin/biseau procéduraux approximatifs, styles de groupe non
+    appliqués, pas de sélection canvas réelle exposée au texte riche (plage
+    saisie) ni `TextParagraphStyleData.copyWith` (helper local), UI d'édition
+    complète multi-remplissages/multi-contours pas encore livrée (les APIs
+    legacy éditent le legacy et préservent les listes).
+- **PP.6 et jalon** : sortie de Phase 1.5 revue et jalon « Go convertisseur »
+  validé (prérequis terminés) ; ADR-0036/0037 rédigées, docs et matrice
+  synchronisées. **Le convertisseur PSD (P2.x/P3.x) reste non implémenté** :
+  aucun code PSD n'a été écrit (ni export `.psd`, ni import PSD/PSB, ni
+  détection `8BPS`).
+
 ---
 
 ## 4. Ports (`pixelity-app`)
@@ -233,10 +332,11 @@ de `pixelity_core::color` interprètent le profil du document.
 
 **M6** : `SessionArchive` (`pixelity-app::archive`) est l'état documentaire pur échangeable
 avec les adaptateurs (document, calques, contenu COW/masques, réglages, contrôles, source,
-recadrage, sélection, avant-plan, `preview_bypass`), sans historique ni préférences UI. Le port
+recadrage, sélection, avant-plan, `preview_bypass`, plus champs additifs Phase 1.5 :
+ICC brut, sémantique de calque PSD, fill/vector_mask), sans historique ni préférences UI. Le port
 `DocumentJournal` est implémenté par `pixelity_io::WalJournal` et branché sur l'acteur ;
-`pixelity_io::codec`/`imgn` restent des fonctions et adaptateurs sans `unsafe`, derrière les
-contrats `ImageCodec`/`DocumentStore` et le pont FFI. `pixelity-io` dépend de `pixelity-app` et
+`pixelity_io::pixelity`/`legacy_imgn`/`codec`/`svg`/`svg_export` sont des fonctions et adaptateurs sans `unsafe`,
+derrière les contrats `ImageCodec`/`DocumentStore` et le pont FFI. `pixelity-io` dépend de `pixelity-app` et
 `pixelity-core`, jamais l'inverse.
 
 Les tests d'intégration utilisent des doubles (`InMemoryStore`, `FakeMlEngine`) ; l'app Flutter ne teste
@@ -333,14 +433,21 @@ Flutter isolate (UI) ──commandes typées──▶ SessionHandle (pixelity-ff
   - **export réel** : `exportDocumentBytes` lit `archive()` (nom du document), compose via
     `render_document()`, applique l'échelle demandée (rééchantillonnage plus proche voisin
     en M6), convertit la frame sRGB vers le profil de sortie par `pixelity-color` si besoin,
-    encode via `pixelity-io` et retourne un `ExportFileDto` ; aucun état de session n'est muté ;
-  - **`.imgn`** : `saveNativeDocument` sérialise `archive()` par `write_archive` ;
-    `openDocumentBytes` choisit `read_archive` (signature ZIP ou `.imgn`) ou
-    `decode_image` + `TileGrid::from_fn` puis dispatche `OpenArchive` ;
+    encode via `pixelity-io` (ICC cible embarqué si `keep_metadata` via
+    `encode_image_with_icc` pour PNG/JPEG/WebP/TIFF) ; le format `svg` passe par
+    `export_svg` ; PSD/PDF/HEIC restent refusés (`unsupported_format`) ; retourne un
+    `ExportFileDto` ; aucun état de session n'est muté ;
+  - **`.pixelity` natif (legacy `.imgn`)** : `saveNativeDocument` sérialise `archive()` par
+    `write_pixelity` ; `openDocumentBytes` reconnaît une archive par signature ZIP ou
+    extension `.pixelity`/`.imgn` — l'ancien `.imgn` passe par
+    `LegacyImgnToPixelityConverter` (validation + ré-émission canonique sans transformation
+    pixel) — un SVG par `archive_from_svg`, sinon `decode_image` + `TileGrid::from_fn`, puis
+    dispatche `OpenArchive` ; aucun PSD/PSB n'est détecté ni converti à ce stade ;
   - **stockage/WAL** : `setStorageDir` crée le répertoire, construit un `WalJournal` sur
-    `<directory>/autosave.imgn.wal` et l'envoie par `SetJournal` ; `recoverAutosave` lit la
+    `<directory>/autosave.pixelity.wal` et l'envoie par `SetJournal` (repli lecture sur
+    `<directory>/autosave.imgn.wal` s'il existe) ; `recoverAutosave` lit la
     dernière archive décodable via `recover_archive()` et dispatche `OpenArchive` ;
-    `resetAutosave` détache le journal, tronque le fichier et le réattache.
+    `resetAutosave` détache le journal, tronque les journaux `.pixelity`/legacy et le réattache.
 
 ---
 
@@ -382,13 +489,19 @@ abstract class SessionHandle implements RustOpaqueInterface {
   Future<void> setPreviewBypass({required bool enabled});
   Future<void> setDocumentProfile({required String profile});
   Future<HistogramDto> requestHistogram();
-  // M6 : export réel, .imgn, import d'octets, stockage et reprise WAL
+  // M6 : export réel, .pixelity (legacy .imgn converti), import d'octets, stockage et reprise WAL
   Future<ExportFileDto> exportDocumentBytes({required ExportSettingsDto settings});
   Future<Uint8List> saveNativeDocument();
   Future<void> openDocumentBytes({required Uint8List bytes, required String fileName});
   Future<void> setStorageDir({required String directory});
   Future<bool> recoverAutosave();
   Future<void> resetAutosave();
+  // Phase 1.5 : sémantique de calque PSD et calques de remplissage
+  Future<void> setLayerFillOpacity({required String id, required double value});
+  Future<void> setLayerClipping({required String id, required bool clipping});
+  Future<void> setLayerMaskSettings(...);
+  Future<void> addFillLayer(...); Future<void> setLayerFill(...);
+  Future<void> setLayerVectorMask(...);
   void shutdown();
 }
 
@@ -456,25 +569,40 @@ Future<SessionHandle> createSession();
   `renderer`. `requestViewport` reste disponible pour l'hôte et les tests. Le plugin Kotlin
   `ZeroCopyTexturePlugin` enregistre la `Surface` auprès du pont JNI
   (`nativeRegisterSurface`/`nativeResizeSurface`/`nativeUnregisterSurface`).
-- **I/O et persistance M6 (contrat 0.6.0)** :
+- **I/O et persistance M6 (contrat 0.6.0, `.pixelity` depuis ADR-0036)** :
   - `exportDocumentBytes(ExportSettingsDto) → ExportFileDto { bytes, file_name,
-    mime_type, message, width, height }` : export réel PNG/JPEG/WebP lossless/TIFF ;
-    `unsupported_format` pour HEIC/PSD/PDF/SVG/RAW, `invalid_profile` pour un profil
-    inconnu, `no_document` sans document ; `FfiSession` l'expose en
-    `exportDocumentFile()` → `ExportArtifact` ;
-  - `saveNativeDocument() → Vec<u8>` : octets `.imgn` 1.0 de l'état courant ;
-    `openDocumentBytes(bytes, file_name)` : archive `.imgn` ou image
-    (JPEG/PNG/WebP/TIFF/HEIC) détectée par signature, ouverture atomique en cas
-    d'échec (l'état précédent est conservé) ; `FfiSession` expose
-    `saveNativeDocument()` et `openDocumentBytes()` ;
-  - `setStorageDir(directory)` configure `<directory>/autosave.imgn.wal` et branche le
-    `WalJournal` (erreur `storage_error` si création impossible) ;
-    `recoverAutosave() → bool` restaure la dernière archive WAL décodable ;
-    `resetAutosave()` tronque le journal et le réattache ; `FfiSession` expose
-    `configureStorage()`/`recoverAutosave()` ;
+    mime_type, message, width, height }` : export réel PNG/JPEG/WebP lossless/TIFF et
+    SVG (`export_svg`, MIME `image/svg+xml`) ; ICC cible embarqué si `keep_metadata`
+    (PNG/JPEG/WebP/TIFF via `encode_image_with_icc`) ;
+    `unsupported_format` pour HEIC/PSD/PDF/RAW (le PSD n'a **pas** de convertisseur
+    d'export livré à ce stade), `invalid_profile` pour un profil inconnu, `no_document`
+    sans document ; `FfiSession` l'expose en `exportDocumentFile()` → `ExportArtifact` ;
+  - `saveNativeDocument() → Vec<u8>` : octets `.pixelity` (schéma `1.0` hérité de `.imgn`)
+    de l'état courant ; `openDocumentBytes(bytes, file_name)` : archive `.pixelity` ou
+    `.imgn` legacy convertie, SVG vectoriel ou image (JPEG/PNG/WebP/TIFF/HEIC) détectée
+    par signature/extension, ouverture atomique en cas d'échec (l'état précédent est
+    conservé) ; `FfiSession` expose `saveNativeDocument()` et `openDocumentBytes()` ;
+  - `setStorageDir(directory)` configure `<directory>/autosave.pixelity.wal` et branche le
+    `WalJournal` (repli lecture de `<directory>/autosave.imgn.wal` ; erreur `storage_error`
+    si création impossible) ; `recoverAutosave() → bool` restaure la dernière archive WAL
+    décodable ; `resetAutosave()` tronque le journal (et le legacy) et le réattache ;
+    `FfiSession` expose `configureStorage()`/`recoverAutosave()` ;
   - `setAutosave(bool)`/`setAutosaveSeconds(u32)` restent des préférences de session
     (elles ne modulent pas la journalisation M6, qui écrit à chaque commande appliquée
     quand le journal est configuré).
+- **Phase 1.5 (contrat 0.7.0, additif)** : commandes `setLayerFillOpacity(id, value)`,
+  `setLayerClipping(id, clipping)`, `setLayerMaskSettings(id, density, feather, inverted,
+  linked, disabled)`, `addFillLayer(fill, vectorMask?, name?)`, `setLayerFill(layerId, fill?)`,
+  `setLayerVectorMask(layerId, mask?)` ; `LayerDto` et `PixelityLayer` portent `fillOpacity`,
+  `clipping`, `maskDensity`, `maskFeather`, `maskInverted`, `maskLinked`, `maskDisabled`,
+  `lockTransparency`, `lockPosition`, `fill`, `vectorMask` ; réglages PSD structurés
+  transportés via `ControlStore` (`psd.curves.*`, `psd.levels.*`, `psd.hsl.*`,
+  `psd.mixer.*`, `psd.colorBalance.*`, `psd.bw.*`) ; PP.5 (additif, DTO/FRB/Dart) :
+  `LayerStyleDto` étendu (`strokes`, `innerShadows`, `outerGlow`, `innerGlow`,
+  `bevel`, `satin`), `VectorDataDto` (`fills`, `strokes`, `PathStrokeDto.opacity`),
+  surcharges de texte riche (`characterRuns`/`paragraphRuns`) via `updateTextLayer` ;
+  **aucun code de convertisseur PSD** (gate « Go convertisseur » validé, lots
+  P2.x/P3.x non démarrés).
 
 ---
 
@@ -556,21 +684,30 @@ Test de cohérence : à chaque jalon, un test compare CPU vs GPU sur 20 document
 `cosmic-text` (façonnage, BiDi, shaping) + `swash` (rasterisation glyphes) + `lyon` (tessellation).
 Polices : embarquées sous licence OFL + polices système via un port `FontProvider`.
 Rendu texte CPU = référence ; le GPU réutilise les glyphes en atlas.
+PP.5 : le texte riche est porté par `TextData.character_runs`/`paragraph_runs`
+(surcharges de plage UTF-16, éditables via `RichTextControls` et `updateTextLayer`) ;
+les vecteurs enrichis empilent `VectorData.fills`/`strokes` avec `PathStroke.opacity`
+(rendu CPU multi-remplissages/multi-contours, export SVG multi-`<path>`, GPU hérité
+des assets CPU) ; les styles étendus (`LayerStyle.strokes`, `inner_shadows`,
+`outer_glow`, `inner_glow`, `bevel`, `satin`) sont rendus en CPU par
+`pixelity-render-cpu/src/styles.rs` dans l'ordre arrière→avant en respectant
+`fill_opacity`, et le GPU les hérite via `CpuAssetCache` (parité `parite_styles_etendus`).
 
 ---
 
 ## 8. Persistance
 
-### 8.1 Format natif `.imgn` (schéma `1.0`, M6)
+### 8.1 Format natif `.pixelity` (schéma `1.0`, hérité `.imgn`, ADR-0036)
 
-Conteneur ZIP déterministe (`zip = 9.9`, compression **DEFLATE** sur toutes les
-entrées, horodatage fixe `1980-01-01 00:00:00`), manifeste JSON lisible, sans
-propre à Pixelity :
+`.pixelity` est l'extension canonique (MIME `application/x-pixelity`) du
+conteneur ZIP déterministe (`zip = 9.9`, compression **DEFLATE** sur toutes
+les entrées, horodatage fixe `1980-01-01 00:00:00`), manifeste JSON lisible,
+hérité de `.imgn` sans changement de schéma :
 
 ```
-manifest.json                     # schema_version "1.0", canvas/document, source, calques,
-                                  # réglages, contrôles, crop, avant-plan, preview_bypass,
-                                  # has_selection
+manifest.json                     # schema_version "1.0", canvas/document (dont icc_profile),
+                                  # source, calques (champs PSD additifs), réglages, contrôles
+                                  # (dont psd.*), crop, avant-plan, preview_bypass, has_selection
 layers/<id>/tiles.json            # index { width, height, tiles: [{ x, y, path }] }
 layers/<id>/<tx>_<ty>.imgnr       # 262 144 octets RGBA8 non prémultipliés (256×256) bruts
 masks/<id>/tiles.json
@@ -589,42 +726,66 @@ selection/<tx>_<ty>.imgnr
   (`unsupported_schema`), mineure supérieure lisible si les champs `1.0` sont
   présents (champs inconnus ignorés) ; données invalides/corrompues →
   `corrupt_archive`, `empty_archive`, `invalid_tile` ou `invalid_archive`.
+- **Champs additifs persistés (Phase 1.5)** : ICC brut (`canvas.icc_profile`),
+  `fill_opacity`, `clipping`, `mask_density`, `mask_feather`, `mask_inverted`,
+  `mask_linked`, `mask_disabled`, `lock_transparency`, `lock_position`,
+  `LayerKind::Fill` + `fill` (uni/linéaire/radial), `vector_mask` et contrôles
+  PSD structurés via `ControlStore` (`psd.curves.*`, `psd.levels.*`,
+  `psd.hsl.*`, `psd.mixer.*`, `psd.colorBalance.*`, `psd.bw.*`) ; PP.5 :
+  styles étendus (`LayerStyleDto` : `strokes`, `inner_shadows`, `outer_glow`,
+  `inner_glow`, `bevel`, `satin`), vecteurs enrichis (`fills`, `strokes`,
+  `PathStroke.opacity`) et texte riche (`character_runs`, `paragraph_runs`),
+  tous additifs avec valeurs par défaut ; tous les champs nouveaux ont une
+  valeur par défaut et restent absents des anciennes archives lisibles.
 - **Intégrité** : `read_archive` appelle `zip.validate_header_consistency()`
   (RUSTSEC-2026-0548) avant toute lecture d'entrée ; CRC ZIP et validation des
   dimensions/longueurs.
-- **Exclus en M6** : pile d'historique undo/redo (`history.jsonl` non écrit et non
-  lu), préférences UI, vignette `thumb.png`, polices et nœuds vecteur/texte
-  (M7), tuiles 16 bits. À la réouverture, l'historique repart à neuf.
+- **Legacy `.imgn`** : lu par `pixelity-io::imgn` et converti par
+  `LegacyImgnToPixelityConverter` (`pixelity-io::legacy_imgn`) : validation de
+  l'archive legacy puis ré-émission `.pixelity` canonique, sans transformation
+  pixel. Les archives `.imgn` restent lisibles indéfiniment.
+- **Exclus** : pile d'historique undo/redo (`history.jsonl` non écrit et non
+  lu), préférences UI, vignette `thumb.png`, tuiles 16 bits. À la réouverture,
+  l'historique repart à neuf. Les nœuds vecteur/texte/styles et les champs
+  Phase 1.5 sont sérialisés dans le manifeste (M7/Phase 1.5).
 - **WAL d'autosave** (ADR-0027) : journal append-only séparé, fichier
-  `<dir>/autosave.imgn.wal` où `<dir>` est le répertoire configuré par
+  `<dir>/autosave.pixelity.wal` où `<dir>` est le répertoire configuré par
   `setStorageDir` (Android : `filesDir/autosave`, soit
-  `<filesDir>/autosave/autosave.imgn.wal`). Chaque trame porte un en-tête de
+  `<filesDir>/autosave/autosave.pixelity.wal`). En l'absence de ce fichier, la
+  reprise lit l'ancien `<dir>/autosave.imgn.wal`. Chaque trame porte un en-tête de
   **24 octets** — magie ASCII `IMGWAL1\n` (8 o), génération `u64` LE (8 o),
   longueur de charge utile `u32` LE (4 o), CRC32 IEEE `u32` LE (4 o) — suivi
-  d'une archive `.imgn` complète. `append` écrit puis `sync_data` ; l'acteur
+  d'une archive `.pixelity` complète. `append` écrit puis `sync_data` ; l'acteur
   appelle `record(generation, archive)` **avant d'acquitter chaque commande
   appliquée** avec succès (best effort, sans seuil 60 s / 50 commandes ni
   cadence `autosaveSeconds`). `recover_last` ignore une queue tronquée ou
   corrompue ; `recover_archive` remonte les trames valides jusqu'à la dernière
-  archive décodable ; `reset` tronque le journal. Coût assumé : ré-encodage
-  complet de l'archive à chaque commande appliquée (pas de delta ni compaction).
+  archive décodable (`.pixelity` ou `.imgn` legacy) ; `reset` tronque le journal.
+  Coût assumé : ré-encodage complet de l'archive à chaque commande appliquée
+  (pas de delta ni compaction). Les récents sont écrits en
+  `recents/recent-N.pixelity` et la lecture accepte les anciens `recent-N.imgn`.
 
-### 8.2 Import/export réel (M6)
+### 8.2 Import/export réel (M6, complété Phase 1.5)
 
-| Format | Import M6 | Export M6 | Notes |
+| Format | Import | Export | Notes |
 |---|---|---|---|
-| PNG | ✅ | ✅ | RGBA8 sans perte, alpha, ICC/EXIF lus à l'import |
-| JPEG | ✅ | ✅ | qualité 1..100 (défaut 0,9), fond blanc si `transparent = false` |
-| WebP | ✅ | ✅ | export **sans perte uniquement** (qualité ignorée par `image 0.25.8`) |
-| TIFF | ✅ | ✅ | RGBA8 sans perte |
+| PNG | ✅ | ✅ | RGBA8 sans perte, alpha ; ICC/EXIF lus à l'import ; ICC cible embarqué (`iCCP`) si `keep_metadata` |
+| JPEG | ✅ | ✅ | qualité 1..100 (défaut 0,9), fond blanc si `transparent = false` ; ICC cible embarqué (`APP2`) |
+| WebP | ✅ | ✅ | export **sans perte uniquement** (qualité ignorée par `image 0.25.8`) ; ICC cible embarqué (`ICCP`) si `keep_metadata` |
+| TIFF | ✅ | ✅ | RGBA8 sans perte ; ICC cible embarqué (tag `34675`) |
+| SVG | ✅ | ✅ | sous-ensemble vectoriel : formes, chemins, groupes, transformations, dégradés, contours, tirets, opacités ; import sans texte/image/`<use>`, export avec calques texte et raster incorporés en PNG base64 |
 | HEIC/HEIF | ✅ (`heif-oxide`) | ❌ `unsupported_format` | lecture seule en M6 (fixture `sample.heic`) |
-| PSD / SVG / PDF | ❌ `unsupported_format` | ❌ `unsupported_format` | V2 (DOC-12 à DOC-14) |
+| PSD / PSB | ❌ `unsupported_format` | ❌ `unsupported_format` | **convertisseur non livré** : Phase 1.5 close et gate « Go convertisseur » validé (prérequis terminés), mais aucun code PSD et aucun lot P2.x/P3.x démarré (ADR-0036/0037) ; l'entrée PSD expérimentale de la feuille d'export est refusée avant appel |
+| PDF / AI / EPS | ❌ `unsupported_format` | ❌ `unsupported_format` | non livrés |
 | RAW | ❌ `unsupported_format` | — | V2, adaptateur optionnel DOC-10 non embarqué |
 
 - Décodage RGBA8 non prémultiplié, orientation EXIF 1..8 appliquée aux pixels,
-  EXIF/DPI exposés, ICC bruts + libellé reconnu parmi les 5 profils M5.
-- Encodage : PNG/JPEG/WebP lossless/TIFF ; **EXIF et ICC ne sont pas réinjectés**
-  à l'écriture, `keep_metadata` est accepté sans effet en M6. L'échelle
+  EXIF/DPI exposés, ICC bruts + libellé reconnu parmi les 5 profils M5 ; un ICC
+  arbitraire non catalogué est converti vers sRGB à l'import via `lcms2`
+  (`convert_icc_rgba8`) et ses octets bruts restent conservés dans le document.
+- Encodage : PNG/JPEG/WebP lossless/TIFF ; **EXIF n'est pas réinjecté** à
+  l'écriture ; l'ICC du profil cible est embarqué si `keep_metadata` via
+  `encode_image_with_icc` (injection PNG/JPEG/WebP/TIFF testée). L'échelle
   d'export diffère de 1 utilise un rééchantillonnage plus proche voisin.
 - Aucun `unsafe` ni bibliothèque C dans `pixelity-io`, licences permissives
   validées par `cargo deny` ; `pixelity-core` et le rendu ne dépendent pas des
@@ -734,18 +895,36 @@ lib/
     reprise, `app.dart` passe `recovered: true` à `DocumentsScreen`, qui affiche la
     bannière `recovered-banner` « Session récupérée ».
   - Documents : le bouton **Importer** appelle `PlatformIo.pickDocument` puis
-    `session.openDocumentBytes(bytes, name: name)` (détection `.imgn`/image côté
-    Rust), affiche un toast d'erreur typée et laisse l'état précédent intact en cas
-    d'échec ; l'annulation SAF est silencieuse.
-  - Éditeur : menu Plus « Enregistrer (.imgn) » (`saveNativeDocument` →
-    `PlatformIo.saveDocument` avec MIME `application/x-imgn`), « Partager (PNG) »
+    `session.openDocumentBytes(bytes, name: name)` (détection `.pixelity`/`.imgn`
+    legacy/SVG/image côté Rust ; PSD non détecté ni converti), affiche un toast
+    d'erreur typée et laisse l'état précédent intact en cas d'échec ;
+    l'annulation SAF est silencieuse.
+  - Éditeur : menu Plus « Enregistrer (.pixelity) » (`saveNativeDocument` →
+    `PlatformIo.saveDocument` avec MIME `application/x-pixelity`), « Partager (PNG) »
     (export puis `shareDocument`), et feuille `export_sheet.dart` branchée sur
-    `exportDocumentFile` : formats réels PNG/JPEG/WebP/TIFF, formats expérimentaux
-    HEIC/PSD/PDF/SVG marqués V2 et refusés avant appel (`unsupported_format`),
+    `exportDocumentFile` : formats réels PNG/JPEG/WebP/TIFF/SVG, formats expérimentaux
+    HEIC/PSD/PDF marqués expérimentaux et refusés avant appel (`unsupported_format`),
     échelle, profil, transparence, estimation indicative, actions « Enregistrer
     sur l'appareil »/« Partager vers une autre application » ; l'action presse-
     papiers reste un placeholder V1. Les erreurs typées s'affichent dans la
     feuille sans la fermer ; l'état occupé désactive le bouton principal.
+    Aucune action « Exporter en PSD » réelle n'existe avant le convertisseur.
+  - Phase 1.5 (UI) : menu de calque enrichi (opacité de remplissage, écrêtage
+    `clipping`, réglages du masque bitmap densité/plume/inversion/lien/désactivation),
+    entrée « Remplissage » dans le dialogue d'ajout de calque et éditeur
+    `FillLayerEditor` (uni/linéaire/radial, couleurs/angle/centre/rayon, masque
+    rectangle/ellipse/aucun) accessible depuis le panneau Styles, la pilule de
+    sélection et le menu de calque ; les contrôles PSD structurés `psd.*` ont
+    leurs éditeurs UI dédiés (`psd_adjustment_editors.dart` : courbes à points,
+    niveaux, HSL, mélangeur, balance couleur, noir et blanc ; test
+    `psd_adjustment_ui_test.dart`) ; PP.5 : panneau Styles (`style_panel.dart`)
+    pour contours multiples, ombres internes, lueurs externe/interne, biseau et
+    satin (`extended_styles_test.dart`), et `RichTextControls`
+    (`rich_text_controls.dart`) ouvert depuis les fenêtres Police/Graisse de la
+    pilule Texte pour les surcharges de plages de caractères/paragraphes
+    (`rich_text_ui_test.dart`) ; l'édition UI complète multi-remplissages /
+    multi-contours de vecteurs n'est pas encore exposée (les APIs legacy
+    préservent les listes).
   - Le double de test `MockSession` (`ui/test/support/mock_session.dart`)
     fournit des octets factices et un stockage simulé pour les tests et les
     captures ; les tests M6 (`m6_io_test.dart`, 15 tests) remplacent
@@ -795,6 +974,8 @@ lib/
 | 0033 | Retouche classique déterministe, effets CPU purs, ML optionnel (M8) |
 | 0034 | Rendu GPU `wgpu` du viewport et chemin zéro-copie Android (M9) |
 | 0035 | Exception `unsafe` confinée à `android_surface.rs` pour la surface Android (M9) |
+| 0036 | Format natif `.pixelity` (schéma `.imgn` 1.0, legacy `.imgn` converti) et convertisseur d'export PSD — Phase 1.5 close et gate « Go convertisseur » validé, convertisseur PSD non implémenté |
+| 0037 | Convertisseur d'import PSD → `.pixelity`, fidélité native/approximée/proxy/composite et politique de conversion destructive — Phase 1.5 close et gate validé, convertisseur non démarré |
 
 Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, conséquences, réversibilité.
 
@@ -808,12 +989,13 @@ Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, cons
 | Golden images | `tests/golden` + SSIM/ΔE00 | corpus M3 (12) + sélection, pinceau, recadrage, transformation (4 M4) + 8 scénarios couleur/réglages M5 = **24** |
 | Outils M4 | `pixelity-app/tests/m4_tools.rs` + tests FFI/Flutter | sélections, gestes, recadrage, transformations, masques, canevas |
 | Réglages M5 | `pixelity-core/tests/adjustments.rs`, `pixelity-render-cpu/tests/m5_adjustments.rs`, `m5_color_corpus.rs`, `pixelity-app/tests/m5_adjustments.rs` + tests FFI/Flutter/UI | 18 opérateurs, calques de réglage (ordre, masque, opacité, blend, alpha), 10 références analytiques, multi-tuiles, limite de tuile, scénario courbe en S masquée, presets/avant-après/histogramme |
-| I/O et persistance M6 | `pixelity-io/tests/{codec,imgn,wal}.rs` (17 + 5 + 4), `pixelity-app/tests/m6_archive.rs` (4), tests FFI M6, `ui/test/m6_io_test.dart` (15), tests Dart FFI M6 (6) | codecs PNG/JPEG/WebP/TIFF/HEIC, EXIF/orientation/ICC, erreurs typées, `.imgn` aller-retour exact + version/atomicité + `validate_header_consistency`, WAL (`IMGWAL1\n`, CRC32, troncature, reprise, reset), export réel, import d'octets, SAF/`PlatformIo` mocké ; SAF/`ShareSheet` non testés appareil |
-| Couleur M5 | `pixelity-color/tests/color.rs`, `pixelity-core::color`, golden `m5_profile_p3`, corpus profils | 5 profils ICC, pure vs `lcms2` (ΔE00 moyen ≤ 0,005, max ≤ 0,619), P3/Adobe sur corpus (moyen ≤ 0,0021, max ≤ 0,7035), changement de profil réversible |
+| I/O et persistance M6 | `pixelity-io/tests/{codec,pixelity,imgn,wal}.rs` (dont aller-retour `.pixelity`, convertisseur factice `.imgn`, récents legacy), `pixelity-app/tests/m6_archive.rs`, tests FFI M6, `ui/test/m6_io_test.dart`, tests Dart FFI M6 | codecs PNG/JPEG/WebP/TIFF/HEIC, EXIF/orientation/ICC et injection ICC, erreurs typées, `.pixelity`/`.imgn` aller-retour exact + version/atomicité + `validate_header_consistency`, WAL (`IMGWAL1\n`, CRC32, troncature, reprise, reset), SVG import/export, export réel, import d'octets, SAF/`PlatformIo` mocké ; SAF/`ShareSheet` non testés appareil |
+| Couleur M5 | `pixelity-color/tests/color.rs`, `pixelity-core::color`, golden `m5_profile_p3`, corpus profils | 5 profils ICC, pure vs `lcms2` (ΔE00 moyen ≤ 0,005, max ≤ 0,619), P3/Adobe sur corpus (moyen ≤ 0,0021, max ≤ 0,7035), changement de profil réversible ; PP.1 : ICC brut persisté, ICC arbitraire → sRGB, injection ICC PNG/JPEG/WebP/TIFF |
+| Phase 1.5 (PP.1–PP.6) | `pixelity-io/tests/pixelity.rs`, `pixelity-io/tests/imgn.rs`, `pixelity-io/tests/svg_masks.rs`, `pixelity-core/tests/adjustments.rs`, `pixelity-core/tests/enriched_vectors.rs`, `pixelity-render-cpu/tests/{pp4_fill,pp5_extended_styles,pp5_enriched_vectors}.rs`, `pixelity-render-gpu/tests/headless_gpu.rs` (parité headless), `ui/test/{psd_adjustment_ui_test,extended_styles_test,rich_text_ui_test}.dart`, tests app/FFI/Flutter | champs additifs `.pixelity`, réglages PSD structurés `psd.*` CPU/LUT GPU + éditeurs UI + goldens `pp2_psd_*`, clipping/opacité de remplissage/masques CPU/GPU, `LayerKind::Fill` + `vector_mask` générique CPU/GPU + export SVG des masques, styles étendus + texte riche UI + vecteurs multi-fills/strokes (`pp5_extended_styles` 8, `extended_styles_test` 2, `rich_text_ui_test` 6, `pp5_enriched_vectors` 4), parité GPU `parite_styles_etendus`/`parite_vecteurs_enrichis`, gate « Go convertisseur » validé ; restes : motifs/pattern, édition UI multi-fills/strokes, styles de groupe ; **aucun convertisseur PSD** |
 | Composition | `pixelity-render-cpu` tests | 27 modes, groupes, masques, tuiles, viewport |
-| Performance | `compose_bench`, `stroke_bench`, `adjustment_bench`, `io_bench` (release) | 8 calques 12 MP < 120 ms ; trait 2048² < 8,33 ms/échantillon (120 Hz) ; slider preview 26,91 ms < 33,33 ms ; réglage 12 MP 208,99 ms ≤ 300 ms ; M6 hôte : décodage JPEG 12 MP 29,12 ms ≤ 1 500 ms (+ tuiles 41,23 ms), export JPEG 12 MP 186,08 ms ≤ 800 ms, `.imgn` 12 MP écriture 190,96 ms / lecture 27,17 ms (2,88 Mo, 192 tuiles exactes) |
+| Performance | `compose_bench`, `stroke_bench`, `adjustment_bench`, `io_bench` (release) | 8 calques 12 MP < 120 ms ; trait 2048² < 8,33 ms/échantillon (120 Hz) ; slider preview 26,91 ms < 33,33 ms ; réglage 12 MP 208,99 ms ≤ 300 ms ; M6 hôte : décodage JPEG 12 MP 29,12 ms ≤ 1 500 ms (+ tuiles 41,23 ms), export JPEG 12 MP 186,08 ms ≤ 800 ms, `.pixelity`/`.imgn` 12 MP écriture 190,96 ms / lecture 27,17 ms (2,88 Mo, 192 tuiles exactes) |
 | Architecture | test dédié | règles de dépendance entre crates (dont `lcms2` confiné à `pixelity-color`) |
-| FFI | `flutter test` + intégration Dart | contrat 0.7.0, erreurs, streams, réglages M5, export réel, `.imgn`, import d'octets, stockage/reprise WAL, diagnostic GPU et surface zéro-copie |
-| UI | goldens Flutter + tests d'interaction | écrans, gestes |
+| FFI | `flutter test` + intégration Dart | contrat 0.7.0, erreurs, streams, réglages M5, export réel/ICC/SVG, `.pixelity` (legacy `.imgn`), import d'octets/SVG, stockage/reprise WAL, diagnostic GPU et surface zéro-copie |
+| UI | goldens Flutter + tests d'interaction | écrans, gestes, éditeur de calque de remplissage |
 | Performance | `criterion`, Perfetto | budgets de performance |
-| Robustesse | `cargo fuzz` | décodeurs d'images, parseur `.imgn` (prévu ; tests de corruption/entrées tronquées déjà couverts en M6) |
+| Robustesse | `cargo fuzz` | décodeurs d'images, parseur `.pixelity`/archive (prévu ; tests de corruption/entrées tronquées déjà couverts en M6) ; parseur PSD à fuzzer en Phase 3 (ADR-0037) |

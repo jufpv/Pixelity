@@ -269,6 +269,11 @@ impl GradientStop {
 }
 
 /// Remplissage d'un tracé ou d'un style de calque.
+///
+/// Les motifs (patterns) restent hors modèle : seuls les remplissages unis et
+/// les dégradés linéaires/radiaux sont persistés et rendus. Un convertisseur
+/// externe doit les remplacer par un proxy uni/dégradé et émettre un
+/// avertissement.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fill {
     /// Couleur unie.
@@ -422,11 +427,22 @@ pub struct PathStroke {
     pub dash: Vec<f32>,
     /// Remplissage dégradé optionnel du contour (sinon `color` est utilisé).
     pub gradient: Option<Fill>,
+    /// Opacité du contour dans `[0, 1]` (défaut `1.0`).
+    pub opacity: f32,
 }
 
 impl PathStroke {
-    /// Vrai si l'épaisseur, les tirets et le dégradé éventuel sont finis et
-    /// cohérents.
+    /// Opacité effective bornée dans `[0, 1]` (`1.0` si non finie).
+    pub fn clamped_opacity(&self) -> f32 {
+        if self.opacity.is_finite() {
+            self.opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    }
+
+    /// Vrai si l'épaisseur, les tirets, le dégradé éventuel et l'opacité sont
+    /// finis et cohérents.
     pub fn is_valid(&self) -> bool {
         self.width.is_finite()
             && self.width >= 0.0
@@ -435,13 +451,18 @@ impl PathStroke {
                 .iter()
                 .all(|value| value.is_finite() && *value >= 0.0)
             && self.gradient.as_ref().is_none_or(Fill::is_valid)
+            && self.opacity.is_finite()
+            && (0.0..=1.0).contains(&self.opacity)
     }
 
-    /// Vrai si le contour a une épaisseur valide et une couleur visible
-    /// (couleur unie ou dégradé comportant au moins un arrêt visible).
+    /// Vrai si le contour a une épaisseur valide, une opacité non nulle et une
+    /// couleur visible (couleur unie ou dégradé comportant au moins un arrêt
+    /// visible).
     pub fn is_visible(&self) -> bool {
         self.width.is_finite()
             && self.width > 0.0
+            && self.opacity.is_finite()
+            && self.opacity > 0.0
             && (self.color.a > 0 || self.gradient.as_ref().is_some_and(Fill::has_visible_color))
     }
 }
@@ -482,17 +503,29 @@ impl BooleanOp {
     }
 }
 
-/// Données d'un calque vectoriel (forme et/ou tracé + style de remplissage).
+/// Données d'un calque vectoriel (forme et/ou tracé + styles de remplissage).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VectorData {
     /// Forme paramétrique d'origine (éditable via ses paramètres), si présente.
     pub shape: Option<ShapeGeometry>,
     /// Tracé résolu (toujours présent pour un calque vectoriel).
     pub path: VectorPath,
-    /// Remplissage, `None` = pas de remplissage.
+    /// Remplissage historique, `None` = pas de remplissage.
+    ///
+    /// Conservé pour la rétrocompatibilité ; [`VectorData::effective_fills`]
+    /// donne la liste effective.
     pub fill: Option<Fill>,
-    /// Contour, `None` = pas de contour.
+    /// Contour historique, `None` = pas de contour.
+    ///
+    /// Conservé pour la rétrocompatibilité ; [`VectorData::effective_strokes`]
+    /// donne la liste effective.
     pub stroke: Option<PathStroke>,
+    /// Remplissages multiples empilés (liste complète normalisée, ou
+    /// remplissages additionnels si `fill` diffère du premier).
+    pub fills: Vec<Fill>,
+    /// Contours multiples empilés (liste complète normalisée, ou contours
+    /// additionnels si `stroke` diffère du premier).
+    pub strokes: Vec<PathStroke>,
     /// Règle de remplissage.
     pub fill_rule: FillRule,
 }
@@ -516,6 +549,68 @@ impl VectorData {
         self.effective_path().into_owned()
     }
 
+    /// Liste effective des remplissages, sans doublon entre `fill` et `fills`.
+    ///
+    /// Si `fills` est non vide, il fait foi ; sinon on retombe sur le
+    /// remplissage historique `fill`. Un ancien calque à remplissage unique
+    /// garde donc exactement le même rendu.
+    pub fn effective_fills(&self) -> Vec<&Fill> {
+        if self.fills.is_empty() {
+            self.fill.iter().collect()
+        } else {
+            self.fills.iter().collect()
+        }
+    }
+
+    /// Liste effective des contours, sans doublon entre `stroke` et `strokes`.
+    ///
+    /// Si `strokes` est non vide, il fait foi ; sinon on retombe sur le
+    /// contour historique `stroke`.
+    pub fn effective_strokes(&self) -> Vec<&PathStroke> {
+        if self.strokes.is_empty() {
+            self.stroke.iter().collect()
+        } else {
+            self.strokes.iter().collect()
+        }
+    }
+
+    /// Normalise `fill`/`fills` et `stroke`/`strokes` : les champs historiques
+    /// reflètent le premier élément effectif et les listes ne portent la liste
+    /// complète que lorsqu'il y a plusieurs éléments. Un calque à un seul
+    /// remplissage/contour reste ainsi sérialisé exactement comme avant.
+    pub fn normalize_fills_strokes(&mut self) {
+        let fills: Vec<Fill> = self.effective_fills().into_iter().cloned().collect();
+        match fills.len() {
+            0 => {
+                self.fill = None;
+                self.fills.clear();
+            }
+            1 => {
+                self.fill = Some(fills.into_iter().next().unwrap());
+                self.fills.clear();
+            }
+            _ => {
+                self.fill = Some(fills[0].clone());
+                self.fills = fills;
+            }
+        }
+        let strokes: Vec<PathStroke> = self.effective_strokes().into_iter().cloned().collect();
+        match strokes.len() {
+            0 => {
+                self.stroke = None;
+                self.strokes.clear();
+            }
+            1 => {
+                self.stroke = Some(strokes.into_iter().next().unwrap());
+                self.strokes.clear();
+            }
+            _ => {
+                self.stroke = Some(strokes[0].clone());
+                self.strokes = strokes;
+            }
+        }
+    }
+
     /// Matérialise `path` depuis `shape` s'il est vide, sans toucher au reste.
     pub fn normalize_geometry(&mut self) {
         if self.path.subpaths.is_empty() {
@@ -536,7 +631,7 @@ impl VectorData {
             return Rect::empty();
         };
         let mut padding = 1.0f32;
-        if let Some(stroke) = &self.stroke {
+        for stroke in self.effective_strokes() {
             if stroke.is_visible() {
                 padding = padding.max(stroke.width * 0.5 + 1.0);
             }
@@ -548,7 +643,7 @@ impl VectorData {
         Rect::new(x, y, (right - x).max(0), (bottom - y).max(0))
     }
 
-    /// Vrai si la géométrie, le remplissage et le contour respectent les
+    /// Vrai si la géométrie, les remplissages et les contours respectent les
     /// invariants finis du domaine. Les commandes de session refusent toute
     /// donnée qui échoue à ce contrôle.
     pub fn is_valid(&self) -> bool {
@@ -556,6 +651,8 @@ impl VectorData {
             && self.path.is_finite()
             && self.fill.as_ref().is_none_or(Fill::is_valid)
             && self.stroke.as_ref().is_none_or(PathStroke::is_valid)
+            && self.fills.iter().all(Fill::is_valid)
+            && self.strokes.iter().all(PathStroke::is_valid)
     }
 
     /// Vue résolue dans le repère monde fourni.

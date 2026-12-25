@@ -31,6 +31,7 @@ fn pattern_state() -> SessionState {
         resolution: 72.0,
         color_space: "sRGB".to_string(),
         bit_depth: 8,
+        icc_profile: None,
         dirty: false,
         seed: 4,
     };

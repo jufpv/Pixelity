@@ -126,6 +126,9 @@ pub fn parse_svg(bytes: &[u8]) -> IoResult<SvgImport> {
                 fill,
                 stroke: shape.stroke,
                 fill_rule: shape.fill_rule,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             },
         });
     }
@@ -1794,6 +1797,8 @@ fn push_shape(
                     .collect(),
 
                 gradient: None,
+
+                opacity: 1.0,
             })
         }
     });

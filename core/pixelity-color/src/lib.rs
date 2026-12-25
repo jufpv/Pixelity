@@ -11,7 +11,10 @@
 
 use std::fmt;
 
-use lcms2::{CIExyY, CIExyYTRIPLE, Flags, Intent, PixelFormat, Profile, ToneCurve, Transform};
+use lcms2::{
+    CIExyY, CIExyYTRIPLE, ColorSpaceSignature, Flags, Intent, PixelFormat, Profile, ToneCurve,
+    Transform,
+};
 use pixelity_app::ports::{ColorEngine, DecodedImage, IccProfile, PortResult};
 use pixelity_app::session::SessionError;
 
@@ -205,6 +208,21 @@ pub fn icc_bytes(profile: ColorProfile) -> Result<Vec<u8>, ColorError> {
     Ok(bytes)
 }
 
+/// Relit un profils ICC arbitraire via Little CMS avec l'erreur typée
+/// `icc_parse` en cas de données illisibles.
+fn parse_icc_profile(icc: &[u8], role: &str) -> Result<Profile, ColorError> {
+    Profile::new_icc(icc).map_err(|error| {
+        ColorError::new("icc_parse", format!("profil ICC {role} invalide : {error}"))
+    })
+}
+
+/// Valide qu'un tampon d'octets est un profil ICC relisible par Little CMS.
+///
+/// Renvoie `Ok(())` pour un profil valide et l'erreur typée `icc_parse` sinon.
+pub fn validate_icc(icc: &[u8]) -> Result<(), ColorError> {
+    parse_icc_profile(icc, "cible").map(|_| ())
+}
+
 /// Applique une transformée Little CMS RGBA8 en place en préservant l'alpha et
 /// les pixels entièrement transparents.
 fn transform_profiles_rgba8(
@@ -319,6 +337,142 @@ pub fn convert_rgba8(
     }
     let mut output = pixels.to_vec();
     transform_rgba8(&mut output, from, to)?;
+    Ok(output)
+}
+
+/// Convertit un tampon RGBA8 (non prémultiplié) décrit par un profil ICC
+/// arbitraire vers un profil du catalogue Pixelity.
+///
+/// L'alpha est préservé et les pixels transparents (`a == 0`) restent
+/// strictement inchangés. Le profil source est validé par Little CMS ; un
+/// ICC illisible renvoie l'erreur typée `icc_parse`.
+pub fn convert_icc_rgba8(
+    pixels: &[u8],
+    source_icc: &[u8],
+    to: ColorProfile,
+) -> Result<Vec<u8>, ColorError> {
+    if pixels.len() % 4 != 0 {
+        return Err(ColorError::new(
+            "invalid_length",
+            format!(
+                "tampon RGBA de {} octets : multiple de 4 attendu",
+                pixels.len()
+            ),
+        ));
+    }
+    let mut output = pixels.to_vec();
+    if output.is_empty() {
+        return Ok(output);
+    }
+    let source = Profile::new_icc(source_icc).map_err(|error| {
+        ColorError::new("icc_parse", format!("profil ICC source invalide : {error}"))
+    })?;
+    if to == ColorProfile::Gray {
+        // Little CMS ne transforme pas directement RGBA vers un profil Gray :
+        // on passe par sRGB puis la conversion pure du catalogue.
+        transform_profiles_rgba8(&mut output, &source, &Profile::new_srgb())?;
+        transform_gray_rgba8(&mut output, ColorProfile::Srgb, ColorProfile::Gray);
+        return Ok(output);
+    }
+    let destination = build_profile(to)?;
+    transform_profiles_rgba8(&mut output, &source, &destination)?;
+    Ok(output)
+}
+
+/// Convertit un tampon RGBA8 (non prémultiplié) d'un profil du catalogue vers
+/// un profil ICC cible arbitraire fourni en octets.
+///
+/// Le tampon est interprété dans le profil `from` du catalogue (espace de
+/// travail sRGB pour un rendu Pixelity) puis converti vers l'ICC cible
+/// (intention colorimétrique relative). L'alpha est toujours préservé et les
+/// pixels transparents (`a == 0`) restent strictement inchangés.
+///
+/// - longueur non multiple de 4 : erreur typée `invalid_length` ;
+/// - ICC cible illisible : erreur typée `icc_parse` (validé même pour un
+///   tampon vide) ;
+/// - le profil Gray du catalogue est d'abord décodé vers sRGB par la
+///   conversion pure de référence avant la transformée Little CMS ;
+/// - un tampon vide renvoie un tampon vide après validation de l'ICC.
+pub fn convert_to_icc_rgba8(
+    pixels: &[u8],
+    from: ColorProfile,
+    target_icc: &[u8],
+) -> Result<Vec<u8>, ColorError> {
+    if pixels.len() % 4 != 0 {
+        return Err(ColorError::new(
+            "invalid_length",
+            format!(
+                "tampon RGBA de {} octets : multiple de 4 attendu",
+                pixels.len()
+            ),
+        ));
+    }
+    let destination = parse_icc_profile(target_icc, "cible")?;
+    let mut output = pixels.to_vec();
+    if output.is_empty() {
+        return Ok(output);
+    }
+    if from == ColorProfile::Gray {
+        // Little CMS ne transforme pas directement un profil Gray RGBA8 vers
+        // un profil RGB : décodage pur Gray → sRGB puis transformée ICC.
+        transform_gray_rgba8(&mut output, ColorProfile::Gray, ColorProfile::Srgb);
+        let source = Profile::new_srgb();
+        transform_profiles_rgba8(&mut output, &source, &destination)?;
+        return Ok(output);
+    }
+    let source = build_profile(from)?;
+    transform_profiles_rgba8(&mut output, &source, &destination)?;
+    Ok(output)
+}
+
+/// Convertit un tampon RGBA8 (non prémultiplié) d'un profil ICC source
+/// arbitraire vers un profil ICC cible arbitraire, tous deux fournis en
+/// octets.
+///
+/// Même contrat que [`convert_to_icc_rgba8`] : alpha préservé, pixels
+/// transparents inchangés, erreurs typées `invalid_length` et `icc_parse`
+/// (les deux ICC sont validés même pour un tampon vide). Les profils Gray
+/// (source ou cible) passent par la référence `ColorProfile::Gray` du
+/// catalogue : source Gray → sRGB pur → ICC cible, ou ICC source → sRGB puis
+/// sRGB → Gray pur.
+pub fn convert_icc_to_icc_rgba8(
+    pixels: &[u8],
+    source_icc: &[u8],
+    target_icc: &[u8],
+) -> Result<Vec<u8>, ColorError> {
+    if pixels.len() % 4 != 0 {
+        return Err(ColorError::new(
+            "invalid_length",
+            format!(
+                "tampon RGBA de {} octets : multiple de 4 attendu",
+                pixels.len()
+            ),
+        ));
+    }
+    let source = parse_icc_profile(source_icc, "source")?;
+    let destination = parse_icc_profile(target_icc, "cible")?;
+    let mut output = pixels.to_vec();
+    if output.is_empty() {
+        return Ok(output);
+    }
+    let source_gray = source.color_space() == ColorSpaceSignature::GrayData;
+    let target_gray = destination.color_space() == ColorSpaceSignature::GrayData;
+    if source_gray || target_gray {
+        if source_gray {
+            transform_gray_rgba8(&mut output, ColorProfile::Gray, ColorProfile::Srgb);
+        } else {
+            let srgb = Profile::new_srgb();
+            transform_profiles_rgba8(&mut output, &source, &srgb)?;
+        }
+        if target_gray {
+            transform_gray_rgba8(&mut output, ColorProfile::Srgb, ColorProfile::Gray);
+        } else {
+            let srgb = Profile::new_srgb();
+            transform_profiles_rgba8(&mut output, &srgb, &destination)?;
+        }
+        return Ok(output);
+    }
+    transform_profiles_rgba8(&mut output, &source, &destination)?;
     Ok(output)
 }
 

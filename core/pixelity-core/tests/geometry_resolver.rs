@@ -35,6 +35,9 @@ fn layer_frame_compose_groupe_parent_puis_calque_local() {
                 fill: None,
                 stroke: None,
                 fill_rule: FillRule::NonZero,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
             }),
     ];
     let frame = layer_frame_in(&layers, "c").expect("repère du calque");
@@ -60,6 +63,9 @@ fn resolved_vector_normalise_forme_et_resout_en_document() {
         fill: Some(Fill::Solid(Rgba8::WHITE)),
         stroke: None,
         fill_rule: FillRule::EvenOdd,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     assert_eq!(data.resolved_path(), shape.to_path());
     data.normalize_geometry();
@@ -103,8 +109,13 @@ fn invariants_vectoriels_refusent_les_valeurs_non_finies() {
             join: Default::default(),
             dash: vec![4.0, 2.0],
             gradient: None,
+
+            opacity: 1.0,
         }),
         fill_rule: FillRule::NonZero,
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     assert!(data.is_valid());
 

@@ -24,11 +24,16 @@ int fillDigest(FillData? fill) {
 
 int layerStyleDigest(LayerStyleData? style) {
   if (style == null) return 0;
-  final stroke = style.stroke;
+  final strokes = style.effectiveStrokes;
+  final outerGlow = style.outerGlow;
+  final innerGlow = style.innerGlow;
+  final bevel = style.bevel;
+  final satin = style.satin;
   return Object.hash(
-    stroke == null
-        ? null
-        : Object.hash(stroke.colorArgb, stroke.width, stroke.position),
+    Object.hashAll([
+      for (final stroke in strokes)
+        Object.hash(stroke.colorArgb, stroke.width, stroke.position),
+    ]),
     Object.hashAll([
       for (final shadow in style.shadows)
         Object.hash(
@@ -40,13 +45,60 @@ int layerStyleDigest(LayerStyleData? style) {
         ),
     ]),
     fillDigest(style.fill),
+    Object.hashAll([
+      for (final shadow in style.innerShadows)
+        Object.hash(
+          shadow.colorArgb,
+          shadow.offsetX,
+          shadow.offsetY,
+          shadow.blur,
+          shadow.spread,
+        ),
+    ]),
+    outerGlow == null
+        ? null
+        : Object.hash(outerGlow.colorArgb, outerGlow.blur, outerGlow.spread),
+    innerGlow == null
+        ? null
+        : Object.hash(innerGlow.colorArgb, innerGlow.blur, innerGlow.spread),
+    bevel == null
+        ? null
+        : Object.hash(
+            bevel.size,
+            bevel.angleDegrees,
+            bevel.altitude,
+            bevel.soften,
+            bevel.highlightColorArgb,
+            bevel.shadowColorArgb,
+          ),
+    satin == null
+        ? null
+        : Object.hash(
+            satin.colorArgb,
+            satin.angleDegrees,
+            satin.distance,
+            satin.size,
+            satin.blur,
+          ),
+  );
+}
+
+int _pathStrokeDigest(PathStrokeData? stroke) {
+  if (stroke == null) return 0;
+  return Object.hash(
+    stroke.colorArgb,
+    stroke.width,
+    stroke.cap,
+    stroke.join,
+    Object.hashAll(stroke.dash),
+    fillDigest(stroke.gradient),
+    stroke.opacity,
   );
 }
 
 int vectorDigest(VectorData? data) {
   if (data == null) return 0;
   final shape = data.shape;
-  final stroke = data.stroke;
   return Object.hash(
     shape == null
         ? null
@@ -61,17 +113,12 @@ int vectorDigest(VectorData? data) {
             shape.innerRatio,
           ),
     data.fillRule,
-    fillDigest(data.fill),
-    stroke == null
-        ? null
-        : Object.hash(
-            stroke.colorArgb,
-            stroke.width,
-            stroke.cap,
-            stroke.join,
-            Object.hashAll(stroke.dash),
-            fillDigest(stroke.gradient),
-          ),
+    Object.hashAll([
+      for (final fill in data.effectiveFills) fillDigest(fill),
+    ]),
+    Object.hashAll([
+      for (final stroke in data.effectiveStrokes) _pathStrokeDigest(stroke),
+    ]),
     Object.hashAll([
       for (final subpath in data.path.subpaths)
         Object.hash(

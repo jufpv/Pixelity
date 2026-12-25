@@ -6,11 +6,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use pixelity_app::SessionArchive;
 use pixelity_core::{
-    AdjustmentInfo, Affine, AppliedAdjustment, ContentMap, CropSpec, Document, DropShadow, Fill,
-    FillRule, GradientStop, Layer, LayerKind, LayerStyle, LineCap, LineJoin, PathNode, PathStroke,
-    Rect, Rgba8, ShapeGeometry, ShapeKind, StrokePosition, StyleStroke, Subpath, TextAlign,
-    TextCharacterRun, TextCharacterStyle, TextData, TextDirection, TextOrigin, TextOverflow,
-    TextParagraphRun, TextParagraphStyle, TextRange, TileGrid, Vec2, VectorData, VectorPath,
+    AdjustmentInfo, Affine, AppliedAdjustment, Bevel, ContentMap, CropSpec, Document, DropShadow,
+    Fill, FillRule, Glow, GradientStop, InnerShadow, Layer, LayerKind, LayerStyle, LineCap,
+    LineJoin, PathNode, PathStroke, Rect, Rgba8, Satin, ShapeGeometry, ShapeKind, StrokePosition,
+    StyleStroke, Subpath, TextAlign, TextCharacterRun, TextCharacterStyle, TextData, TextDirection,
+    TextOrigin, TextOverflow, TextParagraphRun, TextParagraphStyle, TextRange, TileGrid, Vec2,
+    VectorData, VectorPath,
 };
 use pixelity_io::{
     read_archive, read_archive_file, write_archive, write_archive_file, IMGN_SCHEMA_VERSION,
@@ -41,6 +42,7 @@ fn full_archive() -> SessionArchive {
         resolution: 300.0,
         color_space: "Display P3".to_string(),
         bit_depth: 16,
+        icc_profile: None,
         seed: 42,
         dirty: true,
     };
@@ -322,7 +324,7 @@ fn archive_vide_refusee() {
 #[test]
 fn ecriture_atomique_et_ecrasement() {
     let dir = temp_dir("atomic");
-    let path = dir.join("nested/deeper/session.imgn");
+    let path = dir.join("nested/deeper/session.pixelity");
     let archive = full_archive();
 
     write_archive_file(&path, &archive).unwrap();
@@ -333,7 +335,7 @@ fn ecriture_atomique_et_ecrasement() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(names, vec!["session.imgn".to_string()]);
+    assert_eq!(names, vec!["session.pixelity".to_string()]);
     assert!(names.iter().all(|name| !name.ends_with(".tmp")));
 
     // Écrasement atomique d'une archive modifiée.
@@ -347,10 +349,10 @@ fn ecriture_atomique_et_ecrasement() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(names, vec!["session.imgn".to_string()]);
+    assert_eq!(names, vec!["session.pixelity".to_string()]);
 
     // Lecture d'un fichier absent → erreur typée io_error.
-    let error = read_archive_file(&dir.join("absent.imgn")).unwrap_err();
+    let error = read_archive_file(&dir.join("absent.pixelity")).unwrap_err();
     assert_eq!(error.code, "io_error");
 
     fs::remove_dir_all(&dir).unwrap();
@@ -453,6 +455,7 @@ fn m7_archive() -> SessionArchive {
         resolution: 300.0,
         color_space: "sRGB".to_string(),
         bit_depth: 8,
+        icc_profile: None,
         seed: 11,
         dirty: true,
     };
@@ -514,8 +517,13 @@ fn m7_archive() -> SessionArchive {
                 dash: vec![6.0, 2.5, 1.0],
 
                 gradient: None,
+
+                opacity: 1.0,
             }),
             fill_rule: FillRule::EvenOdd,
+
+            fills: Vec::new(),
+            strokes: Vec::new(),
         });
 
     let text = Layer::new("l-text", "Texte — Bonjour", LayerKind::Text)
@@ -624,6 +632,8 @@ fn m7_archive() -> SessionArchive {
                 },
             ],
         }),
+
+        ..LayerStyle::default()
     });
 
     let mut grid = TileGrid::new(640, 480);
@@ -685,8 +695,20 @@ fn aller_retour_vector_text_et_styles() {
     assert_eq!(layers[1]["text"]["overflow"], "visible");
     assert_eq!(layers[1]["text"]["origin"], "point");
     assert_eq!(layers[1]["text"]["direction"], "rtl");
-    assert_eq!(layers[1]["text"]["character_runs"].as_array().unwrap().len(), 1);
-    assert_eq!(layers[1]["text"]["paragraph_runs"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        layers[1]["text"]["character_runs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        layers[1]["text"]["paragraph_runs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(layers[2]["styles"]["stroke"]["position"], "inside");
     assert_eq!(layers[2]["styles"]["shadows"].as_array().unwrap().len(), 2);
     assert_eq!(layers[2]["styles"]["fill"]["type"], "radial_gradient");
@@ -743,11 +765,27 @@ fn ancien_manifeste_sans_champs_m7_reste_lisible() {
             if name == "manifest.json" {
                 let mut value: serde_json::Value = serde_json::from_slice(data).unwrap();
                 value["schema_version"] = serde_json::Value::String("1.0".to_string());
+                if let Some(canvas) = value["canvas"].as_object_mut() {
+                    canvas.remove("icc_profile");
+                }
                 for layer in value["layers"].as_array_mut().unwrap() {
                     if let Some(object) = layer.as_object_mut() {
                         object.remove("vector");
                         object.remove("text");
                         object.remove("styles");
+                        for key in [
+                            "fill_opacity",
+                            "clipping",
+                            "lock_transparency",
+                            "lock_position",
+                            "mask_density",
+                            "mask_feather",
+                            "mask_inverted",
+                            "mask_linked",
+                            "mask_disabled",
+                        ] {
+                            object.remove(key);
+                        }
                     }
                 }
                 *data = serde_json::to_vec(&value).unwrap();
@@ -757,6 +795,16 @@ fn ancien_manifeste_sans_champs_m7_reste_lisible() {
     });
     let decoded = read_archive(&legacy).unwrap();
     assert_eq!(decoded, original);
+    let first_layer = &decoded.layers[0];
+    assert_eq!(first_layer.fill_opacity, 1.0);
+    assert!(!first_layer.clipping);
+    assert_eq!(first_layer.mask_density, 1.0);
+    assert_eq!(first_layer.mask_feather, 0.0);
+    assert!(!first_layer.mask_inverted);
+    assert!(first_layer.mask_linked);
+    assert!(!first_layer.mask_disabled);
+    assert!(!first_layer.lock_transparency);
+    assert!(!first_layer.lock_position);
     assert!(decoded
         .layers
         .iter()
@@ -871,6 +919,146 @@ fn rewrite_manifest(bytes: &[u8], transform: impl FnOnce(&mut serde_json::Value)
         }
         entries
     })
+}
+
+fn enriched_vector_archive(multiple: bool) -> SessionArchive {
+    let document = Document {
+        name: "Vecteurs enrichis".to_string(),
+        width: 64,
+        height: 64,
+        resolution: 72.0,
+        color_space: "sRGB".to_string(),
+        bit_depth: 8,
+        icc_profile: None,
+        seed: 13,
+        dirty: false,
+    };
+    let first_fill = Fill::Solid(Rgba8::new(220, 40, 30, 255));
+    let second_fill = Fill::LinearGradient {
+        start: Vec2::new(0.0, 0.0),
+        end: Vec2::new(64.0, 64.0),
+        stops: vec![
+            GradientStop {
+                offset: 0.0,
+                color: Rgba8::new(20, 120, 255, 180),
+            },
+            GradientStop {
+                offset: 1.0,
+                color: Rgba8::new(40, 230, 90, 255),
+            },
+        ],
+    };
+    let first_stroke = PathStroke {
+        color: Rgba8::rgb(15, 25, 35),
+        width: 4.5,
+        cap: LineCap::Round,
+        join: LineJoin::Bevel,
+        dash: vec![5.0, 2.0],
+        gradient: None,
+        opacity: 0.35,
+    };
+    let second_stroke = PathStroke {
+        color: Rgba8::rgb(250, 230, 50),
+        width: 2.0,
+        cap: LineCap::Square,
+        join: LineJoin::Miter,
+        dash: Vec::new(),
+        gradient: Some(Fill::RadialGradient {
+            center: Vec2::new(32.0, 32.0),
+            radius: 30.0,
+            stops: vec![
+                GradientStop {
+                    offset: 0.0,
+                    color: Rgba8::rgb(255, 255, 255),
+                },
+                GradientStop {
+                    offset: 1.0,
+                    color: Rgba8::rgb(0, 80, 255),
+                },
+            ],
+        }),
+        opacity: 0.8,
+    };
+    let (fill, fills, stroke, strokes) = if multiple {
+        (
+            Some(first_fill.clone()),
+            vec![first_fill, second_fill],
+            Some(first_stroke.clone()),
+            vec![first_stroke, second_stroke],
+        )
+    } else {
+        (Some(first_fill), Vec::new(), Some(first_stroke), Vec::new())
+    };
+    let vector = VectorData {
+        shape: None,
+        path: VectorPath {
+            subpaths: vec![Subpath {
+                nodes: vec![
+                    PathNode::corner(Vec2::new(2.0, 2.0)),
+                    PathNode::corner(Vec2::new(60.0, 2.0)),
+                    PathNode::corner(Vec2::new(60.0, 60.0)),
+                    PathNode::corner(Vec2::new(2.0, 60.0)),
+                ],
+                closed: true,
+            }],
+        },
+        fill,
+        stroke,
+        fills,
+        strokes,
+        fill_rule: FillRule::EvenOdd,
+    };
+    let layer = Layer::new("l-vector", "Vecteur enrichi", LayerKind::Vector).with_vector(vector);
+    SessionArchive {
+        schema_version: 1,
+        document: Some(document),
+        layers: vec![layer],
+        selected_layer: Some("l-vector".to_string()),
+        source_width: 64,
+        source_height: 64,
+        ..SessionArchive::default()
+    }
+}
+
+#[test]
+fn aller_retour_vecteurs_enrichis_remplissages_contours_et_opacite() {
+    let archive = enriched_vector_archive(true);
+    let bytes = write_archive(&archive).unwrap();
+    let decoded = read_archive(&bytes).unwrap();
+    assert_eq!(decoded, archive);
+    let vector = decoded.layers[0].vector.as_ref().unwrap();
+    assert_eq!(vector.effective_fills().len(), 2);
+    assert_eq!(vector.effective_strokes().len(), 2);
+    assert_eq!(vector.fills.len(), 2);
+    assert_eq!(vector.strokes.len(), 2);
+    assert_eq!(vector.strokes[0].opacity, 0.35);
+    assert_eq!(vector.strokes[1].opacity, 0.8);
+    assert!(vector.strokes[1].gradient.is_some());
+    assert_eq!(write_archive(&decoded).unwrap(), bytes);
+}
+
+#[test]
+fn ancien_manifeste_vectoriel_sans_listes_ni_opacite_reste_lisible() {
+    let archive = enriched_vector_archive(false);
+    let bytes = write_archive(&archive).unwrap();
+    let stripped = rewrite_manifest(&bytes, |value| {
+        let vector = &mut value["layers"][0]["vector"];
+        assert!(vector["fills"].is_null() || vector.get("fills").is_none());
+        assert!(vector["strokes"].is_null() || vector.get("strokes").is_none());
+        if let Some(stroke) = vector["stroke"].as_object_mut() {
+            assert!(stroke.remove("opacity").is_some());
+        }
+        vector.as_object_mut().unwrap().remove("fills");
+        vector.as_object_mut().unwrap().remove("strokes");
+    });
+    let decoded = read_archive(&stripped).unwrap();
+    let vector = decoded.layers[0].vector.as_ref().unwrap();
+    assert!(vector.fills.is_empty());
+    assert!(vector.strokes.is_empty());
+    assert_eq!(vector.effective_fills().len(), 1);
+    assert_eq!(vector.effective_strokes().len(), 1);
+    assert_eq!(vector.stroke.as_ref().unwrap().opacity, 1.0);
+    assert_eq!(vector.fill, archive.layers[0].vector.as_ref().unwrap().fill);
 }
 
 fn corrupt_tile_payload(bytes: &[u8]) -> Vec<u8> {
@@ -1020,4 +1208,177 @@ fn corpus_malforme_sans_panique_ni_allocation_non_bornee() {
         read_archive(&too_many_entries).unwrap_err().code,
         "archive_too_large"
     );
+}
+
+#[test]
+fn aller_retour_styles_etendus_et_compatibilite() {
+    let document = Document {
+        name: "Styles étendus".to_string(),
+        width: 64,
+        height: 64,
+        resolution: 72.0,
+        color_space: "sRGB".to_string(),
+        bit_depth: 8,
+        icc_profile: None,
+        seed: 7,
+        dirty: false,
+    };
+    let first_stroke = StyleStroke {
+        color: Rgba8::rgb(255, 0, 0),
+        width: 3.0,
+        position: StrokePosition::Outside,
+    };
+    let second_stroke = StyleStroke {
+        color: Rgba8::rgb(0, 255, 0),
+        width: 2.0,
+        position: StrokePosition::Inside,
+    };
+    let extended = LayerStyle {
+        stroke: Some(first_stroke.clone()),
+        strokes: vec![first_stroke.clone(), second_stroke.clone()],
+        shadows: vec![DropShadow {
+            color: Rgba8::new(0, 0, 0, 128),
+            offset_x: 2.0,
+            offset_y: 4.0,
+            blur: 6.0,
+            spread: 1.0,
+        }],
+        fill: Some(Fill::Solid(Rgba8::new(10, 20, 30, 200))),
+        inner_shadows: vec![InnerShadow {
+            color: Rgba8::new(0, 0, 0, 170),
+            offset_x: 3.0,
+            offset_y: -2.0,
+            blur: 5.0,
+            spread: 1.5,
+        }],
+        outer_glow: Some(Glow {
+            color: Rgba8::new(255, 200, 0, 180),
+            blur: 9.0,
+            spread: 2.0,
+        }),
+        inner_glow: Some(Glow {
+            color: Rgba8::new(0, 200, 255, 160),
+            blur: 7.0,
+            spread: -1.0,
+        }),
+        bevel: Some(Bevel {
+            size: 5.0,
+            angle_degrees: 135.0,
+            altitude: 40.0,
+            soften: 1.5,
+            highlight_color: Rgba8::new(255, 255, 255, 220),
+            shadow_color: Rgba8::new(0, 0, 0, 180),
+        }),
+        satin: Some(Satin {
+            color: Rgba8::new(200, 100, 255, 150),
+            angle_degrees: 30.0,
+            distance: 4.0,
+            size: 8.0,
+            blur: 3.0,
+        }),
+    };
+    let legacy_only = LayerStyle {
+        stroke: Some(second_stroke.clone()),
+        ..LayerStyle::default()
+    };
+    let layer = Layer::new("l1", "Étendu", LayerKind::Raster).with_styles(extended);
+    let legacy_layer =
+        Layer::new("l2", "Ancien", LayerKind::Raster).with_styles(legacy_only.clone());
+    let archive = SessionArchive {
+        schema_version: 1,
+        document: Some(document),
+        layers: vec![layer, legacy_layer],
+        selected_layer: None,
+        content: ContentMap::new(),
+        applied_adjustments: Vec::new(),
+        controls: pixelity_core::ControlStore::new(),
+        source_width: 64,
+        source_height: 64,
+        crop: None,
+        selection: None,
+        preview_bypass: false,
+    };
+    let bytes = write_archive(&archive).unwrap();
+    let decoded = read_archive(&bytes).unwrap();
+    assert_eq!(
+        decoded.layers[0].styles.as_ref(),
+        archive.layers[0].styles.as_ref()
+    );
+    assert_eq!(decoded.layers[1].styles, Some(legacy_only));
+
+    // Vérifie le manifeste : contours multiples, effets étendus et absence de
+    // clé `strokes` pour un style à contour unique (compatibilité anciens
+    // lecteurs).
+    let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+    let mut manifest_text = String::new();
+    zip.by_name("manifest.json")
+        .unwrap()
+        .read_to_string(&mut manifest_text)
+        .unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
+    let styles = &manifest["layers"][0]["styles"];
+    assert_eq!(styles["stroke"]["color"]["r"], 255);
+    assert_eq!(styles["strokes"].as_array().unwrap().len(), 2);
+    assert_eq!(styles["inner_shadows"].as_array().unwrap().len(), 1);
+    assert_eq!(styles["outer_glow"]["blur"], 9.0);
+    assert_eq!(styles["inner_glow"]["spread"], -1.0);
+    assert_eq!(styles["bevel"]["angle_degrees"], 135.0);
+    assert_eq!(styles["bevel"]["highlight_color"]["r"], 255);
+    assert_eq!(styles["satin"]["distance"], 4.0);
+    let legacy_styles = &manifest["layers"][1]["styles"];
+    assert!(legacy_styles.get("strokes").is_none());
+    assert!(legacy_styles.get("inner_shadows").is_none());
+    assert!(legacy_styles.get("outer_glow").is_none());
+
+    // Ancien manifeste (sans aucun champ étendu) : relu avec des défauts vides.
+    let stripped = {
+        let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+        let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+        for index in 0..zip.len() {
+            let mut file = zip.by_index(index).unwrap();
+            let name = file.name().unwrap().to_string();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            if name == "manifest.json" {
+                let mut value: serde_json::Value = serde_json::from_slice(&data).unwrap();
+                for layer in value["layers"].as_array_mut().unwrap() {
+                    if let Some(obj) = layer["styles"].as_object_mut() {
+                        for key in [
+                            "strokes",
+                            "inner_shadows",
+                            "outer_glow",
+                            "inner_glow",
+                            "bevel",
+                            "satin",
+                        ] {
+                            obj.remove(key);
+                        }
+                    }
+                }
+                data = serde_json::to_vec(&value).unwrap();
+            }
+            entries.push((name, data));
+        }
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in entries {
+            writer
+                .start_file(
+                    name,
+                    SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated),
+                )
+                .unwrap();
+            writer.write_all(&data).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    };
+    let old = read_archive(&stripped).unwrap();
+    let old_style = old.layers[0].styles.as_ref().unwrap();
+    assert_eq!(old_style.stroke, Some(first_stroke));
+    assert!(old_style.strokes.is_empty());
+    assert!(old_style.inner_shadows.is_empty());
+    assert!(old_style.outer_glow.is_none());
+    assert!(old_style.inner_glow.is_none());
+    assert!(old_style.bevel.is_none());
+    assert!(old_style.satin.is_none());
 }

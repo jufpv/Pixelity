@@ -127,6 +127,9 @@ fn vecteur_texte_et_groupe_derivent_leur_taille_du_contenu() {
         fill: Some(Fill::Solid(pixelity_core::Rgba8::rgb(255, 0, 0))),
         stroke: None,
         fill_rule: Default::default(),
+
+        fills: Vec::new(),
+        strokes: Vec::new(),
     };
     apply(
         &mut state,

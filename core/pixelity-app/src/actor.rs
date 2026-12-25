@@ -21,7 +21,7 @@ use crate::session::{SessionError, SessionEvent, SessionSnapshot, SessionState};
 
 enum ActorRequest {
     Apply {
-        command: SessionCommand,
+        command: Box<SessionCommand>,
         reply: Sender<Result<(), SessionError>>,
     },
     Viewport {
@@ -370,7 +370,10 @@ impl SessionActor {
     pub fn dispatch(&self, command: SessionCommand) -> Result<(), SessionError> {
         let (reply, response) = mpsc::channel();
         self.tx
-            .send(ActorRequest::Apply { command, reply })
+            .send(ActorRequest::Apply {
+                command: Box::new(command),
+                reply,
+            })
             .map_err(|_| session_closed())?;
         response.recv().map_err(|_| session_closed())?
     }
@@ -391,7 +394,10 @@ impl SessionActor {
             let (reply, response) = mpsc::channel();
             if self
                 .tx
-                .send(ActorRequest::Apply { command, reply })
+                .send(ActorRequest::Apply {
+                    command: Box::new(command),
+                    reply,
+                })
                 .is_err()
             {
                 send_error = Some(session_closed());
@@ -466,7 +472,7 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
-    /// Archive documentaire complète de l'état courant (`.imgn`, WAL, M6).
+    /// Archive documentaire complète de l'état courant (`.pixelity`, legacy `.imgn`, WAL, M6).
     pub fn archive(&self) -> Result<SessionArchive, SessionError> {
         let (reply, response) = mpsc::channel();
         self.tx
@@ -704,15 +710,15 @@ fn run<F>(
                     // instantané, ni événement, ni journal : seule la fin du
                     // geste (End/Cancel) devient observable.
                     let transient_node = matches!(
-                        &command,
+                        &*command,
                         SessionCommand::BeginNodeEdit { .. }
                             | SessionCommand::UpdateNodeDrag { .. }
                     );
                     let affects_autosave = matches!(
-                        &command,
+                        &*command,
                         SessionCommand::SetAutosave(_) | SessionCommand::SetAutosaveSeconds(_)
                     );
-                    let result = state.apply(command);
+                    let result = state.apply(*command);
                     if affects_autosave && result.is_ok() {
                         autosave_changed = true;
                     }

@@ -101,14 +101,14 @@ void main() {
       expect(session.document?.name, 'Soak M9');
       expect(session.layers, isNotEmpty);
 
-      // Enregistrement natif .imgn.
+      // Enregistrement natif .pixelity.
       await tester.tap(find.byKey(const ValueKey('editor-more-button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Enregistrer (.imgn)'));
+      await tester.tap(find.text('Enregistrer (.pixelity)'));
       await tester.pumpAndSettle();
       expect(fake.saves, hasLength(1));
-      expect(fake.saves.single.name, 'Soak M9.imgn');
-      expect(fake.saves.single.mimeType, 'application/octet-stream');
+      expect(fake.saves.single.name, 'Soak M9.pixelity');
+      expect(fake.saves.single.mimeType, 'application/x-pixelity');
       expect(fake.saves.single.bytes, isNotEmpty);
       expect(find.text('Document enregistré'), findsOneWidget);
 

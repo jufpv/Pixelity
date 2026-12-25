@@ -1,4 +1,4 @@
-//! Sérialisation `.imgn` et WAL de la pile d'effets non destructifs M8 :
+//! Sérialisation `.pixelity` (héritée `.imgn`) et WAL de la pile d'effets non destructifs M8 :
 //! aller-retour sans perte, ordre, activation, contrôles et rétrocompatibilité.
 
 use std::io::{Cursor, Read, Write};
@@ -32,6 +32,7 @@ fn archive_with_effects() -> SessionArchive {
         resolution: 72.0,
         color_space: "sRGB".to_string(),
         bit_depth: 8,
+        icc_profile: None,
         seed: 9,
         dirty: true,
     };

@@ -30,6 +30,7 @@ Uint8List? mockLayerThumbnailPng(PixelityLayer layer, {int size = 64}) {
         case LayerKind.text:
           pixel = _textPixel(u, v);
         case LayerKind.vector:
+        case LayerKind.fill:
           pixel = _vectorPixel(u, v);
         case LayerKind.group:
           pixel = _groupPixel(u, v, hue);
@@ -218,6 +219,21 @@ Uint8List mockProjectThumbnailPng(
               pixel.b,
               (opacity * pixel.a) ~/ 255,
             );
+          }
+        }
+      case LayerKind.fill:
+        final fill = layer.fill;
+        if (fill == null) continue;
+        final color = fill.kind == 'solid'
+            ? fill.colorArgb
+            : (fill.stops.isEmpty ? 0 : fill.stops.first.colorArgb);
+        if ((color >> 24) == 0) continue;
+        final r = (color >> 16) & 0xFF;
+        final g = (color >> 8) & 0xFF;
+        final b = color & 0xFF;
+        for (var py = 0; py < side; py++) {
+          for (var px = 0; px < side; px++) {
+            blend(py * side + px, r, g, b, (opacity * (color >>> 24)) ~/ 255);
           }
         }
       case LayerKind.group:

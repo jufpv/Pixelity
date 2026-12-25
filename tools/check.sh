@@ -7,7 +7,7 @@
 #   3. budgets de performance : composition 8 calques 12 MP, trait de pinceau
 #      120 Hz, réglages M5 (preview slider 30 fps, application pleine
 #      résolution 12 MP) et E/S M6 (ouverture 12 MP < 1,5 s, export JPEG
-#      qualité 0,9 12 MP < 800 ms, aller-retour .imgn sans perte) avec --bench ;
+#      qualité 0,9 12 MP < 800 ms, aller-retour .pixelity sans perte) avec --bench ;
 #   4. build de la bibliothèque hôte du pont FFI ;
 #   5. analyse statique et tests Flutter (MockSession, UI) ;
 #   6. test d'intégration FFI si la bibliothèque et le test existent.
@@ -76,7 +76,7 @@ if [[ "$BENCH" == "1" ]]; then
     cd "$ROOT/core"
     cargo run -p pixelity-render-cpu --release --example adjustment_bench -- --preview-budget-ms 33.33 --full-budget-ms 300
   )
-  section "Rust — E/S M6 : ouverture et export 12 MP, aller-retour .imgn (release, budgets 1500 ms / 800 ms)"
+  section "Rust — E/S M6 : ouverture et export 12 MP, aller-retour .pixelity (release, budgets 1500 ms / 800 ms)"
   (
     cd "$ROOT/core"
     cargo run -p pixelity-io --release --example io_bench -- --decode-budget-ms 1500 --export-budget-ms 800

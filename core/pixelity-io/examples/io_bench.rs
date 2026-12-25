@@ -1,6 +1,6 @@
 //! Mesure des budgets d'E/S M6 sur une image 12 MP (4000 × 3000) :
 //! ouverture JPEG/PNG, reconstruction des tuiles, export JPEG qualité 0.9 et
-//! aller-retour `.imgn` sans perte.
+//! aller-retour `.pixelity` sans perte.
 //!
 //! ```sh
 //! cargo run -p pixelity-io --release --example io_bench
@@ -26,7 +26,7 @@
 //!    aussi relevés séparément. Le budget `--export-budget-ms` (défaut 800 ms)
 //!    porte sur la médiane du total. Les encodages PNG, TIFF et WebP (sans
 //!    perte) sont mesurés une fois à titre d'information.
-//! 3. **Aller-retour `.imgn` 12 MP** : une archive de session 4000 × 3000 avec
+//! 3. **Aller-retour `.pixelity` 12 MP** : une archive de session 4000 × 3000 avec
 //!    un calque raster plein (192 tuiles, motif synthétique varié) est écrite
 //!    puis relue via `write_archive` / `read_archive`, avec vérification
 //!    octet à octet de toutes les tuiles. Aucun budget n'est imposé ; les temps
@@ -115,13 +115,13 @@ impl Args {
     }
 
     fn usage() -> &'static str {
-        "io_bench — E/S M6 : ouverture, export et aller-retour .imgn 12 MP
+        "io_bench — E/S M6 : ouverture, export et aller-retour .pixelity 12 MP
 
 Usage : io_bench [OPTIONS]
 
 Options :
   --passes N               passes mesurées pour décodage et export (défaut 3)
-  --archive-passes N       passes mesurées pour .imgn (défaut 1)
+  --archive-passes N       passes mesurées pour .pixelity (défaut 1)
   --decode-budget-ms MS    budget médian du décodage JPEG 12 MP (défaut 1500)
   --export-budget-ms MS    budget médian de l'export JPEG 12 MP (défaut 800)
   --help, -h               affiche cette aide
@@ -242,7 +242,7 @@ fn main() -> ExitCode {
     }
 
     if let Err(message) = run_archive_scenario(args.archive_passes) {
-        eprintln!("io_bench : archive .imgn : {message}");
+        eprintln!("io_bench : archive .pixelity : {message}");
         return ExitCode::FAILURE;
     }
 
@@ -716,12 +716,12 @@ fn run_export_scenario(passes: usize, export_budget_ms: f64) -> Result<bool, Str
 }
 
 // ---------------------------------------------------------------------------
-// Scénario 3 : aller-retour .imgn 12 MP
+// Scénario 3 : aller-retour .pixelity 12 MP
 // ---------------------------------------------------------------------------
 
 fn run_archive_scenario(passes: usize) -> Result<(), String> {
     println!();
-    println!("== Aller-retour .imgn 12 MP ({WIDTH}×{HEIGHT}), sans perte ==");
+    println!("== Aller-retour .pixelity 12 MP ({WIDTH}×{HEIGHT}), sans perte ==");
     let started = Instant::now();
     let grid = TileGrid::from_fn(WIDTH, HEIGHT, |x, y| {
         let [r, g, b, a] = synthetic_pixel(x, y);
@@ -736,6 +736,7 @@ fn run_archive_scenario(passes: usize) -> Result<(), String> {
         resolution: 300.0,
         color_space: "sRGB".to_string(),
         bit_depth: 8,
+        icc_profile: None,
         seed: 0,
         dirty: false,
     };

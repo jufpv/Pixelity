@@ -12,10 +12,10 @@
 //! 8       8       génération `u64` petit-boutiste
 //! 16      4       longueur de la charge utile `u32` petit-boutiste
 //! 20      4       CRC32 de la charge utile `u32` petit-boutiste
-//! 24      N       charge utile (octets `.imgn` pour `append`)
+//! 24      N       charge utile (octets `.pixelity` pour `append`)
 //! ```
 //!
-//! `append` encode l'archive via [`crate::imgn::write_archive`] puis ajoute
+//! `append` encode l'archive via [`crate::pixelity::write_pixelity`] puis ajoute
 //! une trame ; `append_bytes` ajoute une charge utile arbitraire (tests).
 //! Chaque écriture crée les répertoires parents si nécessaire, ouvre le
 //! journal en append, écrit la trame complète puis appelle `sync_data`.
@@ -30,7 +30,7 @@
 //!
 //! [`WalJournal::recover_archive`] parcourt les trames valides de la plus
 //! récente à la plus ancienne et retourne la première dont la charge utile se
-//! décode comme une archive `.imgn` valide. Si une trame a un CRC valide mais
+//! décode comme une archive `.pixelity` valide (ou `.imgn` legacy). Si une trame a un CRC valide mais
 //! une archive illisible, on remonte donc aux trames précédentes ; si aucune
 //! trame valide ne contient d'archive décodable, l'erreur de décodage de la
 //! dernière trame complète est renvoyée. Un journal sans trame valide renvoie
@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use pixelity_app::ports::{DocumentJournal, PortResult};
 use pixelity_app::{SessionArchive, SessionError};
 
-use crate::imgn::{read_archive, write_archive};
+use crate::pixelity::{read_pixelity, write_pixelity};
 use crate::{IoError, IoResult};
 
 const WAL_MAGIC: &[u8; 8] = b"IMGWAL1\n";
@@ -136,9 +136,9 @@ impl WalJournal {
         &self.path
     }
 
-    /// Ajoute une archive complète encodée `.imgn` au journal.
+    /// Ajoute une archive complète encodée `.pixelity` au journal.
     pub fn append(&mut self, generation: u64, archive: &SessionArchive) -> IoResult<()> {
-        let payload = write_archive(archive)?;
+        let payload = write_pixelity(archive)?;
         self.append_bytes(generation, &payload)
     }
 
@@ -197,7 +197,7 @@ impl WalJournal {
     /// Relit la dernière archive valide du journal.
     ///
     /// Parcourt les trames valides de la plus récente à la plus ancienne et
-    /// retourne la première archive `.imgn` décodable. Si aucune ne se décode,
+    /// retourne la première archive `.pixelity`/`.imgn` décodable. Si aucune ne se décode,
     /// renvoie l'erreur de décodage de la dernière trame complète valide.
     pub fn recover_archive(&self) -> IoResult<Option<SessionArchive>> {
         let Some(data) = read_journal(&self.path)? else {
@@ -209,7 +209,7 @@ impl WalJournal {
         }
         let mut last_error = None;
         for (_, range) in frames.iter().rev() {
-            match read_archive(&data[range.clone()]) {
+            match read_pixelity(&data[range.clone()]) {
                 Ok(archive) => return Ok(Some(archive)),
                 Err(error) => {
                     if last_error.is_none() {

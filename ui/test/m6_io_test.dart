@@ -176,7 +176,7 @@ void main() {
     ) async {
       final session = _TrackingSession();
       fake.picked = PickedDocument(
-        name: 'MonProjet.imgn',
+        name: 'MonProjet.pixelity',
         bytes: Uint8List.fromList([0x50, 0x4B, 0x03, 0x04]),
       );
       await tester.pumpWidget(PixelityApp(session: session));
@@ -261,7 +261,7 @@ void main() {
   });
 
   group('Éditeur — enregistrement natif', () {
-    testWidgets('le menu Plus enregistre le document .imgn via PlatformIo', (
+    testWidgets('le menu Plus enregistre le document .pixelity via PlatformIo', (
       tester,
     ) async {
       final session = _TrackingSession();
@@ -269,14 +269,14 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Enregistrer (.imgn)'));
+      await tester.tap(find.text('Enregistrer (.pixelity)'));
       await tester.pumpAndSettle();
 
       expect(session.saveNativeCalls, 1);
       expect(fake.saves, hasLength(1));
       final call = fake.saves.single;
-      expect(call.name, 'Painted Hills.imgn');
-      expect(call.mimeType, 'application/octet-stream');
+      expect(call.name, 'Painted Hills.pixelity');
+      expect(call.mimeType, 'application/x-pixelity');
       expect(call.bytes, isNotEmpty);
       expect(find.text('Document enregistré'), findsOneWidget);
     });
@@ -288,7 +288,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Enregistrer (.imgn)'));
+      await tester.tap(find.text('Enregistrer (.pixelity)'));
       await tester.pumpAndSettle();
 
       expect(fake.saves, hasLength(1));
@@ -303,13 +303,13 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
-      expect(find.text('Enregistrer (.imgn)'), findsOneWidget);
+      expect(find.text('Enregistrer (.pixelity)'), findsOneWidget);
       expect(find.text('Partager (PNG)'), findsOneWidget);
 
-      await tester.tap(find.text('Enregistrer (.imgn)'));
+      await tester.tap(find.text('Enregistrer (.pixelity)'));
       await tester.pumpAndSettle();
       expect(fake.saves, hasLength(1));
-      expect(fake.saves.single.name, 'Painted Hills.imgn');
+      expect(fake.saves.single.name, 'Painted Hills.pixelity');
     });
 
     testWidgets('le raccourci Partager exporte en PNG puis partage', (

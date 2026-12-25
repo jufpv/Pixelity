@@ -28,12 +28,13 @@
 //!
 //! Sont couverts : calques raster, texte, vectoriels, stylés et à effets
 //! (via la préparation CPU mise en cache), groupes isolés (opacité, masque,
-//! mode de fusion), les 27 modes de fusion (séparables et HSL), les calques de
-//! réglage ponctuels (exposition, balance des blancs, niveaux, courbes, HSL,
-//! vibrance, étalonnage `colorBalance`, mélangeur de canaux, monochrome,
-//! remplacement de couleur, inversion RVB, LUT/correspondance neutres),
-//! transformations affines, masques alpha, vue de document, viewport et
-//! profils sRGB.
+//! mode de fusion), calques écrêtés (`clipping`, grappes écrêtées sur l'alpha
+//! isolé du calque de base, y compris dans les groupes et groupes aplatis),
+//! les 27 modes de fusion (séparables et HSL), les calques de réglage
+//! ponctuels (exposition, balance des blancs, niveaux, courbes, HSL, vibrance,
+//! étalonnage `colorBalance`, mélangeur de canaux, monochrome, remplacement
+//! de couleur, inversion RVB, LUT/correspondance neutres), transformations
+//! affines, masques alpha, vue de document, viewport et profils sRGB.
 //!
 //! Limites restantes (erreur typée `gpu_unsupported`) : profils
 //! colorimétriques non sRGB, masque racine, réglages spatiaux (clarté,
@@ -1163,6 +1164,8 @@ impl GpuRenderer {
                 &prepared,
                 &mut resources,
                 None,
+                None,
+                &self.dummy_mask_view,
                 Some(clipped),
             );
             copy_surface_region(
@@ -1286,14 +1289,22 @@ impl GpuRenderer {
             document.height,
         );
         let canonical_plan = if inspection.needs_asset_cache {
-            let (assets, source_space) = self.asset_cache.prepare_with_source_space(document);
-            collect_plan(document, &canonical_viewport, assets, Some(source_space))
+            let (assets, source_space, masks) = self
+                .asset_cache
+                .prepare_with_source_space_and_masks(document);
+            collect_plan(
+                document,
+                &canonical_viewport,
+                assets,
+                Some(masks),
+                Some(source_space),
+            )
         } else {
             // Aucun nœud ne produit d'asset préparé : la carte vide donne
             // exactement le même plan que `asset_cache.prepare`, sans allouer
             // ni cloner les clés du cache CPU.
             let assets = std::collections::BTreeMap::new();
-            collect_plan(document, &canonical_viewport, &assets, None)
+            collect_plan(document, &canonical_viewport, &assets, None, None)
         };
         let (nodes, draw_count) = match canonical_plan {
             Ok(plan) => plan,
@@ -1444,6 +1455,8 @@ impl GpuRenderer {
             &prepared,
             &mut resources,
             None,
+            None,
+            &self.dummy_mask_view,
             None,
         );
         let copy_bind_group = create_resolve_bind_group(
@@ -2023,6 +2036,8 @@ impl GpuRenderer {
                         node,
                         &mut resources,
                         initial_backdrop,
+                        None,
+                        &self.dummy_mask_view,
                         None,
                     );
                     if let Some(surface) = middle_captures[offset].as_ref() {
@@ -2653,6 +2668,8 @@ impl GpuRenderer {
                         &prepared_middle,
                         &mut resources,
                         None,
+                        None,
+                        &self.dummy_mask_view,
                         Some(*rect),
                     );
                     let current = if let Some(suffix) = suffix_surface.as_ref() {
@@ -2747,6 +2764,8 @@ impl GpuRenderer {
                             node,
                             &mut resources,
                             initial_backdrop,
+                            None,
+                            &self.dummy_mask_view,
                             None,
                         );
                         if let Some(surface) = middle_captures[offset].as_ref() {
@@ -2971,6 +2990,9 @@ impl Renderer for GpuRenderer {
 struct FrameResources {
     uniform_buffers: Vec<wgpu::Buffer>,
     bind_groups: Vec<wgpu::BindGroup>,
+    /// Cibles temporaires de calcul des masques d'écrêtage (alpha isolé de la
+    /// base d'une grappe écrêtée), conservées jusqu'à la soumission.
+    scratch_targets: Vec<PingPongTargets>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2985,6 +3007,8 @@ fn encode_nodes(
     nodes: &[PreparedNode],
     resources: &mut FrameResources,
     initial_backdrop: Option<&wgpu::TextureView>,
+    clip_view: Option<&wgpu::TextureView>,
+    dummy_mask_view: &wgpu::TextureView,
     scissor: Option<Rect>,
 ) -> usize {
     let mut first = true;
@@ -3006,6 +3030,8 @@ fn encode_nodes(
             node,
             resources,
             backdrop_override,
+            clip_view,
+            dummy_mask_view,
             scissor,
         );
     }
@@ -3024,9 +3050,12 @@ fn encode_prepared_node(
     node: &PreparedNode,
     resources: &mut FrameResources,
     backdrop_override: Option<&wgpu::TextureView>,
+    clip_view: Option<&wgpu::TextureView>,
+    dummy_mask_view: &wgpu::TextureView,
     scissor: Option<Rect>,
 ) -> usize {
     let backdrop_view = backdrop_override.unwrap_or(&targets[depth].views[current]);
+    let clip_texture = clip_view.unwrap_or(dummy_mask_view);
     match node {
         PreparedNode::Layer {
             uniforms,
@@ -3043,6 +3072,7 @@ fn encode_prepared_node(
                 backdrop_view,
                 content_view,
                 mask_view,
+                clip_texture,
             );
             draw_fullscreen_with_scissor(
                 encoder,
@@ -3072,6 +3102,7 @@ fn encode_prepared_node(
                 backdrop_view,
                 mask_view,
                 lut_view,
+                clip_texture,
             );
             draw_fullscreen_with_scissor(
                 encoder,
@@ -3097,6 +3128,9 @@ fn encode_prepared_node(
                 &targets[inner_depth].views[0],
                 "pixelity clear group",
             );
+            // Comme le compositeur CPU, l'écrêtage d'un groupe isolé s'applique
+            // à ses enfants (chaque source est pondérée), pas à la fusion du
+            // groupe isolé lui-même : la passe de groupe reçoit le masque neutre.
             let inner_current = encode_nodes(
                 device,
                 queue,
@@ -3108,6 +3142,8 @@ fn encode_prepared_node(
                 children,
                 resources,
                 None,
+                clip_view,
+                dummy_mask_view,
                 scissor,
             );
             let output = 1 - current;
@@ -3120,6 +3156,7 @@ fn encode_prepared_node(
                 backdrop_view,
                 &targets[inner_depth].views[inner_current],
                 mask_view,
+                dummy_mask_view,
             );
             draw_fullscreen_with_scissor(
                 encoder,
@@ -3132,6 +3169,99 @@ fn encode_prepared_node(
             );
             resources.uniform_buffers.push(uniform);
             resources.bind_groups.push(bind_group);
+            output
+        }
+        PreparedNode::Clipped { base, clipped } => {
+            // Alpha isolé de la base : rendu sur transparence, sans écrêtage
+            // hérité (contrat `composite_children` côté CPU), dans une cible
+            // temporaire dédiée qui sert de facteur de masque aux calques
+            // écrêtés au-dessus.
+            let width = targets[depth].width;
+            let height = targets[depth].height;
+            let mut scratch = Vec::new();
+            ensure_targets(
+                &mut scratch,
+                device,
+                width,
+                height,
+                pipelines.intermediate_format,
+                prepared_node_depth(base.as_ref()) + 1,
+            );
+            clear_target(encoder, &scratch[0].views[0], "pixelity clear clip base");
+            let scratch_current = encode_prepared_node(
+                device,
+                queue,
+                pipelines,
+                encoder,
+                &scratch,
+                0,
+                0,
+                base.as_ref(),
+                resources,
+                None,
+                None,
+                dummy_mask_view,
+                scissor,
+            );
+            let base_alpha_view = scratch[0].views[scratch_current].clone();
+            resources.scratch_targets.extend(scratch);
+
+            let mut output = encode_prepared_node(
+                device,
+                queue,
+                pipelines,
+                encoder,
+                targets,
+                depth,
+                current,
+                base.as_ref(),
+                resources,
+                backdrop_override,
+                clip_view,
+                dummy_mask_view,
+                scissor,
+            );
+            for node in clipped {
+                output = encode_prepared_node(
+                    device,
+                    queue,
+                    pipelines,
+                    encoder,
+                    targets,
+                    depth,
+                    output,
+                    node,
+                    resources,
+                    None,
+                    Some(&base_alpha_view),
+                    dummy_mask_view,
+                    scissor,
+                );
+            }
+            output
+        }
+        PreparedNode::Flat { children } => {
+            let mut first = true;
+            let mut output = current;
+            for child in children {
+                let child_backdrop = if first { backdrop_override } else { None };
+                first = false;
+                output = encode_prepared_node(
+                    device,
+                    queue,
+                    pipelines,
+                    encoder,
+                    targets,
+                    depth,
+                    output,
+                    child,
+                    resources,
+                    child_backdrop,
+                    clip_view,
+                    dummy_mask_view,
+                    scissor,
+                );
+            }
             output
         }
     }
@@ -3229,6 +3359,7 @@ fn draw_suffix_merge(
         mask_row_y: [0.0; 4],
         params: [0.0, 0.0, 1.0, 1.0],
         flags: [0.0, 0.0, 0.0, 0.0],
+        mask_params: [1.0, 0.0, 0.0, 0.0],
     };
     queue.write_buffer(&uniform, 0, bytes_of(&uniforms));
     let bind_group = create_group_bind_group(
@@ -3237,6 +3368,7 @@ fn draw_suffix_merge(
         &uniform,
         &targets.views[current],
         suffix_view,
+        dummy_mask_view,
         dummy_mask_view,
     );
     draw_fullscreen_with_scissor(
@@ -3328,6 +3460,8 @@ fn build_isolated_surface(
         &prepared,
         &mut resources,
         None,
+        None,
+        dummy_mask_view,
         None,
     );
     encoder.copy_texture_to_texture(
@@ -3430,6 +3564,10 @@ fn same_render_node(left: &RenderNode, right: &RenderNode) -> bool {
                 && a.uniforms == b.uniforms
                 && same_render_nodes(&a.children, &b.children)
         }
+        (RenderNode::Clipped(a), RenderNode::Clipped(b)) => {
+            same_render_node(&a.base, &b.base) && same_render_nodes(&a.clipped, &b.clipped)
+        }
+        (RenderNode::Flat(a), RenderNode::Flat(b)) => same_render_nodes(&a.children, &b.children),
         _ => false,
     }
 }
@@ -3487,7 +3625,8 @@ fn readback_frame(
     Ok(pixels)
 }
 
-/// Plan de rendu : calque, réglage ou groupe isolé.
+/// Plan de rendu : calque, réglage, groupe isolé, groupe aplati ou suite
+/// écrêtée.
 #[derive(Clone)]
 pub(crate) enum RenderNode {
     /// Calque de contenu (raster, texte, vecteur, stylé, prépassé).
@@ -3496,6 +3635,12 @@ pub(crate) enum RenderNode {
     Adjustment(AdjustmentDraw),
     /// Groupe isolé (opacité, masque ou fusion non normale).
     Group(GroupDraw),
+    /// Suite écrêtée : base rendue normalement, puis calques écrêtés au-dessus
+    /// masqués par l'alpha isolé de la base.
+    Clipped(ClippedDraw),
+    /// Groupe aplati (Normal/Traversant, opacité 1, sans masque) dont les
+    /// enfants composent directement sur le tampon courant.
+    Flat(FlatDraw),
 }
 
 #[derive(Clone)]
@@ -3522,12 +3667,27 @@ pub(crate) struct GroupDraw {
     children: Vec<RenderNode>,
 }
 
+#[derive(Clone)]
+pub(crate) struct ClippedDraw {
+    id: NodeId,
+    base: Box<RenderNode>,
+    clipped: Vec<RenderNode>,
+}
+
+#[derive(Clone)]
+pub(crate) struct FlatDraw {
+    id: NodeId,
+    children: Vec<RenderNode>,
+}
+
 impl RenderNode {
     fn id(&self) -> &str {
         match self {
             RenderNode::Layer(draw) => &draw.id,
             RenderNode::Adjustment(draw) => &draw.id,
             RenderNode::Group(draw) => &draw.id,
+            RenderNode::Clipped(draw) => &draw.id,
+            RenderNode::Flat(draw) => &draw.id,
         }
     }
 
@@ -3538,6 +3698,14 @@ impl RenderNode {
             RenderNode::Layer(draw) => draw.uniforms.flags[2] == 0.0,
             RenderNode::Group(draw) => draw.uniforms.flags[1] == 0.0,
             RenderNode::Adjustment(_) => false,
+            RenderNode::Clipped(draw) => {
+                draw.base.cacheable_normal_suffix()
+                    && draw.clipped.iter().all(RenderNode::cacheable_normal_suffix)
+            }
+            RenderNode::Flat(draw) => draw
+                .children
+                .iter()
+                .all(RenderNode::cacheable_normal_suffix),
         }
     }
 }
@@ -3559,6 +3727,13 @@ enum PreparedNode {
         mask_view: wgpu::TextureView,
         children: Vec<PreparedNode>,
     },
+    Clipped {
+        base: Box<PreparedNode>,
+        clipped: Vec<PreparedNode>,
+    },
+    Flat {
+        children: Vec<PreparedNode>,
+    },
 }
 
 fn prepare_nodes(
@@ -3572,101 +3747,169 @@ fn prepare_nodes(
 ) -> Result<Vec<PreparedNode>, GpuError> {
     let mut prepared = Vec::with_capacity(nodes.len());
     for node in nodes {
-        match node {
-            RenderNode::Layer(draw) => {
-                let content_view = texture_cache
-                    .get_or_upload(
-                        device,
-                        queue,
-                        &draw.id,
-                        TextureSlot::Content,
-                        &draw.content,
-                        max_dimension,
-                    )?
-                    .clone();
-                let mask_view = match &draw.mask {
-                    Some(mask) => texture_cache
-                        .get_or_upload(
-                            device,
-                            queue,
-                            &draw.id,
-                            TextureSlot::Mask,
-                            mask,
-                            max_dimension,
-                        )?
-                        .clone(),
-                    None => dummy_mask.clone(),
-                };
-                prepared.push(PreparedNode::Layer {
-                    uniforms: draw.uniforms,
-                    content_view,
-                    mask_view,
-                });
-            }
-            RenderNode::Adjustment(draw) => {
-                let mask_view = match &draw.mask {
-                    Some(mask) => texture_cache
-                        .get_or_upload(
-                            device,
-                            queue,
-                            &draw.id,
-                            TextureSlot::Mask,
-                            mask,
-                            max_dimension,
-                        )?
-                        .clone(),
-                    None => dummy_mask.clone(),
-                };
-                let lut_view = lut_cache.view_for(device, queue, &draw.op)?;
-                prepared.push(PreparedNode::Adjustment {
-                    uniforms: draw.uniforms,
-                    mask_view,
-                    lut_view,
-                });
-            }
-            RenderNode::Group(group) => {
-                let mask_view = match &group.mask {
-                    Some(mask) => texture_cache
-                        .get_or_upload(
-                            device,
-                            queue,
-                            &group.id,
-                            TextureSlot::Mask,
-                            mask,
-                            max_dimension,
-                        )?
-                        .clone(),
-                    None => dummy_mask.clone(),
-                };
-                let children = prepare_nodes(
-                    &group.children,
-                    texture_cache,
-                    lut_cache,
-                    device,
-                    queue,
-                    max_dimension,
-                    dummy_mask,
-                )?;
-                prepared.push(PreparedNode::Group {
-                    uniforms: group.uniforms,
-                    mask_view,
-                    children,
-                });
-            }
-        }
+        prepared.push(prepare_node(
+            node,
+            texture_cache,
+            lut_cache,
+            device,
+            queue,
+            max_dimension,
+            dummy_mask,
+        )?);
     }
     Ok(prepared)
 }
 
+fn prepare_node(
+    node: &RenderNode,
+    texture_cache: &mut TextureCache,
+    lut_cache: &mut AdjustmentLutCache,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    max_dimension: u32,
+    dummy_mask: &wgpu::TextureView,
+) -> Result<PreparedNode, GpuError> {
+    match node {
+        RenderNode::Layer(draw) => {
+            let content_view = texture_cache
+                .get_or_upload(
+                    device,
+                    queue,
+                    &draw.id,
+                    TextureSlot::Content,
+                    &draw.content,
+                    max_dimension,
+                )?
+                .clone();
+            let mask_view = match &draw.mask {
+                Some(mask) => texture_cache
+                    .get_or_upload(
+                        device,
+                        queue,
+                        &draw.id,
+                        TextureSlot::Mask,
+                        mask,
+                        max_dimension,
+                    )?
+                    .clone(),
+                None => dummy_mask.clone(),
+            };
+            Ok(PreparedNode::Layer {
+                uniforms: draw.uniforms,
+                content_view,
+                mask_view,
+            })
+        }
+        RenderNode::Adjustment(draw) => {
+            let mask_view = match &draw.mask {
+                Some(mask) => texture_cache
+                    .get_or_upload(
+                        device,
+                        queue,
+                        &draw.id,
+                        TextureSlot::Mask,
+                        mask,
+                        max_dimension,
+                    )?
+                    .clone(),
+                None => dummy_mask.clone(),
+            };
+            let lut_view = lut_cache.view_for(device, queue, &draw.op)?;
+            Ok(PreparedNode::Adjustment {
+                uniforms: draw.uniforms,
+                mask_view,
+                lut_view,
+            })
+        }
+        RenderNode::Group(group) => {
+            let mask_view = match &group.mask {
+                Some(mask) => texture_cache
+                    .get_or_upload(
+                        device,
+                        queue,
+                        &group.id,
+                        TextureSlot::Mask,
+                        mask,
+                        max_dimension,
+                    )?
+                    .clone(),
+                None => dummy_mask.clone(),
+            };
+            let children = prepare_nodes(
+                &group.children,
+                texture_cache,
+                lut_cache,
+                device,
+                queue,
+                max_dimension,
+                dummy_mask,
+            )?;
+            Ok(PreparedNode::Group {
+                uniforms: group.uniforms,
+                mask_view,
+                children,
+            })
+        }
+        RenderNode::Clipped(draw) => {
+            let base = prepare_node(
+                &draw.base,
+                texture_cache,
+                lut_cache,
+                device,
+                queue,
+                max_dimension,
+                dummy_mask,
+            )?;
+            let clipped = prepare_nodes(
+                &draw.clipped,
+                texture_cache,
+                lut_cache,
+                device,
+                queue,
+                max_dimension,
+                dummy_mask,
+            )?;
+            Ok(PreparedNode::Clipped {
+                base: Box::new(base),
+                clipped,
+            })
+        }
+        RenderNode::Flat(draw) => {
+            let children = prepare_nodes(
+                &draw.children,
+                texture_cache,
+                lut_cache,
+                device,
+                queue,
+                max_dimension,
+                dummy_mask,
+            )?;
+            Ok(PreparedNode::Flat { children })
+        }
+    }
+}
+
+fn prepared_node_depth(node: &PreparedNode) -> usize {
+    match node {
+        PreparedNode::Group { children, .. } => {
+            1 + children.iter().map(prepared_node_depth).max().unwrap_or(0)
+        }
+        PreparedNode::Clipped { base, clipped } => {
+            let base_depth = prepared_node_depth(base);
+            clipped
+                .iter()
+                .map(prepared_node_depth)
+                .fold(base_depth, usize::max)
+        }
+        PreparedNode::Flat { children } => {
+            children.iter().map(prepared_node_depth).max().unwrap_or(0)
+        }
+        PreparedNode::Layer { .. } | PreparedNode::Adjustment { .. } => 0,
+    }
+}
+
 fn max_group_depth(nodes: &[PreparedNode]) -> usize {
-    nodes
-        .iter()
-        .map(|node| match node {
-            PreparedNode::Group { children, .. } => 1 + max_group_depth(children),
-            _ => 0,
-        })
-        .max()
-        .unwrap_or(0)
+    nodes.iter().map(prepared_node_depth).max().unwrap_or(0)
 }
 
 fn count_draws(nodes: &[RenderNode]) -> usize {
@@ -3675,6 +3918,10 @@ fn count_draws(nodes: &[RenderNode]) -> usize {
         .map(|node| match node {
             RenderNode::Layer(_) | RenderNode::Adjustment(_) => 1,
             RenderNode::Group(group) => count_draws(&group.children),
+            RenderNode::Clipped(draw) => {
+                count_draws(std::slice::from_ref(draw.base.as_ref())) + count_draws(&draw.clipped)
+            }
+            RenderNode::Flat(flat) => count_draws(&flat.children),
         })
         .sum()
 }
@@ -3798,9 +4045,15 @@ fn hash_node_signature(hasher: &mut SignatureHasher, node: &LayerNode) {
         NodeKind::Text => 2,
         NodeKind::Vector => 3,
         NodeKind::Adjustment => 4,
+        NodeKind::Fill => 5,
     });
     hasher.mix_bool(node.visible);
     hasher.mix_f32(node.opacity);
+    hasher.mix_f32(node.fill_opacity);
+    hasher.mix_bool(node.clipping);
+    hasher.mix_f32(node.mask_density);
+    hasher.mix_f32(node.mask_feather);
+    hasher.mix_bool(node.mask_inverted);
     hasher.mix_f32(blend_code(node.blend));
     hasher.mix_affine(node.transform);
     match &node.content {
@@ -3858,6 +4111,20 @@ fn hash_node_signature(hasher: &mut SignatureHasher, node: &LayerNode) {
             mix_debug(hasher, styles);
         }
     }
+    match &node.fill {
+        None => hasher.mix_u8(0),
+        Some(fill) => {
+            hasher.mix_u8(1);
+            mix_debug(hasher, fill);
+        }
+    }
+    match &node.vector_mask {
+        None => hasher.mix_u8(0),
+        Some(mask) => {
+            hasher.mix_u8(1);
+            mix_debug(hasher, mask);
+        }
+    }
     hasher.mix_u64(node.effects.len() as u64);
     for effect in &node.effects {
         hasher.mix_str(&effect.id);
@@ -3875,9 +4142,10 @@ fn node_uses_assets(node: &LayerNode) -> bool {
     let own = match node.kind {
         NodeKind::Vector => node.vector.is_some(),
         NodeKind::Text => node.text.is_some(),
+        NodeKind::Fill => node.fill.is_some(),
         NodeKind::Raster => node.styles.is_some() || active_effects,
         NodeKind::Group | NodeKind::Adjustment => false,
-    };
+    } || node.vector_mask_applies();
     own || node.children.iter().any(node_uses_assets)
 }
 
@@ -3924,11 +4192,12 @@ fn collect_document_plan(
     asset_cache: &mut CpuAssetCache,
 ) -> Result<(Vec<RenderNode>, usize), GpuError> {
     if node_uses_assets(&document.root) {
-        let (assets, source_space) = asset_cache.prepare_with_source_space(document);
-        collect_plan(document, viewport, assets, Some(source_space))
+        let (assets, source_space, masks) =
+            asset_cache.prepare_with_source_space_and_masks(document);
+        collect_plan(document, viewport, assets, Some(masks), Some(source_space))
     } else {
         let assets = std::collections::BTreeMap::new();
-        collect_plan(document, viewport, &assets, None)
+        collect_plan(document, viewport, &assets, None, None)
     }
 }
 
@@ -3936,6 +4205,7 @@ fn collect_plan(
     document: &DocModel,
     viewport: &Viewport,
     assets: &std::collections::BTreeMap<NodeId, Arc<TileGrid>>,
+    masks: Option<&std::collections::BTreeMap<NodeId, Arc<TileGrid>>>,
     source_space: Option<&std::collections::BTreeSet<NodeId>>,
 ) -> Result<(Vec<RenderNode>, usize), GpuError> {
     if document.profile != ColorProfile::Srgb {
@@ -3953,7 +4223,6 @@ fn collect_plan(
             feature: "root-mask",
         });
     }
-
     let out_to_source = output_affine(document.view, viewport);
     let context = CollectContext {
         document,
@@ -3961,13 +4230,26 @@ fn collect_plan(
         out_to_source,
         clip_source: !document.view.is_identity(),
         assets,
+        masks,
         source_space,
     };
     let mut nodes = Vec::new();
     // Ordre de composition : bas de pile d'abord (les enfants sont listés du
     // haut vers le bas dans le panneau, comme le compositeur CPU).
-    for child in root.children.iter().rev() {
-        collect_node(child, root_opacity, root.transform, &context, &mut nodes)?;
+    if subtree_has_clipping(root) {
+        collect_children_clipped(
+            &root.children,
+            root_opacity,
+            root.transform,
+            &context,
+            &mut nodes,
+        )?;
+    } else {
+        // Documents sans écrêtage : plan historique entièrement aplati (mêmes
+        // nœuds et mêmes frontières de cache que précédemment).
+        for child in root.children.iter().rev() {
+            collect_node(child, root_opacity, root.transform, &context, &mut nodes)?;
+        }
     }
     let draws = count_draws(&nodes);
     Ok((nodes, draws))
@@ -3979,6 +4261,7 @@ struct CollectContext<'a> {
     out_to_source: Affine,
     clip_source: bool,
     assets: &'a std::collections::BTreeMap<NodeId, Arc<TileGrid>>,
+    masks: Option<&'a std::collections::BTreeMap<NodeId, Arc<TileGrid>>>,
     source_space: Option<&'a std::collections::BTreeSet<NodeId>>,
 }
 
@@ -4004,19 +4287,23 @@ fn collect_node(
             } else {
                 node.blend
             };
+            let effective_mask = node.effective_mask(context.masks);
             // Même critère d'aplatissement que `pixelity_core::render`
             // (le masque racine est refusé en amont, donc `parent_mask` est
             // toujours absent ici).
             let flattened = matches!(node.blend, BlendMode::Normal | BlendMode::PassThrough)
                 && node.opacity >= 1.0
-                && node.mask.is_none();
+                && effective_mask.is_none();
             if flattened {
                 for child in node.children.iter().rev() {
                     collect_node(child, opacity, total_transform, context, nodes)?;
                 }
                 return Ok(());
             }
-            if node.mask.as_ref().is_some_and(|mask| mask.is_empty()) {
+            if effective_mask.is_some_and(|mask| mask.is_empty())
+                && !node.mask_inverted
+                && node.mask_density.clamp(0.0, 1.0) >= 1.0
+            {
                 return Ok(());
             }
             let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
@@ -4024,7 +4311,7 @@ fn collect_node(
             let out_to_mask = output_affine(combined, context.viewport);
             let exact =
                 context.document.view.is_integer_translation() && inverse.is_integer_translation();
-            let (mask_width, mask_height) = node.mask.as_ref().map_or((0.0, 0.0), |mask| {
+            let (mask_width, mask_height) = effective_mask.map_or((0.0, 0.0), |mask| {
                 (mask.width() as f32, mask.height() as f32)
             });
             let uniforms = GroupUniforms {
@@ -4037,9 +4324,15 @@ fn collect_node(
                     if exact { 1.0 } else { 0.0 },
                 ],
                 flags: [
-                    if node.mask.is_some() { 1.0 } else { 0.0 },
+                    if effective_mask.is_some() { 1.0 } else { 0.0 },
                     blend_code(normalized_blend),
                     0.0,
+                    0.0,
+                ],
+                mask_params: [
+                    node.mask_density.clamp(0.0, 1.0),
+                    node.mask_feather.max(0.0),
+                    if node.mask_inverted { 1.0 } else { 0.0 },
                     0.0,
                 ],
             };
@@ -4052,30 +4345,35 @@ fn collect_node(
             }
             nodes.push(RenderNode::Group(GroupDraw {
                 id: node.id.clone(),
-                mask: node.mask.clone(),
+                mask: effective_mask.cloned(),
                 uniforms,
                 children,
             }));
             Ok(())
         }
-        NodeKind::Raster | NodeKind::Vector | NodeKind::Text => {
-            let content = context
-                .assets
-                .get(&node.id)
-                .cloned()
-                .or_else(|| node.content.tiles().cloned());
+        NodeKind::Raster | NodeKind::Vector | NodeKind::Text | NodeKind::Fill => {
+            // Tout asset préparé par `CpuAssetCache` a déjà intégré
+            // `fill_opacity` dans le contenu de base (avant styles/effets) :
+            // l'uniforme d'opacité ne doit pas l'appliquer une seconde fois.
+            // Un raster sans style/effet lit `node.content` et garde
+            // `fill_opacity` dans l'uniforme.
+            let asset = context.assets.get(&node.id).cloned();
+            let fill_pre_attenuated = asset.is_some();
+            let content = asset.or_else(|| node.content.tiles().cloned());
             let Some(content) = content else {
                 return Ok(());
             };
             if content.is_empty() {
                 return Ok(());
             }
-            if let Some(mask) = &node.mask {
+            let effective_mask = node.effective_mask(context.masks);
+            if effective_mask.is_some_and(|mask| mask.is_empty())
+                && !node.mask_inverted
+                && node.mask_density.clamp(0.0, 1.0) >= 1.0
+            {
                 // Grille sans aucune tuile = masque noir partout : le calque
                 // est invisible (contrat CPU).
-                if mask.is_empty() {
-                    return Ok(());
-                }
+                return Ok(());
             }
             let normalized_blend = if node.blend == BlendMode::PassThrough {
                 BlendMode::Normal
@@ -4096,7 +4394,7 @@ fn collect_node(
             };
             let combined = content_inverse * context.document.view;
             let exact = combined.is_integer_translation()
-                && (node.mask.is_none() || combined_local.is_integer_translation());
+                && (effective_mask.is_none() || combined_local.is_integer_translation());
             let mut out_to_content = output_affine(combined, context.viewport);
             let (content_origin_x, content_origin_y) = content.texture_origin();
             out_to_content.e -= content_origin_x as f32;
@@ -4104,10 +4402,16 @@ fn collect_node(
             let (content_width, content_height) = content.texture_size();
             let content_width = content_width as f32;
             let content_height = content_height as f32;
-            let (mask_width, mask_height) = node.mask.as_ref().map_or((0.0, 0.0), |mask| {
+            let (mask_width, mask_height) = effective_mask.map_or((0.0, 0.0), |mask| {
                 (mask.width() as f32, mask.height() as f32)
             });
             let mask_to_local = output_affine(combined_local, context.viewport);
+            let fill_factor = if fill_pre_attenuated {
+                1.0
+            } else {
+                node.fill_opacity.clamp(0.0, 1.0)
+            };
+            let content_opacity = (opacity * fill_factor).clamp(0.0, 1.0);
             let uniforms = LayerUniforms {
                 content_row_x: [out_to_content.a, out_to_content.c, out_to_content.e, 0.0],
                 content_row_y: [out_to_content.b, out_to_content.d, out_to_content.f, 0.0],
@@ -4129,20 +4433,26 @@ fn collect_node(
                 source_and_opacity: [
                     context.document.source_width as f32,
                     context.document.source_height as f32,
-                    opacity,
+                    content_opacity,
                     if exact { 1.0 } else { 0.0 },
                 ],
                 flags: [
-                    if node.mask.is_some() { 1.0 } else { 0.0 },
+                    if effective_mask.is_some() { 1.0 } else { 0.0 },
                     if context.clip_source { 1.0 } else { 0.0 },
                     blend_code(normalized_blend),
+                    0.0,
+                ],
+                mask_params: [
+                    node.mask_density.clamp(0.0, 1.0),
+                    node.mask_feather.max(0.0),
+                    if node.mask_inverted { 1.0 } else { 0.0 },
                     0.0,
                 ],
             };
             nodes.push(RenderNode::Layer(LayerDraw {
                 id: node.id.clone(),
                 content,
-                mask: node.mask.clone(),
+                mask: effective_mask.cloned(),
                 uniforms,
             }));
             Ok(())
@@ -4154,14 +4464,18 @@ fn collect_node(
             if op.is_neutral() {
                 return Ok(());
             }
-            if node.mask.as_ref().is_some_and(|mask| mask.is_empty()) {
+            let effective_mask = node.effective_mask(context.masks);
+            if effective_mask.is_some_and(|mask| mask.is_empty())
+                && !node.mask_inverted
+                && node.mask_density.clamp(0.0, 1.0) >= 1.0
+            {
                 return Ok(());
             }
             let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
             let combined = inverse * context.document.view;
             let out_to_mask = output_affine(combined, context.viewport);
             let exact = combined.is_integer_translation();
-            let (mask_width, mask_height) = node.mask.as_ref().map_or((0.0, 0.0), |mask| {
+            let (mask_width, mask_height) = effective_mask.map_or((0.0, 0.0), |mask| {
                 (mask.width() as f32, mask.height() as f32)
             });
             let normalized_blend = if node.blend == BlendMode::PassThrough {
@@ -4179,19 +4493,330 @@ fn collect_node(
                     if exact { 1.0 } else { 0.0 },
                 ],
                 flags: [
-                    if node.mask.is_some() { 1.0 } else { 0.0 },
+                    if effective_mask.is_some() { 1.0 } else { 0.0 },
                     blend_code(normalized_blend),
                     LUT_SEGMENTS,
+                    0.0,
+                ],
+                mask_params: [
+                    node.mask_density.clamp(0.0, 1.0),
+                    node.mask_feather.max(0.0),
+                    if node.mask_inverted { 1.0 } else { 0.0 },
                     0.0,
                 ],
             };
             nodes.push(RenderNode::Adjustment(AdjustmentDraw {
                 id: node.id.clone(),
                 op: op.clone(),
-                mask: node.mask.clone(),
+                mask: effective_mask.cloned(),
                 uniforms,
             }));
             Ok(())
+        }
+    }
+}
+
+fn subtree_has_clipping(node: &LayerNode) -> bool {
+    node.clipping || node.children.iter().any(subtree_has_clipping)
+}
+
+/// Collecte une liste de frères (haut → bas) en reproduisant exactement le
+/// découpage en grappes écrêtées de `pixelity_core::render::composite_children`.
+fn collect_children_clipped(
+    children: &[LayerNode],
+    parent_opacity: f32,
+    parent_transform: Affine,
+    context: &CollectContext<'_>,
+    nodes: &mut Vec<RenderNode>,
+) -> Result<(), GpuError> {
+    let mut index = children.len();
+    while index > 0 {
+        index -= 1;
+        let child = &children[index];
+        let mut cluster_start = index;
+        if !child.clipping {
+            while cluster_start > 0 && children[cluster_start - 1].clipping {
+                cluster_start -= 1;
+            }
+        }
+        if cluster_start < index {
+            let base = collect_single_node(child, parent_opacity, parent_transform, context)?;
+            let mut clipped = Vec::with_capacity(index - cluster_start);
+            // Du calque juste au-dessus de la base vers le haut de la grappe.
+            for clipped_index in (cluster_start..index).rev() {
+                if let Some(node) = collect_single_node(
+                    &children[clipped_index],
+                    parent_opacity,
+                    parent_transform,
+                    context,
+                )? {
+                    clipped.push(node);
+                }
+            }
+            if let Some(base) = base {
+                if clipped.is_empty() {
+                    nodes.push(base);
+                } else {
+                    let id = base.id().to_string();
+                    nodes.push(RenderNode::Clipped(ClippedDraw {
+                        id,
+                        base: Box::new(base),
+                        clipped,
+                    }));
+                }
+            }
+            index = cluster_start;
+            continue;
+        }
+        if let Some(node) = collect_single_node(child, parent_opacity, parent_transform, context)? {
+            nodes.push(node);
+        }
+    }
+    Ok(())
+}
+
+fn collect_single_node(
+    node: &LayerNode,
+    parent_opacity: f32,
+    parent_transform: Affine,
+    context: &CollectContext<'_>,
+) -> Result<Option<RenderNode>, GpuError> {
+    if !node.visible || node.opacity <= 0.0 {
+        return Ok(None);
+    }
+    let opacity = (node.opacity * parent_opacity).clamp(0.0, 1.0);
+    if opacity <= 0.0 {
+        return Ok(None);
+    }
+    let total_transform = parent_transform * node.transform;
+    match node.kind {
+        NodeKind::Group => {
+            let normalized_blend = if node.blend == BlendMode::PassThrough {
+                BlendMode::Normal
+            } else {
+                node.blend
+            };
+            let effective_mask = node.effective_mask(context.masks);
+            let flattened = matches!(node.blend, BlendMode::Normal | BlendMode::PassThrough)
+                && node.opacity >= 1.0
+                && effective_mask.is_none();
+            if flattened {
+                let mut children = Vec::new();
+                collect_children_clipped(
+                    &node.children,
+                    opacity,
+                    total_transform,
+                    context,
+                    &mut children,
+                )?;
+                if children.is_empty() {
+                    return Ok(None);
+                }
+                return Ok(Some(RenderNode::Flat(FlatDraw {
+                    id: node.id.clone(),
+                    children,
+                })));
+            }
+            if effective_mask.is_some_and(|mask| mask.is_empty())
+                && !node.mask_inverted
+                && node.mask_density.clamp(0.0, 1.0) >= 1.0
+            {
+                return Ok(None);
+            }
+            let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
+            let combined = inverse * context.document.view;
+            let out_to_mask = output_affine(combined, context.viewport);
+            let exact =
+                context.document.view.is_integer_translation() && inverse.is_integer_translation();
+            let (mask_width, mask_height) = effective_mask.map_or((0.0, 0.0), |mask| {
+                (mask.width() as f32, mask.height() as f32)
+            });
+            let uniforms = GroupUniforms {
+                mask_row_x: [out_to_mask.a, out_to_mask.c, out_to_mask.e, 0.0],
+                mask_row_y: [out_to_mask.b, out_to_mask.d, out_to_mask.f, 0.0],
+                params: [
+                    mask_width,
+                    mask_height,
+                    opacity,
+                    if exact { 1.0 } else { 0.0 },
+                ],
+                flags: [
+                    if effective_mask.is_some() { 1.0 } else { 0.0 },
+                    blend_code(normalized_blend),
+                    0.0,
+                    0.0,
+                ],
+                mask_params: [
+                    node.mask_density.clamp(0.0, 1.0),
+                    node.mask_feather.max(0.0),
+                    if node.mask_inverted { 1.0 } else { 0.0 },
+                    0.0,
+                ],
+            };
+            let mut children = Vec::new();
+            collect_children_clipped(&node.children, 1.0, total_transform, context, &mut children)?;
+            if children.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(RenderNode::Group(GroupDraw {
+                id: node.id.clone(),
+                mask: effective_mask.cloned(),
+                uniforms,
+                children,
+            })))
+        }
+        NodeKind::Raster | NodeKind::Vector | NodeKind::Text | NodeKind::Fill => {
+            // Même contrat que `collect_node` : un asset préparé contient déjà
+            // l'atténuation `fill_opacity` du contenu de base.
+            let asset = context.assets.get(&node.id).cloned();
+            let fill_pre_attenuated = asset.is_some();
+            let content = asset.or_else(|| node.content.tiles().cloned());
+            let Some(content) = content else {
+                return Ok(None);
+            };
+            if content.is_empty() {
+                return Ok(None);
+            }
+            let effective_mask = node.effective_mask(context.masks);
+            if effective_mask.is_some_and(|mask| mask.is_empty())
+                && !node.mask_inverted
+                && node.mask_density.clamp(0.0, 1.0) >= 1.0
+            {
+                return Ok(None);
+            }
+            let normalized_blend = if node.blend == BlendMode::PassThrough {
+                BlendMode::Normal
+            } else {
+                node.blend
+            };
+            let source_space = context
+                .source_space
+                .is_some_and(|nodes| nodes.contains(&node.id));
+            let local_inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
+            let combined_local = local_inverse * context.document.view;
+            let content_inverse = if source_space {
+                Affine::IDENTITY
+            } else {
+                local_inverse
+            };
+            let combined = content_inverse * context.document.view;
+            let exact = combined.is_integer_translation()
+                && (effective_mask.is_none() || combined_local.is_integer_translation());
+            let mut out_to_content = output_affine(combined, context.viewport);
+            let (content_origin_x, content_origin_y) = content.texture_origin();
+            out_to_content.e -= content_origin_x as f32;
+            out_to_content.f -= content_origin_y as f32;
+            let (content_width, content_height) = content.texture_size();
+            let content_width = content_width as f32;
+            let content_height = content_height as f32;
+            let (mask_width, mask_height) = effective_mask.map_or((0.0, 0.0), |mask| {
+                (mask.width() as f32, mask.height() as f32)
+            });
+            let mask_to_local = output_affine(combined_local, context.viewport);
+            let fill_factor = if fill_pre_attenuated {
+                1.0
+            } else {
+                node.fill_opacity.clamp(0.0, 1.0)
+            };
+            let content_opacity = (opacity * fill_factor).clamp(0.0, 1.0);
+            let uniforms = LayerUniforms {
+                content_row_x: [out_to_content.a, out_to_content.c, out_to_content.e, 0.0],
+                content_row_y: [out_to_content.b, out_to_content.d, out_to_content.f, 0.0],
+                mask_row_x: [mask_to_local.a, mask_to_local.c, mask_to_local.e, 0.0],
+                mask_row_y: [mask_to_local.b, mask_to_local.d, mask_to_local.f, 0.0],
+                source_row_x: [
+                    context.out_to_source.a,
+                    context.out_to_source.c,
+                    context.out_to_source.e,
+                    0.0,
+                ],
+                source_row_y: [
+                    context.out_to_source.b,
+                    context.out_to_source.d,
+                    context.out_to_source.f,
+                    0.0,
+                ],
+                sizes: [content_width, content_height, mask_width, mask_height],
+                source_and_opacity: [
+                    context.document.source_width as f32,
+                    context.document.source_height as f32,
+                    content_opacity,
+                    if exact { 1.0 } else { 0.0 },
+                ],
+                flags: [
+                    if effective_mask.is_some() { 1.0 } else { 0.0 },
+                    if context.clip_source { 1.0 } else { 0.0 },
+                    blend_code(normalized_blend),
+                    0.0,
+                ],
+                mask_params: [
+                    node.mask_density.clamp(0.0, 1.0),
+                    node.mask_feather.max(0.0),
+                    if node.mask_inverted { 1.0 } else { 0.0 },
+                    0.0,
+                ],
+            };
+            Ok(Some(RenderNode::Layer(LayerDraw {
+                id: node.id.clone(),
+                content,
+                mask: effective_mask.cloned(),
+                uniforms,
+            })))
+        }
+        NodeKind::Adjustment => {
+            let Some(op) = &node.adjustment else {
+                return Ok(None);
+            };
+            if op.is_neutral() {
+                return Ok(None);
+            }
+            let effective_mask = node.effective_mask(context.masks);
+            if effective_mask.is_some_and(|mask| mask.is_empty())
+                && !node.mask_inverted
+                && node.mask_density.clamp(0.0, 1.0) >= 1.0
+            {
+                return Ok(None);
+            }
+            let inverse = total_transform.inverse().unwrap_or(Affine::IDENTITY);
+            let combined = inverse * context.document.view;
+            let out_to_mask = output_affine(combined, context.viewport);
+            let exact = combined.is_integer_translation();
+            let (mask_width, mask_height) = effective_mask.map_or((0.0, 0.0), |mask| {
+                (mask.width() as f32, mask.height() as f32)
+            });
+            let normalized_blend = if node.blend == BlendMode::PassThrough {
+                BlendMode::Normal
+            } else {
+                node.blend
+            };
+            let uniforms = AdjustmentUniforms {
+                mask_row_x: [out_to_mask.a, out_to_mask.c, out_to_mask.e, 0.0],
+                mask_row_y: [out_to_mask.b, out_to_mask.d, out_to_mask.f, 0.0],
+                params: [
+                    mask_width,
+                    mask_height,
+                    opacity,
+                    if exact { 1.0 } else { 0.0 },
+                ],
+                flags: [
+                    if effective_mask.is_some() { 1.0 } else { 0.0 },
+                    blend_code(normalized_blend),
+                    LUT_SEGMENTS,
+                    0.0,
+                ],
+                mask_params: [
+                    node.mask_density.clamp(0.0, 1.0),
+                    node.mask_feather.max(0.0),
+                    if node.mask_inverted { 1.0 } else { 0.0 },
+                    0.0,
+                ],
+            };
+            Ok(Some(RenderNode::Adjustment(AdjustmentDraw {
+                id: node.id.clone(),
+                op: op.clone(),
+                mask: effective_mask.cloned(),
+                uniforms,
+            })))
         }
     }
 }
@@ -4761,7 +5386,7 @@ mod tests {
         doc.root.children.push(child);
         let viewport = Viewport::fit(8, 8, 8, 8);
         let assets = std::collections::BTreeMap::new();
-        let (nodes, count) = collect_plan(&doc, &viewport, &assets, None).expect("plan");
+        let (nodes, count) = collect_plan(&doc, &viewport, &assets, None, None).expect("plan");
         assert_eq!(count, 1);
         assert_eq!(nodes.len(), 1);
     }

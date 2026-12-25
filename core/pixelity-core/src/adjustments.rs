@@ -324,6 +324,109 @@ enum LutInterpolation {
     Tetrahedral,
 }
 
+/// Paramètres PSD-compatibles d'un réglage `levels` : quatre canaux
+/// (`RGB` composite, rouge, vert, bleu) et cinq paramètres par canal
+/// (`inBlack`, `inWhite`, `gamma`, `outBlack`, `outWhite`).
+#[derive(Clone, Debug, PartialEq)]
+struct PsdLevels {
+    channels: [[f32; 5]; 4],
+}
+
+/// Courbes PSD-compatibles : quatre courbes de points `(x, y)` (`RGB`
+/// composite, rouge, vert, bleu), exprimées dans l'espace sRGB encodé.
+#[derive(Clone, Debug, PartialEq)]
+struct PsdCurves {
+    channels: [Vec<(f32, f32)>; 4],
+}
+
+impl PsdLevels {
+    fn is_neutral(&self) -> bool {
+        self.channels.iter().all(|channel| {
+            channel[0] == 0.0
+                && channel[1] == 1.0
+                && channel[2] == 1.0
+                && channel[3] == 0.0
+                && channel[4] == 1.0
+        })
+    }
+}
+
+impl PsdCurves {
+    fn is_neutral(&self) -> bool {
+        self.channels.iter().all(|points| points.len() < 2)
+    }
+}
+
+/// Paramètres PSD-compatibles de teinte/saturation/luminance : réglage
+/// maître (`RGB`) et six plages chromatiques (`reds`, `yellows`, `greens`,
+/// `cyans`, `blues`, `magentas`), chacune avec teinte en degrés, saturation
+/// et luminance dans `[-1, 1]`.
+#[derive(Clone, Debug, PartialEq)]
+struct PsdHsl {
+    master: [f32; 3],
+    ranges: [[f32; 3]; 6],
+}
+
+impl PsdHsl {
+    fn is_neutral(&self) -> bool {
+        self.master.iter().all(|value| *value == 0.0)
+            && self
+                .ranges
+                .iter()
+                .all(|range| range.iter().all(|value| *value == 0.0))
+    }
+}
+
+/// Paramètres PSD-compatibles du mélangeur de canaux : matrice 3×3 des
+/// sorties RVB (coefficients d'entrée R/V/B), coefficients du canal gris et
+/// indicateur monochrome.
+#[derive(Clone, Debug, PartialEq)]
+struct PsdChannelMixer {
+    outputs: [[f32; 3]; 3],
+    gray: [f32; 3],
+    monochrome: bool,
+}
+
+impl PsdChannelMixer {
+    fn is_neutral(&self) -> bool {
+        !self.monochrome && self.outputs == [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    }
+}
+
+/// Paramètres PSD-compatibles de l'étalonnage des couleurs : trois plages
+/// (`shadows`, `midtones`, `highlights`) avec trois curseurs chacune
+/// (`cyanRed`, `magentaGreen`, `yellowBlue`) dans `[-1, 1]`, et préservation
+/// de la luminosité.
+#[derive(Clone, Debug, PartialEq)]
+struct PsdColorBalance {
+    shadows: [f32; 3],
+    midtones: [f32; 3],
+    highlights: [f32; 3],
+    preserve_luminosity: bool,
+}
+
+impl PsdColorBalance {
+    fn is_neutral(&self) -> bool {
+        self.shadows.iter().all(|value| *value == 0.0)
+            && self.midtones.iter().all(|value| *value == 0.0)
+            && self.highlights.iter().all(|value| *value == 0.0)
+    }
+}
+
+/// Paramètres PSD-compatibles du réglage Noir et blanc : six curseurs de
+/// plages chromatiques (`red`, `yellow`, `green`, `cyan`, `blue`, `magenta`)
+/// dans `[-1, 1]`.
+#[derive(Clone, Debug, PartialEq)]
+struct PsdBlackWhite {
+    ranges: [f32; 6],
+}
+
+impl PsdBlackWhite {
+    fn is_neutral(&self) -> bool {
+        self.ranges.iter().all(|value| *value == 0.0)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Op {
     Neutral,
@@ -346,6 +449,7 @@ enum Op {
         gamma: f32,
         out_black: f32,
         out_white: f32,
+        psd_levels: Option<Box<PsdLevels>>,
     },
     Curves {
         channel: RgbChannel,
@@ -353,6 +457,7 @@ enum Op {
         white_point: f32,
         interpolation: CurveInterpolation,
         strength: f32,
+        psd_curves: Option<Box<PsdCurves>>,
     },
     Clarity {
         clarity: f32,
@@ -365,6 +470,7 @@ enum Op {
         saturation: f32,
         luminance: f32,
         overlap: f32,
+        psd_hsl: Option<Box<PsdHsl>>,
     },
     Vibrance {
         vibrance: f32,
@@ -376,6 +482,7 @@ enum Op {
         hue: f32,
         amount: f32,
         preserve_luminosity: bool,
+        psd_color_balance: Option<Box<PsdColorBalance>>,
     },
     ChannelMixer {
         output: MixerChannel,
@@ -383,6 +490,7 @@ enum Op {
         green: f32,
         blue: f32,
         monochrome: bool,
+        psd_mixer: Option<Box<PsdChannelMixer>>,
     },
     Monochrome {
         red: f32,
@@ -390,6 +498,7 @@ enum Op {
         blue: f32,
         tone: [u8; 4],
         toning: f32,
+        psd_bw: Option<Box<PsdBlackWhite>>,
     },
     ColorReplace {
         target: [u8; 4],
@@ -606,6 +715,222 @@ fn argb_bytes(value: f64) -> [u8; 4] {
     ]
 }
 
+const PSD_CURVE_CHANNELS: [&str; 4] = ["rgb", "red", "green", "blue"];
+const PSD_LEVEL_PARAMS: [&str; 5] = ["inBlack", "inWhite", "gamma", "outBlack", "outWhite"];
+const PSD_LEVEL_DEFAULTS: [f32; 5] = [0.0, 1.0, 1.0, 0.0, 1.0];
+
+/// Résout les contrôles structurés PSD `psd.levels.<canal>.<param>`.
+fn resolve_psd_levels(owner_id: &str, controls: &ControlStore) -> Option<Box<PsdLevels>> {
+    let prefix = format!("{owner_id}/psd.levels.");
+    if !controls.entries().any(|(key, _)| key.starts_with(&prefix)) {
+        return None;
+    }
+    let mut channels = [PSD_LEVEL_DEFAULTS; 4];
+    for (channel_index, channel) in PSD_CURVE_CHANNELS.iter().enumerate() {
+        for (param_index, param) in PSD_LEVEL_PARAMS.iter().enumerate() {
+            let control_id = format!("psd.levels.{channel}.{param}");
+            if let Some(raw) = controls.number(owner_id, &control_id) {
+                if raw.is_finite() {
+                    let value = raw as f32;
+                    channels[channel_index][param_index] = match *param {
+                        "gamma" => value.clamp(0.1, 4.0),
+                        _ => value.clamp(0.0, 1.0),
+                    };
+                }
+            }
+        }
+    }
+    let levels = PsdLevels { channels };
+    if levels.is_neutral() {
+        None
+    } else {
+        Some(Box::new(levels))
+    }
+}
+
+/// Résout les contrôles structurés PSD `psd.curves.<canal>.<i>.{x,y}`.
+fn resolve_psd_curves(owner_id: &str, controls: &ControlStore) -> Option<Box<PsdCurves>> {
+    let prefix = format!("{owner_id}/psd.curves.");
+    if !controls.entries().any(|(key, _)| key.starts_with(&prefix)) {
+        return None;
+    }
+    let mut channels: [Vec<(f32, f32)>; 4] = Default::default();
+    for (channel_index, channel) in PSD_CURVE_CHANNELS.iter().enumerate() {
+        let mut points = Vec::new();
+        for index in 0..64 {
+            let x_id = format!("psd.curves.{channel}.{index}.x");
+            let y_id = format!("psd.curves.{channel}.{index}.y");
+            let (Some(raw_x), Some(raw_y)) = (
+                controls.number(owner_id, &x_id),
+                controls.number(owner_id, &y_id),
+            ) else {
+                break;
+            };
+            if !raw_x.is_finite() || !raw_y.is_finite() {
+                break;
+            }
+            points.push((
+                (raw_x as f32).clamp(0.0, 1.0),
+                (raw_y as f32).clamp(0.0, 1.0),
+            ));
+        }
+        channels[channel_index] = points;
+    }
+    let curves = PsdCurves { channels };
+    if curves.is_neutral() {
+        None
+    } else {
+        Some(Box::new(curves))
+    }
+}
+
+const PSD_HSL_RANGES: [&str; 6] = ["reds", "yellows", "greens", "cyans", "blues", "magentas"];
+
+fn resolve_psd_hsl(owner_id: &str, controls: &ControlStore) -> Option<Box<PsdHsl>> {
+    let prefix = format!("{owner_id}/psd.hsl.");
+    if !controls.entries().any(|(key, _)| key.starts_with(&prefix)) {
+        return None;
+    }
+    let mut master = [0.0f32; 3];
+    for (index, component) in ["hue", "saturation", "luminance"].iter().enumerate() {
+        if let Some(value) = controls.number(owner_id, &format!("psd.hsl.master.{component}")) {
+            if value.is_finite() {
+                master[index] = if *component == "hue" {
+                    (value as f32).clamp(-180.0, 180.0)
+                } else {
+                    (value as f32).clamp(-1.0, 1.0)
+                };
+            }
+        }
+    }
+    let mut ranges = [[0.0f32; 3]; 6];
+    for (band_index, band) in PSD_HSL_RANGES.iter().enumerate() {
+        for (index, component) in ["hue", "saturation", "luminance"].iter().enumerate() {
+            let control_id = format!("psd.hsl.{band}.{component}");
+            if let Some(value) = controls.number(owner_id, &control_id) {
+                if value.is_finite() {
+                    ranges[band_index][index] = if *component == "hue" {
+                        (value as f32).clamp(-180.0, 180.0)
+                    } else {
+                        (value as f32).clamp(-1.0, 1.0)
+                    };
+                }
+            }
+        }
+    }
+    let hsl = PsdHsl { master, ranges };
+    if hsl.is_neutral() {
+        None
+    } else {
+        Some(Box::new(hsl))
+    }
+}
+
+fn resolve_psd_mixer(owner_id: &str, controls: &ControlStore) -> Option<Box<PsdChannelMixer>> {
+    let prefix = format!("{owner_id}/psd.mixer.");
+    if !controls.entries().any(|(key, _)| key.starts_with(&prefix)) {
+        return None;
+    }
+    let mut outputs = [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let output_names = ["red", "green", "blue"];
+    let input_names = ["red", "green", "blue"];
+    for (out_index, output) in output_names.iter().enumerate() {
+        for (in_index, input) in input_names.iter().enumerate() {
+            let control_id = format!("psd.mixer.{output}.{input}");
+            if let Some(value) = controls.number(owner_id, &control_id) {
+                if value.is_finite() {
+                    outputs[out_index][in_index] = (value as f32).clamp(-4.0, 4.0);
+                }
+            }
+        }
+    }
+    let mut gray = [0.3f32, 0.59, 0.11];
+    for (index, input) in input_names.iter().enumerate() {
+        let control_id = format!("psd.mixer.gray.{input}");
+        if let Some(value) = controls.number(owner_id, &control_id) {
+            if value.is_finite() {
+                gray[index] = (value as f32).clamp(-4.0, 4.0);
+            }
+        }
+    }
+    let monochrome = controls
+        .number(owner_id, "psd.mixer.monochrome")
+        .map(|value| value >= 0.5)
+        .unwrap_or(false);
+    let mixer = PsdChannelMixer {
+        outputs,
+        gray,
+        monochrome,
+    };
+    if mixer.is_neutral() {
+        None
+    } else {
+        Some(Box::new(mixer))
+    }
+}
+
+const PSD_BW_RANGES: [&str; 6] = ["red", "yellow", "green", "cyan", "blue", "magenta"];
+
+fn resolve_psd_color_balance(
+    owner_id: &str,
+    controls: &ControlStore,
+) -> Option<Box<PsdColorBalance>> {
+    let prefix = format!("{owner_id}/psd.colorBalance.");
+    if !controls.entries().any(|(key, _)| key.starts_with(&prefix)) {
+        return None;
+    }
+    let ranges = ["shadows", "midtones", "highlights"];
+    let components = ["cyanRed", "magentaGreen", "yellowBlue"];
+    let mut values = [[0.0f32; 3]; 3];
+    for (range_index, range) in ranges.iter().enumerate() {
+        for (component_index, component) in components.iter().enumerate() {
+            let control_id = format!("psd.colorBalance.{range}.{component}");
+            if let Some(raw) = controls.number(owner_id, &control_id) {
+                if raw.is_finite() {
+                    values[range_index][component_index] = (raw as f32).clamp(-1.0, 1.0);
+                }
+            }
+        }
+    }
+    let preserve_luminosity = controls
+        .number(owner_id, "psd.colorBalance.preserveLuminosity")
+        .map(|value| value >= 0.5)
+        .unwrap_or(true);
+    let balance = PsdColorBalance {
+        shadows: values[0],
+        midtones: values[1],
+        highlights: values[2],
+        preserve_luminosity,
+    };
+    if balance.is_neutral() {
+        None
+    } else {
+        Some(Box::new(balance))
+    }
+}
+
+fn resolve_psd_bw(owner_id: &str, controls: &ControlStore) -> Option<Box<PsdBlackWhite>> {
+    let prefix = format!("{owner_id}/psd.bw.");
+    if !controls.entries().any(|(key, _)| key.starts_with(&prefix)) {
+        return None;
+    }
+    let mut ranges = [0.0f32; 6];
+    for (index, range) in PSD_BW_RANGES.iter().enumerate() {
+        let control_id = format!("psd.bw.{range}");
+        if let Some(raw) = controls.number(owner_id, &control_id) {
+            if raw.is_finite() {
+                ranges[index] = (raw as f32).clamp(-1.0, 1.0);
+            }
+        }
+    }
+    let bw = PsdBlackWhite { ranges };
+    if bw.is_neutral() {
+        None
+    } else {
+        Some(Box::new(bw))
+    }
+}
+
 impl AdjustmentOp {
     /// Résout un réglage depuis ses métadonnées, son propriétaire de contrôles
     /// (`adj:<instance>`) et les valeurs explicites de la session.
@@ -646,6 +971,7 @@ impl AdjustmentOp {
                 gamma: number("gamma") as f32,
                 out_black: number("outBlack") as f32,
                 out_white: number("outWhite") as f32,
+                psd_levels: resolve_psd_levels(owner_id, controls),
             },
             "curves" => Op::Curves {
                 channel: parse_rgb_channel(choice("channel")),
@@ -653,6 +979,7 @@ impl AdjustmentOp {
                 white_point: number("whitePoint") as f32,
                 interpolation: parse_curve_interpolation(choice("interpolation")),
                 strength: number("strength") as f32,
+                psd_curves: resolve_psd_curves(owner_id, controls),
             },
             "clarity" => Op::Clarity {
                 clarity: number("clarity") as f32,
@@ -665,6 +992,7 @@ impl AdjustmentOp {
                 saturation: number("saturation") as f32,
                 luminance: number("luminance") as f32,
                 overlap: number("overlap") as f32,
+                psd_hsl: resolve_psd_hsl(owner_id, controls),
             },
             "vibrance" => Op::Vibrance {
                 vibrance: number("vibrance") as f32,
@@ -676,6 +1004,7 @@ impl AdjustmentOp {
                 hue: number("hue") as f32,
                 amount: number("amount") as f32,
                 preserve_luminosity: boolean("preserveLuminosity"),
+                psd_color_balance: resolve_psd_color_balance(owner_id, controls),
             },
             "channelMixer" => Op::ChannelMixer {
                 output: parse_mixer_channel(choice("output")),
@@ -683,6 +1012,7 @@ impl AdjustmentOp {
                 green: number("green") as f32,
                 blue: number("blue") as f32,
                 monochrome: boolean("monochrome"),
+                psd_mixer: resolve_psd_mixer(owner_id, controls),
             },
             "monochrome" => Op::Monochrome {
                 red: number("red") as f32,
@@ -690,6 +1020,7 @@ impl AdjustmentOp {
                 blue: number("blue") as f32,
                 tone: argb_bytes(number("tone")),
                 toning: number("toning") as f32,
+                psd_bw: resolve_psd_bw(owner_id, controls),
             },
             "colorReplace" => Op::ColorReplace {
                 target: argb_bytes(number("target")),
@@ -769,6 +1100,7 @@ impl AdjustmentOp {
                 gamma,
                 out_black,
                 out_white,
+                psd_levels,
                 ..
             } => {
                 *in_black == 0.0
@@ -776,13 +1108,20 @@ impl AdjustmentOp {
                     && *gamma == 1.0
                     && *out_black == 0.0
                     && *out_white == 1.0
+                    && psd_levels.as_deref().is_none_or(PsdLevels::is_neutral)
             }
             Op::Curves {
                 black_point,
                 white_point,
                 strength,
+                psd_curves,
                 ..
-            } => *black_point == 0.0 && *white_point == 1.0 && *strength == 0.0,
+            } => {
+                *black_point == 0.0
+                    && *white_point == 1.0
+                    && *strength == 0.0
+                    && psd_curves.as_deref().is_none_or(PsdCurves::is_neutral)
+            }
             Op::Clarity {
                 clarity, texture, ..
             } => *clarity == 0.0 && *texture == 0.0,
@@ -790,22 +1129,38 @@ impl AdjustmentOp {
                 hue,
                 saturation,
                 luminance,
+                psd_hsl,
                 ..
-            } => *hue == 0.0 && *saturation == 0.0 && *luminance == 0.0,
+            } => {
+                *hue == 0.0
+                    && *saturation == 0.0
+                    && *luminance == 0.0
+                    && psd_hsl.as_deref().is_none_or(PsdHsl::is_neutral)
+            }
             Op::Vibrance {
                 vibrance,
                 saturation,
                 ..
             } => *vibrance == 0.0 && *saturation == 0.0,
-            Op::ColorBalance { amount, .. } => *amount == 0.0,
+            Op::ColorBalance {
+                amount,
+                psd_color_balance,
+                ..
+            } => {
+                *amount == 0.0
+                    && psd_color_balance
+                        .as_deref()
+                        .is_none_or(PsdColorBalance::is_neutral)
+            }
             Op::ChannelMixer {
                 output,
                 red,
                 green,
                 blue,
                 monochrome,
+                psd_mixer,
             } => {
-                if *monochrome {
+                let base_neutral = if *monochrome {
                     false
                 } else {
                     match output {
@@ -813,7 +1168,8 @@ impl AdjustmentOp {
                         MixerChannel::Green => *red == 0.0 && *green == 1.0 && *blue == 0.0,
                         MixerChannel::Blue => *red == 0.0 && *green == 0.0 && *blue == 1.0,
                     }
-                }
+                };
+                base_neutral && psd_mixer.as_deref().is_none_or(PsdChannelMixer::is_neutral)
             }
             Op::Monochrome { .. } => false,
             Op::ColorReplace {
@@ -997,21 +1353,37 @@ impl AdjustmentOp {
                 white_point,
                 interpolation,
                 strength,
+                psd_curves,
             } => {
-                // L'échantillonneur de courbe est indépendant du pixel : on le
-                // construit une fois par tampon au lieu de l'allouer pour
-                // chaque pixel.
-                let sampler = curves_sampler(*interpolation, *strength);
-                for pixel in buffer.iter_mut() {
-                    *pixel = map_straight(*pixel, |rgb| {
-                        apply_curves_prepared(
-                            rgb,
-                            *channel,
-                            *black_point,
-                            *white_point,
-                            sampler.as_ref(),
-                        )
+                if let Some(psd) = psd_curves {
+                    let samplers: [Option<CurveSampler>; 4] = std::array::from_fn(|index| {
+                        let points = &psd.channels[index];
+                        if points.len() >= 2 {
+                            Some(CurveSampler::new(points, *interpolation))
+                        } else {
+                            None
+                        }
                     });
+                    for pixel in buffer.iter_mut() {
+                        *pixel =
+                            map_straight(*pixel, |rgb| apply_curves_psd_prepared(rgb, &samplers));
+                    }
+                } else {
+                    // L'échantillonneur de courbe est indépendant du pixel :
+                    // on le construit une fois par tampon au lieu de l'allouer
+                    // pour chaque pixel.
+                    let sampler = curves_sampler(*interpolation, *strength);
+                    for pixel in buffer.iter_mut() {
+                        *pixel = map_straight(*pixel, |rgb| {
+                            apply_curves_prepared(
+                                rgb,
+                                *channel,
+                                *black_point,
+                                *white_point,
+                                sampler.as_ref(),
+                            )
+                        });
+                    }
                 }
             }
             _ => {
@@ -1084,36 +1456,65 @@ impl AdjustmentOp {
                 gamma,
                 out_black,
                 out_white,
-            } => map_straight(pixel, |rgb| {
-                apply_levels(
-                    rgb, *channel, *in_black, *in_white, *gamma, *out_black, *out_white,
-                )
-            }),
+                psd_levels,
+            } => {
+                if let Some(psd) = psd_levels {
+                    map_straight(pixel, |rgb| apply_levels_psd(rgb, psd))
+                } else {
+                    map_straight(pixel, |rgb| {
+                        apply_levels(
+                            rgb, *channel, *in_black, *in_white, *gamma, *out_black, *out_white,
+                        )
+                    })
+                }
+            }
             Op::Curves {
                 channel,
                 black_point,
                 white_point,
                 interpolation,
                 strength,
-            } => map_straight(pixel, |rgb| {
-                apply_curves(
-                    rgb,
-                    *channel,
-                    *black_point,
-                    *white_point,
-                    *interpolation,
-                    *strength,
-                )
-            }),
+                psd_curves,
+            } => {
+                if let Some(psd) = psd_curves {
+                    let samplers: [Option<CurveSampler>; 4] = std::array::from_fn(|index| {
+                        let points = &psd.channels[index];
+                        if points.len() >= 2 {
+                            Some(CurveSampler::new(points, *interpolation))
+                        } else {
+                            None
+                        }
+                    });
+                    map_straight(pixel, |rgb| apply_curves_psd_prepared(rgb, &samplers))
+                } else {
+                    map_straight(pixel, |rgb| {
+                        apply_curves(
+                            rgb,
+                            *channel,
+                            *black_point,
+                            *white_point,
+                            *interpolation,
+                            *strength,
+                        )
+                    })
+                }
+            }
             Op::Hsl {
                 band,
                 hue,
                 saturation,
                 luminance,
                 overlap,
-            } => map_straight(pixel, |rgb| {
-                apply_hsl(rgb, *band, *hue, *saturation, *luminance, *overlap)
-            }),
+                psd_hsl,
+            } => {
+                if let Some(psd) = psd_hsl {
+                    map_straight(pixel, |rgb| apply_hsl_psd(rgb, psd))
+                } else {
+                    map_straight(pixel, |rgb| {
+                        apply_hsl(rgb, *band, *hue, *saturation, *luminance, *overlap)
+                    })
+                }
+            }
             Op::Vibrance {
                 vibrance,
                 saturation,
@@ -1126,27 +1527,48 @@ impl AdjustmentOp {
                 hue,
                 amount,
                 preserve_luminosity,
-            } => map_straight(pixel, |rgb| {
-                apply_color_balance(rgb, *range, *hue, *amount, *preserve_luminosity)
-            }),
+                psd_color_balance,
+            } => {
+                if let Some(psd) = psd_color_balance {
+                    map_straight(pixel, |rgb| apply_color_balance_psd(rgb, psd))
+                } else {
+                    map_straight(pixel, |rgb| {
+                        apply_color_balance(rgb, *range, *hue, *amount, *preserve_luminosity)
+                    })
+                }
+            }
             Op::ChannelMixer {
                 output,
                 red,
                 green,
                 blue,
                 monochrome,
-            } => map_straight(pixel, |rgb| {
-                apply_channel_mixer(rgb, *output, *red, *green, *blue, *monochrome)
-            }),
+                psd_mixer,
+            } => {
+                if let Some(psd) = psd_mixer {
+                    map_straight(pixel, |rgb| apply_channel_mixer_psd(rgb, psd))
+                } else {
+                    map_straight(pixel, |rgb| {
+                        apply_channel_mixer(rgb, *output, *red, *green, *blue, *monochrome)
+                    })
+                }
+            }
             Op::Monochrome {
                 red,
                 green,
                 blue,
                 tone,
                 toning,
-            } => map_straight(pixel, |rgb| {
-                apply_monochrome(rgb, *red, *green, *blue, *tone, *toning)
-            }),
+                psd_bw,
+            } => {
+                if let Some(psd) = psd_bw {
+                    map_straight(pixel, |rgb| apply_black_white_psd(rgb, psd))
+                } else {
+                    map_straight(pixel, |rgb| {
+                        apply_monochrome(rgb, *red, *green, *blue, *tone, *toning)
+                    })
+                }
+            }
             Op::ColorReplace {
                 target,
                 replacement,
@@ -1482,6 +1904,66 @@ fn apply_levels(
     out
 }
 
+/// Applique un enregistrement de niveaux PSD (5 paramètres) à une valeur
+/// linéaire, avec la même formule que [`apply_levels`].
+fn levels_record_map(value: f32, record: [f32; 5]) -> f32 {
+    let [in_black, in_white, gamma, out_black, out_white] = record;
+    let span = in_white - in_black;
+    let t = if span.abs() < 1e-6 {
+        if value >= in_white {
+            1.0
+        } else {
+            0.0
+        }
+    } else {
+        ((value - in_black) / span).clamp(0.0, 1.0)
+    };
+    let gamma = gamma.max(0.1);
+    let shaped = if (gamma - 1.0).abs() < 1e-8 {
+        t
+    } else {
+        t.powf(1.0 / gamma)
+    };
+    (out_black + shaped * (out_white - out_black)).clamp(0.0, 1.0)
+}
+
+/// Niveaux PSD : le canal composite (RGB) est appliqué à tous les canaux,
+/// puis chaque canal R/V/B reçoit son propre enregistrement.
+fn apply_levels_psd(rgb: [f32; 3], levels: &PsdLevels) -> [f32; 3] {
+    let master = levels.channels[0];
+    let mut out = rgb;
+    for index in 0..3 {
+        let value = levels_record_map(rgb[index], master);
+        out[index] = levels_record_map(value, levels.channels[index + 1]);
+    }
+    out
+}
+
+/// Courbes PSD à points par canal : application de la courbe composite RGB
+/// puis de la courbe propre au canal, dans l'espace sRGB encodé.
+fn apply_curves_psd_prepared(rgb: [f32; 3], samplers: &[Option<CurveSampler>; 4]) -> [f32; 3] {
+    let mut encoded = [
+        linear_to_srgb(rgb[0].clamp(0.0, 1.0)),
+        linear_to_srgb(rgb[1].clamp(0.0, 1.0)),
+        linear_to_srgb(rgb[2].clamp(0.0, 1.0)),
+    ];
+    if let Some(master) = samplers[0].as_ref() {
+        for value in &mut encoded {
+            *value = master.eval(*value);
+        }
+    }
+    for index in 0..3 {
+        if let Some(sampler) = samplers[index + 1].as_ref() {
+            encoded[index] = sampler.eval(encoded[index]);
+        }
+    }
+    [
+        srgb_to_linear(encoded[0].clamp(0.0, 1.0)),
+        srgb_to_linear(encoded[1].clamp(0.0, 1.0)),
+        srgb_to_linear(encoded[2].clamp(0.0, 1.0)),
+    ]
+}
+
 /// Construit l'échantillonneur de la courbe en S pour une force et une
 /// interpolation données (`None` si la force est nulle).
 fn curves_sampler(interpolation: CurveInterpolation, strength: f32) -> Option<CurveSampler> {
@@ -1616,6 +2098,76 @@ fn apply_hsl(
     out
 }
 
+/// Applique teinte/saturation/luminance à toute l'image (`master` PSD).
+fn apply_hsl_master(rgb: [f32; 3], hue_shift: f32, saturation: f32, luminance: f32) -> [f32; 3] {
+    let encoded = [
+        linear_to_srgb(rgb[0].clamp(0.0, 1.0)),
+        linear_to_srgb(rgb[1].clamp(0.0, 1.0)),
+        linear_to_srgb(rgb[2].clamp(0.0, 1.0)),
+    ];
+    let mut hsl = rgb_to_hsl(encoded);
+    hsl[0] = (hsl[0] + hue_shift).rem_euclid(360.0);
+    let s = hsl[1];
+    let s_target = if saturation >= 0.0 {
+        s + saturation * (1.0 - s)
+    } else {
+        s * (1.0 + saturation)
+    }
+    .clamp(0.0, 1.0);
+    let l = hsl[2];
+    let l_target = if luminance >= 0.0 {
+        l + luminance * (1.0 - l)
+    } else {
+        l * (1.0 + luminance)
+    }
+    .clamp(0.0, 1.0);
+    hsl[1] = s_target;
+    hsl[2] = l_target;
+    let adjusted = hsl_to_rgb(hsl);
+    [
+        srgb_to_linear(adjusted[0].clamp(0.0, 1.0)),
+        srgb_to_linear(adjusted[1].clamp(0.0, 1.0)),
+        srgb_to_linear(adjusted[2].clamp(0.0, 1.0)),
+    ]
+}
+
+/// Teinte/saturation/luminance PSD : maître puis six plages chromatiques.
+fn apply_hsl_psd(rgb: [f32; 3], hsl: &PsdHsl) -> [f32; 3] {
+    let mut out = apply_hsl_master(rgb, hsl.master[0], hsl.master[1], hsl.master[2]);
+    let bands = [
+        HslBand::Red,
+        HslBand::Yellow,
+        HslBand::Green,
+        HslBand::Cyan,
+        HslBand::Blue,
+        HslBand::Magenta,
+    ];
+    for (index, band) in bands.iter().enumerate() {
+        let range = hsl.ranges[index];
+        if range == [0.0, 0.0, 0.0] {
+            continue;
+        }
+        out = apply_hsl(out, *band, range[0], range[1], range[2], 0.5);
+    }
+    out
+}
+
+/// Mélangeur de canaux PSD : matrice RVB ou canal gris monochrome.
+fn apply_channel_mixer_psd(rgb: [f32; 3], mixer: &PsdChannelMixer) -> [f32; 3] {
+    if mixer.monochrome {
+        let gray = (mixer.gray[0] * rgb[0] + mixer.gray[1] * rgb[1] + mixer.gray[2] * rgb[2])
+            .clamp(0.0, 1.0);
+        return [gray, gray, gray];
+    }
+    let mut out = [0.0f32; 3];
+    for (index, coefficients) in mixer.outputs.iter().enumerate() {
+        out[index] =
+            (coefficients[0] * rgb[0] + coefficients[1] * rgb[1] + coefficients[2] * rgb[2])
+                .clamp(0.0, 1.0);
+    }
+    out
+}
+
 fn skin_weight(hue: f32, saturation: f32, lightness: f32) -> f32 {
     let delta = (hue - 25.0).rem_euclid(360.0);
     let distance = delta.min(360.0 - delta);
@@ -1702,6 +2254,62 @@ fn apply_color_balance(
         }
     }
     out
+}
+
+/// Étalonnage PSD : trois plages pondérées par la luminance, décalages RVB
+/// par curseur, puis compensation de luminosité optionnelle.
+fn apply_color_balance_psd(rgb: [f32; 3], balance: &PsdColorBalance) -> [f32; 3] {
+    let l = luma(rgb).clamp(0.0, 1.0);
+    let weights = [
+        (1.0 - l) * (1.0 - l),
+        (4.0 * l * (1.0 - l)).clamp(0.0, 1.0),
+        l * l,
+    ];
+    let ranges = [balance.shadows, balance.midtones, balance.highlights];
+    let mut out = rgb;
+    for channel in 0..3 {
+        let mut delta = 0.0;
+        for (range_index, weight) in weights.iter().enumerate() {
+            delta += ranges[range_index][channel] * weight * 0.25;
+        }
+        out[channel] = (rgb[channel] + delta).clamp(0.0, 1.0);
+    }
+    if balance.preserve_luminosity {
+        let out_luma = luma(out);
+        if out_luma > 1e-5 {
+            let scale = l / out_luma;
+            for channel in &mut out {
+                *channel = (*channel * scale).clamp(0.0, 1.0);
+            }
+        }
+    }
+    out
+}
+
+/// Noir et blanc PSD : gris de base (luma linéaire) ajusté par six plages
+/// chromatiques pondérées selon la teinte sRGB et la saturation.
+fn apply_black_white_psd(rgb: [f32; 3], bw: &PsdBlackWhite) -> [f32; 3] {
+    let gray_base = luma(rgb).clamp(0.0, 1.0);
+    let encoded = [
+        linear_to_srgb(rgb[0].clamp(0.0, 1.0)),
+        linear_to_srgb(rgb[1].clamp(0.0, 1.0)),
+        linear_to_srgb(rgb[2].clamp(0.0, 1.0)),
+    ];
+    let hsl = rgb_to_hsl(encoded);
+    let hue = hsl[0].rem_euclid(360.0);
+    let saturation = hsl[1].clamp(0.0, 1.0);
+    if saturation <= 1e-5 {
+        return [gray_base, gray_base, gray_base];
+    }
+    let centers = [0.0f32, 60.0, 120.0, 180.0, 240.0, 300.0];
+    let mut adjustment = 0.0;
+    for (index, center) in centers.iter().enumerate() {
+        let distance = ((hue - center + 180.0).rem_euclid(360.0) - 180.0).abs();
+        let weight = (1.0 - distance / 60.0).max(0.0);
+        adjustment += bw.ranges[index] * weight;
+    }
+    let gray = (gray_base + adjustment * saturation * 0.5).clamp(0.0, 1.0);
+    [gray, gray, gray]
 }
 
 /// Mélangeur de canaux : espace linéaire. Le canal de sortie choisi reçoit

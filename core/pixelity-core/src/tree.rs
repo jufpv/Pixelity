@@ -22,7 +22,7 @@ use crate::layer::{EffectInstance, Layer, LayerKind};
 use crate::styles::LayerStyle;
 use crate::text::TextData;
 use crate::tile::TileGrid;
-use crate::vector::VectorData;
+use crate::vector::{Fill, VectorData};
 
 /// Identifiant d'un nœud (identique à l'identifiant du calque de la vue).
 pub type NodeId = String;
@@ -40,6 +40,8 @@ pub enum NodeKind {
     Vector,
     /// Calque de réglage (appliqué en M5 ; traversant en M3).
     Adjustment,
+    /// Calque de remplissage (couleur unie ou dégradé, forme vectorielle).
+    Fill,
 }
 
 impl NodeKind {
@@ -51,6 +53,7 @@ impl NodeKind {
             LayerKind::Text => NodeKind::Text,
             LayerKind::Vector => NodeKind::Vector,
             LayerKind::Adjustment => NodeKind::Adjustment,
+            LayerKind::Fill => NodeKind::Fill,
         }
     }
 
@@ -62,6 +65,7 @@ impl NodeKind {
             NodeKind::Text => "text",
             NodeKind::Vector => "vector",
             NodeKind::Adjustment => "adjustment",
+            NodeKind::Fill => "fill",
         }
     }
 }
@@ -113,6 +117,10 @@ pub struct LayerNode {
     pub locked: bool,
     /// Opacité `[0, 1]`.
     pub opacity: f32,
+    /// Opacité de remplissage distincte `[0, 1]`.
+    pub fill_opacity: f32,
+    /// Calque écrêté au calque de base inférieur.
+    pub clipping: bool,
     /// Mode de fusion.
     pub blend: BlendMode,
     /// Transformation appliquée au contenu.
@@ -121,6 +129,12 @@ pub struct LayerNode {
     pub content: LayerContent,
     /// Masque (canal alpha du masque, pleine résolution du calque).
     pub mask: Option<Arc<TileGrid>>,
+    /// Densité du masque `[0, 1]`.
+    pub mask_density: f32,
+    /// Plume du masque en pixels.
+    pub mask_feather: f32,
+    /// Masque inversé.
+    pub mask_inverted: bool,
     /// Enfants (groupes uniquement), ordre d'affichage.
     pub children: Vec<LayerNode>,
     /// État déplié (métadonnée d'interface).
@@ -133,6 +147,10 @@ pub struct LayerNode {
     pub text: Option<TextData>,
     /// Style de calque non destructif (M7).
     pub styles: Option<LayerStyle>,
+    /// Contenu d'un calque de remplissage (couleur/dégradé).
+    pub fill: Option<Fill>,
+    /// Masque vectoriel attaché au calque.
+    pub vector_mask: Option<VectorData>,
     /// Pile ordonnée d'effets non destructifs (M8), appliquée au contenu du
     /// calque avant opacité, masque, transformation et fusion.
     pub effects: Vec<EffectInstance>,
@@ -149,16 +167,23 @@ impl LayerNode {
             visible: true,
             locked: false,
             opacity: 1.0,
+            fill_opacity: 1.0,
+            clipping: false,
             blend: BlendMode::Normal,
             transform: Affine::IDENTITY,
             content: LayerContent::Empty,
             mask: None,
+            mask_density: 1.0,
+            mask_feather: 0.0,
+            mask_inverted: false,
             children: Vec::new(),
             expanded: true,
             adjustment: None,
             vector: None,
             text: None,
             styles: None,
+            fill: None,
+            vector_mask: None,
             effects: Vec::new(),
         }
     }
@@ -171,6 +196,33 @@ impl LayerNode {
     /// Vrai si le nœud a du contenu peignable.
     pub fn has_pixels(&self) -> bool {
         matches!(&self.content, LayerContent::Raster(tiles) if !tiles.is_empty())
+    }
+
+    /// Vrai si `vector_mask` joue le rôle de **masque** (calques non-Fill).
+    ///
+    /// Pour un calque `Fill`, le masque vectoriel définit la forme du
+    /// remplissage et n'est pas un masque séparé.
+    pub fn vector_mask_applies(&self) -> bool {
+        self.kind != NodeKind::Fill && self.vector_mask.is_some()
+    }
+
+    /// Grille de masque effective du nœud.
+    ///
+    /// `prepared` associe les masques vectoriels déjà rastérisés (et combinés
+    /// au masque bitmap éventuel) par identifiant de nœud. Pour un calque
+    /// non-Fill, une entrée préparée est prioritaire sur `self.mask` ; sinon le
+    /// masque bitmap historique est utilisé. Un calque `Fill` ignore cette
+    /// carte : son `vector_mask` est sa forme, seul `self.mask` est un masque.
+    pub fn effective_mask<'a>(
+        &'a self,
+        prepared: Option<&'a BTreeMap<NodeId, Arc<TileGrid>>>,
+    ) -> Option<&'a Arc<TileGrid>> {
+        if self.kind != NodeKind::Fill {
+            if let Some(mask) = prepared.and_then(|masks| masks.get(&self.id)) {
+                return Some(mask);
+            }
+        }
+        self.mask.as_ref()
     }
 
     /// Parcourt les nœuds en profondeur, parents avant enfants.
@@ -542,17 +594,47 @@ impl DocModel {
         node.visible = layer.visible;
         node.locked = layer.locked;
         node.opacity = layer.opacity.clamp(0.0, 1.0);
+        node.fill_opacity = if layer.fill_opacity.is_finite() {
+            layer.fill_opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        node.clipping = layer.clipping;
+        node.mask_density = if layer.mask_density.is_finite() {
+            layer.mask_density.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        node.mask_feather = if layer.mask_feather.is_finite() {
+            layer.mask_feather.max(0.0)
+        } else {
+            0.0
+        };
+        node.mask_inverted = layer.mask_inverted;
         node.blend = BlendMode::from_label_or_normal(&layer.blend);
         node.expanded = layer.expanded;
         node.transform = layer.transform;
         node.vector = layer.vector.clone();
         node.text = layer.text.clone();
         node.styles = layer.styles.clone();
+        node.fill = layer.fill.clone();
+        // Un masque désactivé l'emporte aussi sur le masque vectoriel des
+        // calques non-Fill ; pour un calque de remplissage, le masque
+        // vectoriel reste la forme du contenu.
+        node.vector_mask = if layer.mask_disabled && layer.kind != LayerKind::Fill {
+            None
+        } else {
+            layer.vector_mask.clone()
+        };
         node.effects = layer.effects.clone();
         if let Some(LayerContent::Raster(tiles)) = content.content(&layer.id) {
             node.content = LayerContent::Raster(Arc::clone(tiles));
         }
-        node.mask = content.mask(&layer.id).cloned();
+        node.mask = if layer.mask_disabled {
+            None
+        } else {
+            content.mask(&layer.id).cloned()
+        };
         node
     }
 

@@ -131,3 +131,26 @@ class EffectSpec {
   final String category;
   final List<ControlSpec> controls;
 }
+
+/// Valeur explicite d'un contrôle dérogatoire exposée par une session.
+class ControlEntryValue {
+  const ControlEntryValue({
+    required this.ownerId,
+    required this.controlId,
+    this.number,
+    this.choice,
+  });
+
+  final String ownerId;
+  final String controlId;
+  final num? number;
+  final String? choice;
+}
+
+/// Capacité optionnelle d'une session à lister ses dérogations explicites.
+///
+/// Permet au presse-papiers de réglages de transporter les contrôles
+/// structurés `psd.*` sans dépendre du stockage interne de la session.
+abstract interface class ControlEntrySource {
+  Iterable<ControlEntryValue> controlEntriesOf(String ownerId);
+}

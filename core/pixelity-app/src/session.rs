@@ -269,6 +269,7 @@ struct HistoryState {
     selection: Option<Arc<TileGrid>>,
     crop: Option<CropSpec>,
     document_color_space: String,
+    document_icc_profile: Option<Vec<u8>>,
     source_width: u32,
     source_height: u32,
 }
@@ -482,6 +483,7 @@ impl SessionState {
             resolution: 300.0,
             color_space: "sRGB".to_string(),
             bit_depth: 8,
+            icc_profile: None,
             dirty: false,
             seed: 3,
         };
@@ -862,6 +864,15 @@ impl SessionState {
                 bounds
             }
             LayerKind::Adjustment => Rect::empty(),
+            LayerKind::Fill => layer
+                .vector_mask
+                .as_ref()
+                .map(|mask| mask.ink_bounds())
+                .or_else(|| {
+                    self.document_size()
+                        .map(|(width, height)| Rect::from_size(width, height))
+                })
+                .unwrap_or_else(Rect::empty),
         };
         local
     }
@@ -940,6 +951,7 @@ impl SessionState {
                 | C::CancelFloodFill
                 | C::SetNumber { .. }
                 | C::SetChoice { .. }
+                | C::SetControls { .. }
         );
         if self.active_fill.is_some() && !keeps_active_fill {
             self.cancel_flood_fill();
@@ -1005,7 +1017,9 @@ impl SessionState {
         }
         let is_effect_control = matches!(
             &command,
-            C::SetNumber { owner_id, .. } | C::SetChoice { owner_id, .. }
+            C::SetNumber { owner_id, .. }
+                | C::SetChoice { owner_id, .. }
+                | C::SetControls { owner_id, .. }
                 if owner_id.starts_with("effect:")
         );
         if !is_effect_control && self.effect_control_gesture.take().is_some() {
@@ -1176,6 +1190,82 @@ impl SessionState {
                 }
                 Ok(EventKind::Layers)
             }
+            C::SetLayerFillOpacity { id, value } => {
+                if self.layer_index(&id).is_some() {
+                    let old_bounds = self.layer_world_bounds(&id);
+                    let value = if value.is_finite() {
+                        value.clamp(0.0, 1.0)
+                    } else {
+                        1.0
+                    };
+                    if let Some(layer) = self.layer_mut(&id) {
+                        layer.fill_opacity = value;
+                    }
+                    let region = self.layer_change_region(&id, old_bounds);
+                    self.touch_region(region);
+                }
+                Ok(EventKind::Layers)
+            }
+            C::SetLayerClipping { id, clipping } => {
+                if self.layer_index(&id).is_some() {
+                    let old_bounds = self.layer_world_bounds(&id);
+                    if let Some(layer) = self.layer_mut(&id) {
+                        layer.clipping = clipping;
+                    }
+                    let region = self.layer_change_region(&id, old_bounds);
+                    self.push_history_region(
+                        if clipping {
+                            "Écrêtage activé".to_string()
+                        } else {
+                            "Écrêtage désactivé".to_string()
+                        },
+                        "content_cut_outlined",
+                        region,
+                    );
+                }
+                Ok(EventKind::Layers)
+            }
+            C::SetLayerMaskSettings {
+                id,
+                density,
+                feather,
+                inverted,
+                linked,
+                disabled,
+            } => {
+                if self.layer_index(&id).is_some() {
+                    let old_bounds = self.layer_world_bounds(&id);
+                    let density = if density.is_finite() {
+                        density.clamp(0.0, 1.0)
+                    } else {
+                        1.0
+                    };
+                    let feather = if feather.is_finite() {
+                        feather.max(0.0)
+                    } else {
+                        0.0
+                    };
+                    if let Some(layer) = self.layer_mut(&id) {
+                        layer.mask_density = density;
+                        layer.mask_feather = feather;
+                        layer.mask_inverted = inverted;
+                        layer.mask_linked = linked;
+                        layer.mask_disabled = disabled;
+                    }
+                    let region = self.layer_change_region(&id, old_bounds);
+                    let name = self
+                        .layer_index(&id)
+                        .and_then(|index| self.layers.get(index))
+                        .map(|layer| layer.name.clone())
+                        .unwrap_or_default();
+                    self.push_history_region(
+                        format!("Masque — {name}"),
+                        "gradient_outlined",
+                        region,
+                    );
+                }
+                Ok(EventKind::Layers)
+            }
             C::RenameLayer { id, name } => {
                 if self.layer_index(&id).is_some() {
                     if let Some(layer) = self.layer_mut(&id) {
@@ -1188,6 +1278,25 @@ impl SessionState {
             C::AddLayer { kind, name } => {
                 self.add_layer(kind, &name);
                 Ok(EventKind::Layers)
+            }
+            C::AddFillLayer {
+                fill,
+                vector_mask,
+                name,
+            } => {
+                self.add_fill_layer(fill, vector_mask, name)?;
+                Ok(EventKind::Layers)
+            }
+            C::SetLayerFill { layer_id, fill } => {
+                self.set_layer_fill(&layer_id, fill)?;
+                Ok(EventKind::Content)
+            }
+            C::SetLayerVectorMask {
+                layer_id,
+                vector_mask,
+            } => {
+                self.set_layer_vector_mask(&layer_id, vector_mask)?;
+                Ok(EventKind::Content)
             }
             C::AddRasterLayer {
                 name,
@@ -1742,6 +1851,52 @@ impl SessionState {
                 }
                 Ok(EventKind::Controls)
             }
+            C::SetControls {
+                owner_id,
+                numbers,
+                choices,
+                remove,
+            } => {
+                let mut changed = false;
+                for control_id in &remove {
+                    changed |= self.controls.remove(&owner_id, control_id);
+                }
+                for item in &numbers {
+                    if Self::is_clone_source_control(&owner_id, &item.control_id) {
+                        self.retouch_clone_deltas.clear();
+                    }
+                    self.controls
+                        .set_number(&owner_id, &item.control_id, item.value);
+                    changed = true;
+                }
+                for item in &choices {
+                    self.controls
+                        .set_choice(&owner_id, &item.control_id, &item.value);
+                    changed = true;
+                }
+                if changed {
+                    if owner_id.starts_with("effect:") {
+                        let region = self.effect_owner_region(&owner_id);
+                        self.touch_region(region);
+                        self.record_effect_control_history(&owner_id);
+                    } else if owner_id.starts_with("adj:") {
+                        let region = self.adjustment_owner_region(&owner_id);
+                        self.touch_region(region);
+                    } else {
+                        if owner_id == "tool:shape" || owner_id == "tool:pen" {
+                            for item in &numbers {
+                                self.apply_shape_tool_style_to_selected_vector(
+                                    &owner_id,
+                                    &item.control_id,
+                                    item.value,
+                                );
+                            }
+                        }
+                        self.mark_document_dirty();
+                    }
+                }
+                Ok(EventKind::Controls)
+            }
             C::ApplyAdjustment(info) => {
                 self.apply_adjustment(info);
                 Ok(EventKind::Adjustments)
@@ -2267,7 +2422,7 @@ impl SessionState {
                     LayerKind::Adjustment => {
                         bounds = bounds.union(&self.adjustment_world_bounds(layer));
                     }
-                    LayerKind::Raster | LayerKind::Vector | LayerKind::Text => {
+                    LayerKind::Raster | LayerKind::Vector | LayerKind::Text | LayerKind::Fill => {
                         let local = self.layer_bounds_at(&self.layers, index);
                         if !local.is_empty() {
                             let visual = expand_source_rect(local, layer_visual_margin(layer));
@@ -2474,6 +2629,10 @@ impl SessionState {
                 .as_ref()
                 .map(|document| document.color_space.clone())
                 .unwrap_or_default(),
+            document_icc_profile: self
+                .document
+                .as_ref()
+                .and_then(|document| document.icc_profile.clone()),
             source_width: self.source_width,
             source_height: self.source_height,
         }
@@ -2522,6 +2681,7 @@ impl SessionState {
         self.retouch_clone_deltas.clear();
         if let Some(document) = self.document.as_mut() {
             document.color_space = state.document_color_space;
+            document.icc_profile = state.document_icc_profile;
         }
         self.sync_document_size();
     }
@@ -3916,7 +4076,10 @@ impl SessionState {
         if let Some(fill) = data.fill.as_mut() {
             Self::scale_fill(fill, scale_x, scale_y);
         }
-        if let Some(stroke) = data.stroke.as_mut() {
+        for fill in &mut data.fills {
+            Self::scale_fill(fill, scale_x, scale_y);
+        }
+        let scale_path_stroke = |stroke: &mut PathStroke| {
             stroke.width *= average;
             for dash in &mut stroke.dash {
                 *dash *= average;
@@ -3924,6 +4087,12 @@ impl SessionState {
             if let Some(gradient) = stroke.gradient.as_mut() {
                 Self::scale_fill(gradient, scale_x, scale_y);
             }
+        };
+        if let Some(stroke) = data.stroke.as_mut() {
+            scale_path_stroke(stroke);
+        }
+        for stroke in &mut data.strokes {
+            scale_path_stroke(stroke);
         }
     }
 
@@ -3953,14 +4122,49 @@ impl SessionState {
 
     fn scale_styles(styles: &mut LayerStyle, scale_x: f32, scale_y: f32) {
         let average = (scale_x + scale_y) * 0.5;
-        if let Some(stroke) = styles.stroke.as_mut() {
+        let mut strokes = styles.stroke_list();
+        for stroke in &mut strokes {
             stroke.width *= average;
+        }
+        if let Some(first) = strokes.first().cloned() {
+            styles.stroke = Some(first);
+            if strokes.len() > 1 {
+                styles.strokes = strokes;
+            } else {
+                styles.strokes.clear();
+            }
+        } else {
+            styles.stroke = None;
+            styles.strokes.clear();
         }
         for shadow in &mut styles.shadows {
             shadow.offset_x *= scale_x;
             shadow.offset_y *= scale_y;
             shadow.blur *= average;
             shadow.spread *= average;
+        }
+        for shadow in &mut styles.inner_shadows {
+            shadow.offset_x *= scale_x;
+            shadow.offset_y *= scale_y;
+            shadow.blur *= average;
+            shadow.spread *= average;
+        }
+        if let Some(glow) = styles.outer_glow.as_mut() {
+            glow.blur *= average;
+            glow.spread *= average;
+        }
+        if let Some(glow) = styles.inner_glow.as_mut() {
+            glow.blur *= average;
+            glow.spread *= average;
+        }
+        if let Some(bevel) = styles.bevel.as_mut() {
+            bevel.size *= average;
+            bevel.soften *= average;
+        }
+        if let Some(satin) = styles.satin.as_mut() {
+            satin.distance *= average;
+            satin.size *= average;
+            satin.blur *= average;
         }
         if let Some(fill) = styles.fill.as_mut() {
             Self::scale_fill(fill, scale_x, scale_y);
@@ -5265,6 +5469,7 @@ impl SessionState {
             resolution: spec.resolution,
             color_space: spec.color_space.clone(),
             bit_depth: spec.bit_depth,
+            icc_profile: None,
             dirty: false,
             seed,
         });
@@ -5335,10 +5540,7 @@ impl SessionState {
         }
         let old_subtitle = format!("{} × {} px", self.source_width, self.source_height);
         let new_subtitle = format!("{width} × {height} px");
-        if self.crop.is_none()
-            && self.source_width == width
-            && self.source_height == height
-        {
+        if self.crop.is_none() && self.source_width == width && self.source_height == height {
             return Ok(());
         }
         for layer in &mut self.layers {
@@ -5447,6 +5649,7 @@ impl SessionState {
             resolution: 72.0,
             color_space: "sRGB".to_string(),
             bit_depth: 8,
+            icc_profile: None,
             dirty: false,
             seed: recent.seed,
         });
@@ -5650,6 +5853,8 @@ impl SessionState {
                             dash: Vec::new(),
 
                             gradient: None,
+
+                            opacity: 1.0,
                         });
                         true
                     } else {
@@ -5691,6 +5896,8 @@ impl SessionState {
                         dash: Vec::new(),
 
                         gradient: None,
+
+                        opacity: 1.0,
                     });
                     true
                 }
@@ -5766,6 +5973,9 @@ impl SessionState {
         for layer in &archive.layers {
             if let Some(data) = layer.vector.as_ref() {
                 Self::check_vector_data(data)?;
+            }
+            if let Some(mask) = layer.vector_mask.as_ref() {
+                Self::check_vector_data(mask)?;
             }
         }
         Ok(())
@@ -6602,6 +6812,9 @@ impl SessionState {
             fill: Some(Fill::Solid(text.color)),
             stroke: None,
             fill_rule: FillRule::NonZero,
+
+            fills: Vec::new(),
+            strokes: Vec::new(),
         };
         {
             let layer = &mut self.layers[index];
@@ -6713,7 +6926,18 @@ impl SessionState {
                     fill: Some(Fill::Solid(text.color)),
                     stroke: None,
                     fill_rule: FillRule::NonZero,
+
+                    fills: Vec::new(),
+                    strokes: Vec::new(),
                 };
+                self.geometry
+                    .0
+                    .rasterize_vector(&vector, self.source_width, self.source_height)?
+            }
+            LayerKind::Fill => {
+                let vector = self.layers[index]
+                    .fill_vector_data(self.source_width, self.source_height)
+                    .unwrap_or_default();
                 self.geometry
                     .0
                     .rasterize_vector(&vector, self.source_width, self.source_height)?
@@ -6809,8 +7033,9 @@ impl SessionState {
         let Some(index) = self.layer_index(id) else {
             return;
         };
-        let normalized = style.filter(|style| {
-            style.stroke.is_some() || !style.shadows.is_empty() || style.fill.is_some()
+        let normalized = style.filter(|style| !style.is_empty()).map(|mut style| {
+            style.normalize_strokes();
+            style
         });
         let name = self.layers[index].name.clone();
         let old_margin = layer_style_extent(self.layers[index].styles.as_ref());
@@ -6834,6 +7059,105 @@ impl SessionState {
         self.selected_layer = Some(id.clone());
         let region = self.layer_region_or_full(&id);
         self.push_history_region("Nouveau calque", "add", region);
+    }
+
+    fn add_fill_layer(
+        &mut self,
+        fill: Fill,
+        mut vector_mask: Option<VectorData>,
+        name: Option<String>,
+    ) -> Result<(), SessionError> {
+        if !fill.is_valid() {
+            return Err(Self::vector_error(
+                "invalid_fill",
+                "Remplissage invalide (bornes ou arrêts non finis).",
+            ));
+        }
+        if let Some(mask) = vector_mask.as_mut() {
+            mask.normalize_geometry();
+            Self::check_vector_data(mask)?;
+        }
+        let id = self.next_layer_id();
+        let layer_name = name
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "Remplissage".to_string());
+        let mut layer = Layer::new(id.clone(), layer_name.clone(), LayerKind::Fill)
+            .with_subtitle("Remplissage")
+            .with_fill(fill);
+        layer.vector_mask = vector_mask;
+        self.layers.insert(0, layer);
+        self.selected_layer = Some(id.clone());
+        let region = self.layer_region_or_full(&id);
+        self.push_history_region(
+            format!("Remplissage — {layer_name}"),
+            "format_color_fill",
+            region,
+        );
+        Ok(())
+    }
+
+    fn set_layer_fill(&mut self, layer_id: &str, fill: Option<Fill>) -> Result<(), SessionError> {
+        let Some(index) = self.layer_index(layer_id) else {
+            return Err(Self::vector_error(
+                "layer_not_found",
+                format!("Calque introuvable : {layer_id}"),
+            ));
+        };
+        if self.layers[index].kind != LayerKind::Fill {
+            return Err(Self::vector_error(
+                "not_fill_layer",
+                format!(
+                    "Le calque « {} » n'est pas un calque de remplissage.",
+                    self.layers[index].name
+                ),
+            ));
+        }
+        if fill.as_ref().is_some_and(|fill| !fill.is_valid()) {
+            return Err(Self::vector_error(
+                "invalid_fill",
+                "Remplissage invalide (bornes ou arrêts non finis).",
+            ));
+        }
+        if self.layers[index].fill == fill {
+            return Ok(());
+        }
+        let old_bounds = self.layer_world_bounds(layer_id);
+        self.layers[index].fill = fill;
+        let region = self.node_change_region(layer_id, old_bounds);
+        let name = self.layers[index].name.clone();
+        self.push_history_region(format!("Remplissage — {name}"), "format_color_fill", region);
+        Ok(())
+    }
+
+    fn set_layer_vector_mask(
+        &mut self,
+        layer_id: &str,
+        mut vector_mask: Option<VectorData>,
+    ) -> Result<(), SessionError> {
+        let Some(index) = self.layer_index(layer_id) else {
+            return Err(Self::vector_error(
+                "layer_not_found",
+                format!("Calque introuvable : {layer_id}"),
+            ));
+        };
+        if let Some(mask) = vector_mask.as_mut() {
+            mask.normalize_geometry();
+            Self::check_vector_data(mask)?;
+        }
+        if self.layers[index].vector_mask == vector_mask {
+            return Ok(());
+        }
+        let old_bounds = self.layer_world_bounds(layer_id);
+        self.layers[index].vector_mask = vector_mask;
+        let region = self.node_change_region(layer_id, old_bounds);
+        let name = self.layers[index].name.clone();
+        self.push_history_region(
+            format!("Masque vectoriel — {name}"),
+            "polyline_outlined",
+            region,
+        );
+        Ok(())
     }
 
     fn add_raster_layer(&mut self, name: String, tiles: Arc<TileGrid>, transform: Affine) {
@@ -7377,6 +7701,7 @@ impl SessionState {
             return Ok(());
         }
         document.color_space = label.to_string();
+        document.icc_profile = None;
         self.push_history(format!("Profil — {label}"), "color_lens");
         Ok(())
     }
@@ -7809,6 +8134,9 @@ mod tests {
             fill: Some(Fill::Solid(Rgba8::new(220, 40, 30, 255))),
             stroke: None,
             fill_rule: FillRule::NonZero,
+
+            fills: Vec::new(),
+            strokes: Vec::new(),
         };
         state
             .apply(SessionCommand::AddVectorLayer {
@@ -8199,6 +8527,9 @@ mod tests {
                     fill: Some(Fill::Solid(Rgba8::new(30, 80, 220, 255))),
                     stroke: None,
                     fill_rule: FillRule::NonZero,
+
+                    fills: Vec::new(),
+                    strokes: Vec::new(),
                 },
                 name: Some("Petit".into()),
             })
@@ -8484,6 +8815,9 @@ mod extra_regression_tests {
                     fill: Some(Fill::Solid(Rgba8::new(220, 40, 30, 255))),
                     stroke: None,
                     fill_rule: FillRule::NonZero,
+
+                    fills: Vec::new(),
+                    strokes: Vec::new(),
                 },
                 name: Some("Forme".into()),
             })
@@ -8513,5 +8847,98 @@ mod extra_regression_tests {
         let center_y = rotated.y as f32 + rotated.height as f32 / 2.0;
         assert!((center_x - 40.0).abs() <= 1.0, "centre x = {center_x}");
         assert!((center_y - 60.0).abs() <= 1.0, "centre y = {center_y}");
+    }
+    #[cfg(test)]
+    mod fill_layer_command_tests {
+        use super::*;
+        use pixelity_core::{FillRule, GradientStop, PathNode, Subpath, VectorPath};
+
+        #[test]
+        fn calque_de_remplissage_commandes_et_annulation() {
+            let mut state = SessionState::seeded();
+            let gradient = Fill::LinearGradient {
+                start: Vec2::new(10.0, 10.0),
+                end: Vec2::new(80.0, 60.0),
+                stops: vec![
+                    GradientStop {
+                        offset: 0.0,
+                        color: Rgba8::rgb(255, 80, 30),
+                    },
+                    GradientStop {
+                        offset: 1.0,
+                        color: Rgba8::rgb(20, 60, 220),
+                    },
+                ],
+            };
+            let mask = VectorData {
+                shape: None,
+                path: VectorPath {
+                    subpaths: vec![Subpath {
+                        nodes: vec![
+                            PathNode::corner(Vec2::new(10.0, 10.0)),
+                            PathNode::corner(Vec2::new(80.0, 10.0)),
+                            PathNode::corner(Vec2::new(80.0, 60.0)),
+                            PathNode::corner(Vec2::new(10.0, 60.0)),
+                        ],
+                        closed: true,
+                    }],
+                },
+                fill: None,
+                stroke: None,
+                fill_rule: FillRule::NonZero,
+
+                fills: Vec::new(),
+                strokes: Vec::new(),
+            };
+            state
+                .apply(SessionCommand::AddFillLayer {
+                    fill: gradient.clone(),
+                    vector_mask: Some(mask.clone()),
+                    name: Some("Dégradé".into()),
+                })
+                .unwrap();
+            let snapshot = state.snapshot();
+            let layer = snapshot.layers[0].clone();
+            assert_eq!(layer.kind, LayerKind::Fill);
+            assert_eq!(layer.fill, Some(gradient));
+            assert_eq!(layer.vector_mask, Some(mask));
+            assert_eq!(snapshot.selected_layer.as_deref(), Some(layer.id.as_str()));
+            assert_eq!(
+                snapshot.history.last().unwrap().label,
+                "Remplissage — Dégradé"
+            );
+
+            let solid = Fill::Solid(Rgba8::rgb(30, 180, 90));
+            state
+                .apply(SessionCommand::SetLayerFill {
+                    layer_id: layer.id.clone(),
+                    fill: Some(solid.clone()),
+                })
+                .unwrap();
+            assert_eq!(state.snapshot().layers[0].fill, Some(solid));
+            state
+                .apply(SessionCommand::SetLayerVectorMask {
+                    layer_id: layer.id.clone(),
+                    vector_mask: None,
+                })
+                .unwrap();
+            assert!(state.snapshot().layers[0].vector_mask.is_none());
+            state.apply(SessionCommand::Undo).unwrap();
+            assert!(state.snapshot().layers[0].vector_mask.is_some());
+
+            let raster = state
+                .snapshot()
+                .layers
+                .into_iter()
+                .find(|candidate| candidate.kind == LayerKind::Raster)
+                .expect("calque raster");
+            let error = state
+                .apply(SessionCommand::SetLayerFill {
+                    layer_id: raster.id,
+                    fill: None,
+                })
+                .unwrap_err();
+            assert_eq!(error.code, "not_fill_layer");
+        }
     }
 }

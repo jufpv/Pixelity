@@ -69,7 +69,9 @@ pub use render::{
     compose_tile_prepared, compose_tile_with_assets, prepare_effect_assets, resample_nearest,
     Frame, Viewport,
 };
-pub use styles::{DropShadow, LayerStyle, StrokePosition, StyleStroke};
+pub use styles::{
+    Bevel, DropShadow, Glow, InnerShadow, LayerStyle, Satin, StrokePosition, StyleStroke,
+};
 pub use text::{
     TextAlign, TextCharacterRun, TextCharacterStyle, TextData, TextDirection, TextOrigin,
     TextOverflow, TextParagraphRun, TextParagraphStyle, TextRange,

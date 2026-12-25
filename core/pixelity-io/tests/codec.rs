@@ -4,8 +4,8 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use pixelity_io::codec::{
-    decode_image, detect_format, encode_image, metadata, EncodeOptions, ImageFormat,
-    MAX_IMAGE_PIXELS,
+    decode_image, detect_format, encode_image, encode_image_with_icc, metadata, EncodeOptions,
+    ImageFormat, MAX_IMAGE_PIXELS,
 };
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -918,4 +918,88 @@ fn dimensions_max_pixels_refusees_avant_decodage() {
     let error = encode_image(20_000, 20_000, &[], &options(ImageFormat::Png)).unwrap_err();
     assert_eq!(error.code, "image_too_large");
     assert_eq!(MAX_IMAGE_PIXELS, 100_000_000);
+}
+
+#[test]
+fn encodage_embarque_icc_png_jpeg_webp_et_tiff() {
+    let profile = synthetic_icc("Display P3");
+    let pixels = pattern_rgba(4, 3);
+    for format in [
+        ImageFormat::Png,
+        ImageFormat::Jpeg,
+        ImageFormat::WebP,
+        ImageFormat::Tiff,
+    ] {
+        let mut opts = options(format);
+        opts.keep_metadata = true;
+        let encoded = encode_image_with_icc(4, 3, &pixels, &opts, Some(&profile)).unwrap();
+        let decoded = decode_image(&encoded).unwrap();
+        assert_eq!(
+            decoded.metadata.icc_profile.as_deref(),
+            Some(profile.as_slice()),
+            "format {format:?}"
+        );
+        assert_eq!(
+            decoded.metadata.color_space.as_deref(),
+            Some("Display P3"),
+            "format {format:?}"
+        );
+
+        opts.keep_metadata = false;
+        let stripped = encode_image_with_icc(4, 3, &pixels, &opts, Some(&profile)).unwrap();
+        let decoded = decode_image(&stripped).unwrap();
+        assert_eq!(decoded.metadata.icc_profile, None, "sans métadonnées");
+
+        // Les pixels restent exacts (WebP sans perte, PNG) ou proches (JPEG).
+        let with_icc = decode_image(
+            &encode_image_with_icc(4, 3, &pixels, &options(format), Some(&profile)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!((with_icc.width, with_icc.height), (4, 3));
+    }
+}
+
+#[test]
+fn tiff_icc_preserve_alpha_et_reste_decodable() {
+    let profile = synthetic_icc("Display P3");
+    let width = 5;
+    let height = 4;
+    let pixels = pattern_rgba(width, height);
+    let with_icc = encode_image_with_icc(
+        width,
+        height,
+        &pixels,
+        &options(ImageFormat::Tiff),
+        Some(&profile),
+    )
+    .unwrap();
+    assert_eq!(detect_format(&with_icc), Some(ImageFormat::Tiff));
+    let decoded = decode_image(&with_icc).unwrap();
+    assert_eq!((decoded.width, decoded.height), (width, height));
+    assert_eq!(decoded.pixels, pixels, "alpha TIFF préservé avec ICC");
+    assert_eq!(
+        decoded.metadata.icc_profile.as_deref(),
+        Some(profile.as_slice())
+    );
+    assert_eq!(decoded.metadata.color_space.as_deref(), Some("Display P3"));
+    assert_eq!(metadata(&with_icc).unwrap(), decoded.metadata);
+
+    // L'IFD produite doit être acceptée par `image` et par `extract_tiff_icc` :
+    // le tag ICC est relu exactement, y compris sur un profil plus court.
+    let mut short_profile = synthetic_icc("sRGB IEC61966-2.1");
+    short_profile.truncate(3);
+    let short_icc = encode_image_with_icc(
+        width,
+        height,
+        &pixels,
+        &options(ImageFormat::Tiff),
+        Some(&short_profile),
+    )
+    .unwrap();
+    let decoded_short = decode_image(&short_icc).unwrap();
+    assert_eq!(
+        decoded_short.metadata.icc_profile.as_deref(),
+        Some(short_profile.as_slice())
+    );
+    assert_eq!(decoded_short.pixels, pixels);
 }

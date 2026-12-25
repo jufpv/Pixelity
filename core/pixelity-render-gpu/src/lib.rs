@@ -67,8 +67,9 @@
 //! ## Périmètre GPU actuel
 //!
 //! Pris en charge : calques raster, texte, vectoriels, stylés et à effets,
-//! groupes isolés (opacité, masque, mode de fusion), les 27 modes de fusion
-//! (séparables et HSL), calques de réglage ponctuels (`exposure`,
+//! groupes isolés (opacité, masque, mode de fusion), calques écrêtés
+//! (`clipping`, grappes écrêtées sur l'alpha du calque de base), les 27 modes
+//! de fusion (séparables et HSL), calques de réglage ponctuels (`exposure`,
 //! `whiteBalance`, `levels`, `curves`, `hsl`, `vibrance`, `colorBalance`
 //! / Étalonnage, `channelMixer`, `monochrome`, `colorReplace`, `invert` RVB),
 //! transformations affines, opacité, masques alpha, vue de document,
