@@ -781,47 +781,57 @@ class ActionRow extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.hint,
+    this.enabled = true,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback onTap;
   final String? hint;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
+      enabled: enabled,
       child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(Gaps.m, 9, Gaps.m, 9),
-            child: Row(
-              children: [
-                Icon(icon, size: 17, color: Pal.accent),
-                const SizedBox(width: Gaps.m),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        label,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      if (hint != null)
+        onTap: enabled ? onTap : null,
+        child: Opacity(
+          opacity: enabled ? 1.0 : 0.45,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Gaps.m, 9, Gaps.m, 9),
+              child: Row(
+                children: [
+                  Icon(icon, size: 17, color: Pal.accent),
+                  const SizedBox(width: Gaps.m),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          hint!,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(fontSize: 11),
+                          label,
+                          style: Theme.of(context).textTheme.bodyMedium,
                         ),
-                    ],
+                        if (hint != null)
+                          Text(
+                            hint!,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(fontSize: 11),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                const Icon(Icons.chevron_right, size: 16, color: Pal.textFaint),
-              ],
+                  const Icon(
+                    Icons.chevron_right,
+                    size: 16,
+                    color: Pal.textFaint,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

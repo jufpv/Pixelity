@@ -8,7 +8,7 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `autosave_wal_path`, `build_psd_export_nodes`, `create_session_with_renderer`, `dispatch`, `emit_psd_export_leaf`, `emit_psd_export_nodes`, `export_document_bytes_impl`, `export_psd_document_impl`, `extract_mask_pixels`, `extract_tile_pixels`, `invalid_import_policy`, `latest_generation`, `layer_has_enabled_effects`, `layer_needs_proxy`, `layer_proxy_reason`, `legacy_autosave_wal_path`, `no_document`, `normalize_psd_blend`, `persist_recents`, `prepare_viewport_frame`, `psd_import_report_dto`, `psd_kind_label`, `registered_surface_size`, `render_layer_proxy`, `renderer_dto`, `restore_persisted_recents`, `session_closed`, `viewport_surface_target`
+// These functions are ignored because they are not marked as `pub`: `autosave_wal_path`, `build_psd_export_nodes`, `create_session_with_renderer`, `dispatch`, `emit_psd_export_leaf`, `emit_psd_export_nodes`, `export_document_bytes_impl`, `export_psd_document_impl`, `extract_mask_pixels`, `extract_tile_pixels`, `invalid_import_policy`, `latest_generation`, `layer_has_enabled_effects`, `layer_needs_proxy`, `layer_proxy_reason`, `legacy_autosave_wal_path`, `no_document`, `normalize_psd_blend`, `persist_recents`, `prepare_viewport_frame`, `psd_import_report_dto`, `psd_kind_label`, `registered_surface_size`, `render_adjustment_proxy`, `render_archive_thumbnail`, `render_layer_proxy`, `renderer_dto`, `restore_persisted_recents`, `session_closed`, `viewport_surface_target`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `PsdExportContext`, `PsdExportNode`, `RenderCpuGeometryKernel`, `ViewportCache`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `boolean_paths`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `merge_subpaths`, `rasterize_vector`, `render_model`, `text_to_path`
 
@@ -78,6 +78,13 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required int width,
     required int height,
     required double angleDegrees,
+  });
+
+  /// Rend une vignette PNG carrée depuis les octets d'une archive
+  /// `.pixelity` enregistrée dans le système de fichiers.
+  Future<Uint8List> archiveThumbnail({
+    required List<int> bytes,
+    required int size,
   });
 
   /// Attache une surface native Android déjà enregistrée côté JNI
@@ -241,6 +248,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Détache et libère la surface de présentation directe.
   Future<void> detachViewportSurface();
+
+  /// Ferme le document courant et retire un projet temporaire des récents.
+  Future<void> discardDocument();
 
   /// Duplique un calque.
   Future<void> duplicateLayer({required String id});
@@ -606,6 +616,10 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required List<ControlChoiceDto> choices,
     required List<String> remove,
   });
+
+  /// Associe le document courant à un emplacement système (`Some`) ou le
+  /// marque comme projet temporaire non enregistré (`None`).
+  Future<void> setDocumentLocation({String? location});
 
   /// Change le profil colorimétrique du document.
   Future<void> setDocumentProfile({required String profile});

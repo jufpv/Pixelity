@@ -1560,16 +1560,29 @@ class RecentDocumentDto {
   /// Graine de l'aperçu.
   final int seed;
 
+  /// Emplacement système (URI/chemin), absent pour un projet temporaire.
+  final String? location;
+
+  /// Vrai si le projet n'est pas encore enregistré dans le système.
+  final bool temporary;
+
   const RecentDocumentDto({
     required this.name,
     required this.size,
     required this.age,
     required this.seed,
+    this.location,
+    required this.temporary,
   });
 
   @override
   int get hashCode =>
-      name.hashCode ^ size.hashCode ^ age.hashCode ^ seed.hashCode;
+      name.hashCode ^
+      size.hashCode ^
+      age.hashCode ^
+      seed.hashCode ^
+      location.hashCode ^
+      temporary.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1579,7 +1592,9 @@ class RecentDocumentDto {
           name == other.name &&
           size == other.size &&
           age == other.age &&
-          seed == other.seed;
+          seed == other.seed &&
+          location == other.location &&
+          temporary == other.temporary;
 }
 
 /// Rectangle en coordonnées entières.
@@ -1842,6 +1857,9 @@ class SessionSnapshotDto {
   /// Calque sélectionné (peut être absent).
   final String? selectedLayer;
 
+  /// Emplacement système du document courant (absent si temporaire).
+  final String? documentLocation;
+
   /// Documents récents.
   final List<RecentDocumentDto> recents;
 
@@ -1910,6 +1928,7 @@ class SessionSnapshotDto {
     this.document,
     required this.layers,
     this.selectedLayer,
+    this.documentLocation,
     required this.recents,
     required this.activeTool,
     required this.showRulers,
@@ -1939,6 +1958,7 @@ class SessionSnapshotDto {
       document.hashCode ^
       layers.hashCode ^
       selectedLayer.hashCode ^
+      documentLocation.hashCode ^
       recents.hashCode ^
       activeTool.hashCode ^
       showRulers.hashCode ^
@@ -1970,6 +1990,7 @@ class SessionSnapshotDto {
           document == other.document &&
           layers == other.layers &&
           selectedLayer == other.selectedLayer &&
+          documentLocation == other.documentLocation &&
           recents == other.recents &&
           activeTool == other.activeTool &&
           showRulers == other.showRulers &&

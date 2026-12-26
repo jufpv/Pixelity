@@ -3,10 +3,17 @@ import 'package:flutter/services.dart';
 
 /// Document choisi par l'utilisateur via le sélecteur natif.
 class PickedDocument {
-  const PickedDocument({required this.name, required this.bytes});
+  const PickedDocument({
+    required this.name,
+    required this.bytes,
+    this.location,
+  });
 
   final String name;
   final Uint8List bytes;
+
+  /// URI SAF (ou chemin) du fichier sélectionné dans le système.
+  final String? location;
 }
 
 /// Pont vers les entrées/sorties natives Android (M6).
@@ -53,7 +60,12 @@ class PlatformIo {
       } else {
         return null;
       }
-      return PickedDocument(name: name, bytes: bytes);
+      final location = raw['location'];
+      return PickedDocument(
+        name: name,
+        bytes: bytes,
+        location: location is String && location.isNotEmpty ? location : null,
+      );
     } on MissingPluginException catch (error) {
       debugPrint('PlatformIo.pickDocument indisponible : $error');
       return null;
@@ -63,8 +75,9 @@ class PlatformIo {
     }
   }
 
-  /// Enregistre un fichier sur l'appareil ; renvoie son nom/URI ou nul si
-  /// l'utilisateur annule ou si le stockage est indisponible.
+  /// Enregistre un fichier sur l'appareil via le sélecteur système ; renvoie
+  /// son URI/emplacement ou nul si l'utilisateur annule ou si le stockage
+  /// est indisponible.
   Future<String?> saveDocument({
     required String name,
     required Uint8List bytes,
@@ -81,6 +94,44 @@ class PlatformIo {
       return null;
     } on PlatformException catch (error) {
       debugPrint('PlatformIo.saveDocument échoué : ${error.message}');
+      return null;
+    }
+  }
+
+  /// Réécrit directement un fichier déjà associé à un emplacement système.
+  Future<bool> writeLocation({
+    required String location,
+    required Uint8List bytes,
+  }) async {
+    try {
+      final written = await _channel.invokeMethod<bool>('writeDocument', {
+        'location': location,
+        'bytes': bytes,
+      });
+      return written ?? false;
+    } on MissingPluginException catch (error) {
+      debugPrint('PlatformIo.writeLocation indisponible : $error');
+      return false;
+    } on PlatformException catch (error) {
+      debugPrint('PlatformIo.writeLocation échoué : ${error.message}');
+      return false;
+    }
+  }
+
+  /// Relit un fichier depuis son emplacement système (URI SAF ou chemin).
+  Future<Uint8List?> readLocation(String location) async {
+    try {
+      final raw = await _channel.invokeMethod<Object?>('readDocument', {
+        'location': location,
+      });
+      if (raw is Uint8List) return raw;
+      if (raw is List) return Uint8List.fromList(raw.cast<int>());
+      return null;
+    } on MissingPluginException catch (error) {
+      debugPrint('PlatformIo.readLocation indisponible : $error');
+      return null;
+    } on PlatformException catch (error) {
+      debugPrint('PlatformIo.readLocation échoué : ${error.message}');
       return null;
     }
   }

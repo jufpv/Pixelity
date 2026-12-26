@@ -901,13 +901,19 @@ impl From<RecentDocument> for RecentDocumentDto {
             size: recent.size,
             age: recent.age,
             seed: recent.seed,
+            location: recent.location,
+            temporary: recent.temporary,
         }
     }
 }
 
 impl From<RecentDocumentDto> for RecentDocument {
     fn from(recent: RecentDocumentDto) -> Self {
-        Self::new(recent.name, recent.size, recent.age, recent.seed)
+        let mut value = Self::new(recent.name, recent.size, recent.age, recent.seed);
+        if !recent.temporary || recent.location.is_some() {
+            value = value.with_location(recent.location);
+        }
+        value
     }
 }
 
@@ -1024,6 +1030,7 @@ impl From<SessionSnapshot> for SessionSnapshotDto {
             document: snapshot.document.map(Into::into),
             layers: snapshot.layers.into_iter().map(Into::into).collect(),
             selected_layer: snapshot.selected_layer,
+            document_location: snapshot.document_location,
             recents: snapshot.recents.into_iter().map(Into::into).collect(),
             active_tool: snapshot.active_tool,
             show_rulers: snapshot.show_rulers,

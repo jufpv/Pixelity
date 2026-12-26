@@ -56,13 +56,20 @@ class MainActivity : FlutterActivity() {
             pending.result.success(null)
             return
         }
+        persistUriPermission(uri, read = true, write = false)
         ioExecutor.execute {
             try {
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("Impossible d'ouvrir le fichier sélectionné")
                 val name = queryDisplayName(uri) ?: uri.lastPathSegment ?: "document"
                 runOnUiThread {
-                    pending.result.success(mapOf("name" to name, "bytes" to bytes))
+                    pending.result.success(
+                        mapOf(
+                            "name" to name,
+                            "bytes" to bytes,
+                            "location" to uri.toString(),
+                        ),
+                    )
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -84,16 +91,82 @@ class MainActivity : FlutterActivity() {
             pending.result.success(null)
             return
         }
+        persistUriPermission(uri, read = true, write = true)
         ioExecutor.execute {
             try {
-                contentResolver.openOutputStream(uri, "w")?.use { it.write(pending.bytes) }
+                contentResolver.openOutputStream(uri, "wt")?.use { it.write(pending.bytes) }
                     ?: throw IllegalStateException("Impossible d'écrire le fichier cible")
                 runOnUiThread {
-                    pending.result.success(pending.name)
+                    pending.result.success(uri.toString())
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     pending.result.error("io_error", e.message ?: "Erreur d'écriture", null)
+                }
+            }
+        }
+    }
+
+    /// Conserve l'accès SAF au fichier au-delà de l'activité courante.
+    private fun persistUriPermission(uri: Uri, read: Boolean, write: Boolean) {
+        var flags = 0
+        if (read) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
+        if (write) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        if (flags == 0) return
+        try {
+            contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (_: SecurityException) {
+            if (write) {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                } catch (_: SecurityException) {
+                }
+            }
+        }
+    }
+
+    private fun handleWriteDocument(
+        location: String,
+        bytes: ByteArray,
+        result: MethodChannel.Result,
+    ) {
+        ioExecutor.execute {
+            try {
+                val uri = Uri.parse(location)
+                if (uri.scheme == "content") {
+                    contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                        ?: throw IllegalStateException("Impossible d'écrire le fichier cible")
+                } else {
+                    val path = uri.path ?: location
+                    File(path).writeBytes(bytes)
+                }
+                runOnUiThread { result.success(true) }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    result.error("io_error", e.message ?: "Erreur d'écriture", null)
+                }
+            }
+        }
+    }
+
+    private fun handleReadDocument(location: String, result: MethodChannel.Result) {
+        ioExecutor.execute {
+            try {
+                val uri = Uri.parse(location)
+                val bytes = if (uri.scheme == "content") {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("Impossible d'ouvrir le fichier")
+                } else {
+                    val path = uri.path ?: location
+                    File(path).readBytes()
+                }
+                runOnUiThread { result.success(bytes) }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    result.error("io_error", e.message ?: "Erreur de lecture", null)
                 }
             }
         }
@@ -200,6 +273,25 @@ class MainActivity : FlutterActivity() {
                             pendingSave = null
                             result.error("io_error", e.message ?: "Erreur d'ouverture du sélecteur", null)
                         }
+                    }
+
+                    "writeDocument" -> {
+                        val location = call.argument<String>("location")
+                        val bytes = call.argument<ByteArray>("bytes")
+                        if (location.isNullOrEmpty() || bytes == null) {
+                            result.error("io_error", "Champs 'location'/'bytes' manquants", null)
+                            return@setMethodCallHandler
+                        }
+                        handleWriteDocument(location, bytes, result)
+                    }
+
+                    "readDocument" -> {
+                        val location = call.argument<String>("location")
+                        if (location.isNullOrEmpty()) {
+                            result.error("io_error", "Champ 'location' manquant", null)
+                            return@setMethodCallHandler
+                        }
+                        handleReadDocument(location, result)
                     }
 
                     "shareDocument" -> {

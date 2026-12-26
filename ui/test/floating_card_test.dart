@@ -143,11 +143,9 @@ void main() {
       expect(topOf('Règles'), lessThan(topOf('Grille')));
       expect(topOf('Grille'), lessThan(topOf('Repères')));
       expect(topOf('Repères'), lessThan(topOf('Magnétisme')));
-      expect(topOf('Magnétisme'), lessThan(topOf('Enregistrer (.pixelity)')));
-      expect(
-        topOf('Enregistrer (.pixelity)'),
-        lessThan(topOf('Exporter le document')),
-      );
+      expect(topOf('Magnétisme'), lessThan(topOf('Enregistrer')));
+      expect(topOf('Enregistrer'), lessThan(topOf('Exporter le document')));
+      expect(topOf('Enregistrer sous'), lessThan(topOf('Exporter le document')));
       expect(topOf('Exporter le document'), lessThan(topOf('Partager (PNG)')));
 
       await tester.tap(find.byKey(const ValueKey('plus-window-close')));

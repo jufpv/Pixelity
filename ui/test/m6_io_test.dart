@@ -19,15 +19,24 @@ class _FileCall {
   final String mimeType;
 }
 
+class _FileWriteCall {
+  const _FileWriteCall(this.location, this.bytes);
+  final String location;
+  final Uint8List bytes;
+}
+
 class _FakePlatformIo extends PlatformIo {
   String? storageDir;
   int storageDirCalls = 0;
   PickedDocument? picked;
   int pickCalls = 0;
-  String? saveResult = 'saved';
+  String? saveResult = 'content://saved';
+  bool writeResult = true;
   bool shareResult = true;
   final List<_FileCall> saves = [];
   final List<_FileCall> shares = [];
+  final List<_FileWriteCall> writes = [];
+  final Map<String, Uint8List> files = {};
 
   @override
   Future<String?> getStorageDir() async {
@@ -48,8 +57,23 @@ class _FakePlatformIo extends PlatformIo {
     required String mimeType,
   }) async {
     saves.add(_FileCall(name, bytes, mimeType));
+    if (saveResult != null) files[saveResult!] = bytes;
     return saveResult;
   }
+
+  @override
+  Future<bool> writeLocation({
+    required String location,
+    required Uint8List bytes,
+  }) async {
+    writes.add(_FileWriteCall(location, bytes));
+    if (!writeResult) return false;
+    files[location] = bytes;
+    return true;
+  }
+
+  @override
+  Future<Uint8List?> readLocation(String location) async => files[location];
 
   @override
   Future<bool> shareDocument({
@@ -186,6 +210,7 @@ void main() {
       fake.picked = PickedDocument(
         name: 'MonProjet.pixelity',
         bytes: Uint8List.fromList([0x50, 0x4B, 0x03, 0x04]),
+        location: 'content://documents/MonProjet.pixelity',
       );
       await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
@@ -217,6 +242,13 @@ void main() {
       expect(session.document?.name, 'Autre Projet');
       await tester.tap(find.byKey(const ValueKey('editor-back-button')));
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('unsaved-document-dialog')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('unsaved-discard')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DocumentsScreen), findsOneWidget);
 
       await tester.tap(
         find.byKey(const ValueKey('documents-recent-MonProjet')),
@@ -343,7 +375,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Enregistrer (.pixelity)'));
+      await tester.tap(find.text('Enregistrer'));
       await tester.pumpAndSettle();
 
       expect(session.saveNativeCalls, 1);
@@ -362,7 +394,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Enregistrer (.pixelity)'));
+      await tester.tap(find.text('Enregistrer'));
       await tester.pumpAndSettle();
 
       expect(fake.saves, hasLength(1));
@@ -377,14 +409,121 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
-      expect(find.text('Enregistrer (.pixelity)'), findsOneWidget);
+      expect(find.text('Enregistrer'), findsOneWidget);
+      expect(find.text('Enregistrer sous'), findsOneWidget);
       expect(find.text('Partager (PNG)'), findsOneWidget);
 
-      await tester.tap(find.text('Enregistrer (.pixelity)'));
+      await tester.tap(find.text('Enregistrer'));
       await tester.pumpAndSettle();
       expect(fake.saves, hasLength(1));
       expect(fake.saves.single.name, 'Painted Hills.pixelity');
     });
+
+    testWidgets(
+      'Enregistrer sous est désactivé pour un temporaire puis Enregistrer réécrit sans sélecteur',
+      (tester) async {
+        final session = _TrackingSession();
+        await _pumpEditor(tester, session);
+
+        await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<OutlinedButton>(
+                find.byKey(const ValueKey('more-save-as')),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.byKey(const ValueKey('more-save')));
+        await tester.pumpAndSettle();
+        expect(fake.saves, hasLength(1));
+        expect(session.document?.fileLocation, 'content://saved');
+        expect(session.document?.temporary, isFalse);
+
+        await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<OutlinedButton>(
+                find.byKey(const ValueKey('more-save-as')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        await tester.tap(find.byKey(const ValueKey('more-save')));
+        await tester.pumpAndSettle();
+        expect(fake.saves, hasLength(1));
+        expect(fake.writes, hasLength(1));
+        expect(fake.writes.single.location, 'content://saved');
+
+        fake.saveResult = 'content://saved-as';
+        await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('more-save-as')));
+        await tester.pumpAndSettle();
+        expect(fake.saves, hasLength(2));
+        expect(fake.writes, hasLength(1));
+        expect(session.document?.fileLocation, 'content://saved-as');
+      },
+    );
+
+    testWidgets(
+      'retour d\'un projet temporaire propose Enregistrer ou Supprimer',
+      (tester) async {
+        final session = _TrackingSession();
+        session.createDocument(
+          const NewDocumentSpec(
+            name: 'Brouillon',
+            width: 64,
+            height: 64,
+          ),
+        );
+        await _pumpEditor(tester, session);
+
+        await tester.tap(find.byKey(const ValueKey('editor-back-button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('unsaved-document-dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('unsaved-cancel')));
+        await tester.pumpAndSettle();
+        expect(session.document?.name, 'Brouillon');
+
+        await tester.tap(find.byKey(const ValueKey('editor-back-button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('unsaved-save')));
+        await tester.pumpAndSettle();
+        expect(fake.saves, hasLength(1));
+        expect(session.document?.fileLocation, 'content://saved');
+        expect(session.document?.temporary, isFalse);
+      },
+    );
+
+    testWidgets(
+      'supprimer un projet temporaire au retour le retire des récents',
+      (tester) async {
+        final session = _TrackingSession();
+        session.createDocument(
+          const NewDocumentSpec(
+            name: 'À supprimer',
+            width: 64,
+            height: 64,
+          ),
+        );
+        await _pumpEditor(tester, session);
+        await tester.tap(find.byKey(const ValueKey('editor-back-button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('unsaved-discard')));
+        await tester.pumpAndSettle();
+        expect(session.document, isNull);
+        expect(
+          session.recents.any((recent) => recent.name == 'À supprimer'),
+          isFalse,
+        );
+      },
+    );
 
     testWidgets('le raccourci Partager exporte en PNG puis partage', (
       tester,

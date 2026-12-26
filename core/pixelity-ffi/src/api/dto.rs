@@ -605,6 +605,10 @@ pub struct RecentDocumentDto {
     pub age: String,
     /// Graine de l'aperçu.
     pub seed: u32,
+    /// Emplacement système (URI/chemin), absent pour un projet temporaire.
+    pub location: Option<String>,
+    /// Vrai si le projet n'est pas encore enregistré dans le système.
+    pub temporary: bool,
 }
 
 /// Entrée de l'historique (annulation / rétablissement).
@@ -783,6 +787,8 @@ pub struct SessionSnapshotDto {
     pub layers: Vec<LayerDto>,
     /// Calque sélectionné (peut être absent).
     pub selected_layer: Option<String>,
+    /// Emplacement système du document courant (absent si temporaire).
+    pub document_location: Option<String>,
     /// Documents récents.
     pub recents: Vec<RecentDocumentDto>,
     /// Outil actif.

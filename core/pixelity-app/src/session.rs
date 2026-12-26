@@ -183,6 +183,8 @@ pub struct SessionSnapshot {
     /// Calque sélectionné : pointeur explicite, éventuellement absent ou
     /// obsolète (voir [`SessionSnapshot::effective_selected_layer`]).
     pub selected_layer: Option<String>,
+    /// Emplacement système du document courant (absent si temporaire).
+    pub document_location: Option<String>,
     /// Documents récents.
     pub recents: Vec<RecentDocument>,
     /// Outil actif.
@@ -411,6 +413,9 @@ struct SelectionCache {
 #[derive(Clone, Debug)]
 pub struct SessionState {
     document: Option<Document>,
+    /// Emplacement système du document courant (URI SAF ou chemin). `None`
+    /// désigne un projet temporaire non encore enregistré.
+    document_location: Option<String>,
     layers: Vec<Layer>,
     selected_layer: Option<String>,
     recents: Vec<RecentDocument>,
@@ -516,6 +521,7 @@ impl SessionState {
 
         let mut state = Self {
             document: Some(document),
+            document_location: None,
             layers,
             selected_layer: None,
             recents: Vec::new(),
@@ -1032,6 +1038,7 @@ impl SessionState {
             document: self.document.clone(),
             layers,
             selected_layer: self.selected_layer.clone(),
+            document_location: self.document_location.clone(),
             recents: self.recents.clone(),
             active_tool: self.active_tool.clone(),
             show_rulers: self.show_rulers,
@@ -1183,6 +1190,38 @@ impl SessionState {
                 if let Some(name) = recent_name {
                     self.recent_archives.insert(name, archive);
                 }
+                Ok(EventKind::Document)
+            }
+            C::SetDocumentLocation { location } => {
+                if let Some(document) = self.document.as_mut() {
+                    document.dirty = false;
+                }
+                self.document_location = location.clone();
+                if let Some(document) = self.document.clone() {
+                    let existing_seed = self
+                        .recents
+                        .iter()
+                        .find(|recent| recent.name == document.name)
+                        .map(|recent| recent.seed)
+                        .unwrap_or(document.seed);
+                    let size = document.size_label();
+                    self.record_recent(
+                        RecentDocument::new(document.name, size, "à l'instant", existing_seed)
+                            .with_location(location),
+                    );
+                }
+                Ok(EventKind::Document)
+            }
+            C::DiscardDocument => {
+                let temporary = self.document_location.is_none();
+                let name = self.document.as_ref().map(|document| document.name.clone());
+                if temporary {
+                    if let Some(name) = name {
+                        self.recents.retain(|recent| recent.name != name);
+                        self.recent_archives.remove(&name);
+                    }
+                }
+                self.close_document();
                 Ok(EventKind::Document)
             }
             C::CloseDocument => {
@@ -2276,6 +2315,7 @@ impl SessionState {
             .as_ref()
             .map(|document| document.name.clone());
         self.document = archive.document;
+        self.document_location = None;
         let mut layers = archive.layers;
         for layer in &mut layers {
             if let Some(vector) = layer.vector.as_mut() {
@@ -5593,6 +5633,7 @@ impl SessionState {
         // calque `l-1`.
         let seed = self.seq + 2;
         self.seq += 1;
+        self.document_location = None;
         self.document = Some(Document {
             name: spec.name.clone(),
             width: spec.width,
@@ -5706,6 +5747,9 @@ impl SessionState {
     /// Enregistre un projet en tête des récents (dédoublonné, limité à 20).
     fn record_recent(&mut self, recent: RecentDocument) {
         self.recents.retain(|item| item.name != recent.name);
+        if !recent.temporary {
+            self.recent_archives.remove(&recent.name);
+        }
         self.recents.insert(0, recent);
         self.recents.truncate(20);
         let names: std::collections::BTreeSet<String> =
@@ -5730,14 +5774,17 @@ impl SessionState {
     /// persistance disque et les miniatures).
     pub(crate) fn recent_entries(&mut self) -> Vec<RecentEntry> {
         let current_name = self.document.as_ref().map(|document| document.name.clone());
+        let current_temporary = self.document_location.is_none();
         let recents: Vec<RecentDocument> = self.recents.iter().take(20).cloned().collect();
         recents
             .into_iter()
             .map(|recent| {
                 let archive = if current_name.as_deref() == Some(recent.name.as_str()) {
-                    Some(self.to_archive())
-                } else {
+                    current_temporary.then(|| self.to_archive())
+                } else if recent.temporary {
                     self.recent_archives.get(&recent.name).cloned()
+                } else {
+                    None
                 };
                 (recent, archive)
             })
@@ -5745,8 +5792,13 @@ impl SessionState {
     }
 
     /// Mémorise l'état courant dans le cache des récents s'il s'agit d'un
-    /// projet réel (déjà suivi) ou d'un document modifié.
+    /// projet temporaire réel (déjà suivi) ou d'un document modifié. Les
+    /// projets enregistrés ne sont pas recopiés : seul leur emplacement est
+    /// conservé.
     fn remember_current_recent_archive(&mut self) {
+        if self.document_location.is_some() {
+            return;
+        }
         let Some(document) = self.document.as_ref() else {
             return;
         };
@@ -5758,9 +5810,9 @@ impl SessionState {
         self.recent_archives.insert(name, archive);
     }
 
-    /// Associe l'archive de l'état courant à un récent réel.
+    /// Associe l'archive de l'état courant à un récent temporaire réel.
     fn track_current_recent_archive(&mut self, name: &str) {
-        if self.document.is_some() {
+        if self.document.is_some() && self.document_location.is_none() {
             let archive = self.to_archive();
             self.recent_archives.insert(name.to_string(), archive);
         }
@@ -5770,9 +5822,11 @@ impl SessionState {
         self.remember_current_recent_archive();
         if let Some(archive) = self.recent_archives.get(&recent.name).cloned() {
             self.apply_archive(archive);
+            self.document_location = recent.location.clone();
             return;
         }
         let (width, height) = recent.dimensions();
+        self.document_location = recent.location.clone();
         self.document = Some(Document {
             name: recent.name.clone(),
             width,
@@ -5825,6 +5879,7 @@ impl SessionState {
 
     fn close_document(&mut self) {
         self.document = None;
+        self.document_location = None;
         self.layers.clear();
         self.applied.clear();
         self.controls.clear();

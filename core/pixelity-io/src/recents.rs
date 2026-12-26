@@ -1,6 +1,9 @@
-//! Persistance disque des projets récents (20 maximum) : index JSON et
-//! archives `.pixelity` réelles dans `<stockage>/recents/`. Les anciennes
-//! archives `recent-N.imgn` restent lisibles via l'index existant.
+//! Persistance disque des projets récents (20 maximum).
+//!
+//! Les projets enregistrés ne stockent que leur emplacement système (URI SAF
+//! ou chemin) dans `index.json`. Les projets temporaires non enregistrés
+//! conservent une archive de secours `.pixelity` dans `<stockage>/recents/`
+//! afin d'éviter toute perte et sont signalés comme temporaires.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -21,11 +24,23 @@ struct RecentIndexEntry {
     size: String,
     age: String,
     seed: u32,
-    file: String,
+    /// Emplacement système pour un projet enregistré.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    location: Option<String>,
+    /// Projet non encore enregistré dans le système de fichiers.
+    #[serde(default)]
+    temporary: bool,
+    /// Archive interne de secours pour un projet temporaire (ou ancien récent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
 }
 
-/// Charge les projets récents persistés : métadonnées et archives réelles.
-pub fn load_recent_projects(storage_dir: &Path) -> Vec<(RecentDocument, SessionArchive)> {
+/// Charge les projets récents persistés.
+///
+/// Les entrées enregistrées ne portent que leur emplacement système (`None`
+/// côté archive) ; les entrées temporaires relisent leur archive de secours
+/// interne quand elle est valide.
+pub fn load_recent_projects(storage_dir: &Path) -> Vec<(RecentDocument, Option<SessionArchive>)> {
     let recents_dir = storage_dir.join("recents");
     let Ok(index_bytes) = std::fs::read(recents_dir.join("index.json")) else {
         return Vec::new();
@@ -35,7 +50,19 @@ pub fn load_recent_projects(storage_dir: &Path) -> Vec<(RecentDocument, SessionA
     };
     let mut loaded = Vec::new();
     for entry in entries.into_iter().take(MAX_RECENT_PROJECTS) {
-        let Ok(bytes) = std::fs::read(recents_dir.join(&entry.file)) else {
+        let saved = entry.location.is_some() && !entry.temporary;
+        let recent = RecentDocument::new(entry.name, entry.size, entry.age, entry.seed)
+            .with_location(entry.location.clone());
+        if saved {
+            // Les récents enregistrés ouvrent directement le fichier système :
+            // aucune copie locale n'est conservée dans l'index.
+            loaded.push((recent, None));
+            continue;
+        }
+        let Some(file) = entry.file.as_deref() else {
+            continue;
+        };
+        let Ok(bytes) = std::fs::read(recents_dir.join(file)) else {
             continue;
         };
         let Ok(archive) = read_pixelity(&bytes) else {
@@ -44,21 +71,20 @@ pub fn load_recent_projects(storage_dir: &Path) -> Vec<(RecentDocument, SessionA
         let Some(document) = archive.document.as_ref() else {
             continue;
         };
-        if document.name != entry.name {
+        if document.name != recent.name {
             continue;
         }
-        loaded.push((
-            RecentDocument::new(entry.name, entry.size, entry.age, entry.seed),
-            archive,
-        ));
+        loaded.push((recent, Some(archive)));
     }
     loaded
 }
 
-/// Écrit l'index et les archives des projets récents (20 entrées au plus).
+/// Écrit l'index et les archives de secours des projets temporaires
+/// (20 entrées au plus). Les projets enregistrés ne sont référencés que par
+/// leur emplacement système.
 pub fn save_recent_projects(
     storage_dir: &Path,
-    entries: &[(RecentDocument, SessionArchive)],
+    entries: &[(RecentDocument, Option<SessionArchive>)],
 ) -> IoResult<()> {
     let recents_dir = storage_dir.join("recents");
     std::fs::create_dir_all(&recents_dir).map_err(|error| {
@@ -70,14 +96,25 @@ pub fn save_recent_projects(
     let mut index = Vec::new();
     let mut written = BTreeSet::new();
     for (recent, archive) in entries.iter().take(MAX_RECENT_PROJECTS) {
-        let file = format!("recent-{}.{PIXELITY_EXTENSION}", index.len());
-        write_pixelity_file(&recents_dir.join(&file), archive)?;
-        written.insert(file.clone());
+        let saved = recent.location.is_some() && !recent.temporary;
+        let file = if saved {
+            None
+        } else {
+            let Some(archive) = archive.as_ref() else {
+                continue;
+            };
+            let file = format!("recent-{}.{PIXELITY_EXTENSION}", index.len());
+            write_pixelity_file(&recents_dir.join(&file), archive)?;
+            written.insert(file.clone());
+            Some(file)
+        };
         index.push(RecentIndexEntry {
             name: recent.name.clone(),
             size: recent.size.clone(),
             age: recent.age.clone(),
             seed: recent.seed,
+            location: recent.location.clone(),
+            temporary: recent.temporary,
             file,
         });
     }

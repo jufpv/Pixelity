@@ -74,6 +74,7 @@ class _EditorScreenState extends State<EditorScreen> {
   final ValueNotifier<bool> _canvasReady = ValueNotifier<bool>(false);
   bool _canvasLoading = false;
   bool _documentReady = false;
+  bool _backDialogOpen = false;
   String _lastActiveToolId = '';
 
   static const double _headerRowHeight = 48;
@@ -120,10 +121,72 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _loadInitialRecent(RecentDocument recent) async {
-    await session.openRecentAsync(recent);
+    try {
+      await session.openRecentAsync(recent);
+    } catch (_) {
+      if (!mounted) return;
+      showToast(
+        context,
+        AppStrings.forLanguage(
+          session.language,
+        ).format('recentMissing', {'name': recent.name}),
+      );
+      Navigator.of(context).maybePop();
+      return;
+    }
     if (!mounted) return;
     _documentReady = true;
     _maybeFinishCanvasLoading();
+  }
+
+  Future<void> _handleBack(BuildContext context) async {
+    final document = session.document;
+    if (document == null || !document.temporary) {
+      Navigator.of(context).pop();
+      return;
+    }
+    if (_backDialogOpen) return;
+    _backDialogOpen = true;
+    final l10n = AppStrings.forLanguage(session.language);
+    final action = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('unsaved-document-dialog'),
+        title: Text(l10n.t('unsavedTitle')),
+        content: Text(l10n.t('unsavedMessage')),
+        actions: [
+          TextButton(
+            key: const ValueKey('unsaved-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop('cancel'),
+            child: Text(l10n.t('cancel')),
+          ),
+          TextButton(
+            key: const ValueKey('unsaved-discard'),
+            onPressed: () => Navigator.of(dialogContext).pop('discard'),
+            child: Text(l10n.t('unsavedDiscard')),
+          ),
+          FilledButton(
+            key: const ValueKey('unsaved-save'),
+            onPressed: () => Navigator.of(dialogContext).pop('save'),
+            child: Text(l10n.t('unsavedSave')),
+          ),
+        ],
+      ),
+    );
+    _backDialogOpen = false;
+    if (!mounted || !context.mounted) return;
+    if (action == 'discard') {
+      await session.discardDocument();
+      if (mounted && context.mounted) {
+        Navigator.of(context).pop();
+      }
+    } else if (action == 'save') {
+      final saved = await _saveNative(context, saveAs: false);
+      if (saved && mounted && context.mounted) {
+        Navigator.of(context).pop();
+      }
+    }
   }
 
   void _onCanvasReadyChanged() {
@@ -506,7 +569,7 @@ class _EditorScreenState extends State<EditorScreen> {
                             icon: Icons.arrow_back,
                             tooltip: l10n.t('backToDocuments'),
                             active: false,
-                            onTap: () => Navigator.of(context).maybePop(),
+                            onTap: () => _handleBack(context),
                           ),
                         ),
                       ),
@@ -736,17 +799,23 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
 
-    return AppStringsScope(
-      strings: l10n,
-      child: CallbackShortcuts(
-        bindings: _keyboardShortcuts(),
-        child: Focus(
-          autofocus: true,
-          // Toutes les pilules de l'éditeur partagent un même BackdropGroup :
-          // leur flou d'arrière-plan est capturé et calculé une seule fois.
-          // Les panneaux et les fenêtres flottantes n'optent pas dans ce
-          // groupe et conservent leur propre flou.
-          child: BackdropGroup(backdropKey: _backdropKey, child: scaffold),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_handleBack(context));
+      },
+      child: AppStringsScope(
+        strings: l10n,
+        child: CallbackShortcuts(
+          bindings: _keyboardShortcuts(),
+          child: Focus(
+            autofocus: true,
+            // Toutes les pilules de l'éditeur partagent un même BackdropGroup :
+            // leur flou d'arrière-plan est capturé et calculé une seule fois.
+            // Les panneaux et les fenêtres flottantes n'optent pas dans ce
+            // groupe et conservent leur propre flou.
+            child: BackdropGroup(backdropKey: _backdropKey, child: scaffold),
+          ),
         ),
       ),
     );
@@ -824,7 +893,10 @@ class _EditorScreenState extends State<EditorScreen> {
         _export(context);
       case 'Enregistrer':
         _closePanel();
-        _saveNative(context);
+        unawaited(_saveNative(context, saveAs: false));
+      case 'Enregistrer sous':
+        _closePanel();
+        unawaited(_saveNative(context, saveAs: true));
       case 'Partager':
         _closePanel();
         _sharePng(context);
@@ -854,31 +926,60 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _export(BuildContext context) =>
       showExportSheet(context, session);
 
-  /// Sérialise le document au format natif et ouvre l'enregistrement natif.
-  Future<void> _saveNative(BuildContext context) async {
+  /// Sérialise le document au format natif.
+  ///
+  /// - `saveAs == false` : écrit à l'emplacement existant si le projet est
+  ///   enregistré, sinon demande un emplacement système.
+  /// - `saveAs == true` : demande toujours un nouvel emplacement (désactivé
+  ///   pour un projet temporaire).
+  Future<bool> _saveNative(
+    BuildContext context, {
+    required bool saveAs,
+  }) async {
     final l10n = AppStrings.of(context);
+    final document = session.document;
+    final existingLocation = document?.fileLocation;
+    if (saveAs && existingLocation == null) return false;
     try {
       final bytes = await session.saveNativeDocument();
-      if (!context.mounted) return;
+      if (!context.mounted) return false;
       if (bytes == null) {
         showToast(context, l10n.t('saveImpossible'));
-        return;
+        return false;
       }
-      final name = '${session.document?.name ?? 'document'}.pixelity';
-      final saved = await PlatformIo.instance.saveDocument(
+      if (!saveAs && existingLocation != null) {
+        final written = await PlatformIo.instance.writeLocation(
+          location: existingLocation,
+          bytes: bytes,
+        );
+        if (!context.mounted) return false;
+        if (!written) {
+          showToast(context, l10n.t('saveLocationFailed'));
+          return false;
+        }
+        await session.setDocumentLocation(existingLocation);
+        if (context.mounted) showToast(context, l10n.t('savedOk'));
+        return true;
+      }
+      final name = '${document?.name ?? 'document'}.pixelity';
+      final location = await PlatformIo.instance.saveDocument(
         name: name,
         bytes: bytes,
         mimeType: 'application/x-pixelity',
       );
-      if (!context.mounted) return;
-      showToast(
-        context,
-        saved == null ? l10n.t('saveCancelled') : l10n.t('savedOk'),
-      );
+      if (!context.mounted) return false;
+      if (location == null) {
+        showToast(context, l10n.t('saveCancelled'));
+        return false;
+      }
+      await session.setDocumentLocation(location);
+      if (context.mounted) showToast(context, l10n.t('savedOk'));
+      return true;
     } catch (error) {
       if (context.mounted) {
         showToast(context, l10n.format('saveError', {'error': '$error'}));
       }
+      return false;
     }
   }
 
@@ -1437,10 +1538,39 @@ class _MorePanel extends StatelessWidget {
           onTap: () => onSelect('Magnétisme'),
         ),
         const Divider(height: 1),
-        ActionRow(
-          label: strings.t('moreSave'),
-          icon: Icons.save_outlined,
-          onTap: () => onSelect('Enregistrer'),
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: Gaps.m,
+            vertical: Gaps.xs,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('more-save'),
+                  onPressed: () => onSelect('Enregistrer'),
+                  icon: const Icon(Icons.save_outlined, size: 16),
+                  label: Text(strings.t('moreSave')),
+                ),
+              ),
+              const SizedBox(width: Gaps.s),
+              Expanded(
+                child: Tooltip(
+                  message: session.document?.temporary ?? true
+                      ? strings.t('moreSaveAsTemporaryHint')
+                      : strings.t('moreSaveAs'),
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('more-save-as'),
+                    onPressed: (session.document?.temporary ?? true)
+                        ? null
+                        : () => onSelect('Enregistrer sous'),
+                    icon: const Icon(Icons.save_as_outlined, size: 16),
+                    label: Text(strings.t('moreSaveAs')),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
         ActionRow(
           label: strings.t('moreExport'),

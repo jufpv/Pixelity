@@ -93,6 +93,14 @@ Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvri
 
 ## Notes
 
+- **Fichiers et SAF** : l'ouverture et la création de documents passent par
+  `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT` avec conservation de la
+  permission persistante (`takePersistableUriPermission`). Un projet enregistré
+  conserve son URI système et « Enregistrer » réécrit directement ce fichier ;
+  « Enregistrer sous » redemande toujours un emplacement (désactivé pour un
+  projet temporaire). Les récents enregistrés ne contiennent que leur
+  emplacement ; les projets non enregistrés restent dans le stockage interne
+  avec un avertissement et sont supprimés des récents s'ils sont abandonnés.
 - `flutter build apk` produit un build **release** optimisé (Icônes Material tree-shakées).
 - Pas encore de R8/minification (`isMinifyEnabled = false`) : à activer quand le code Kotlin/Dart
   sera stabilisé, en testant les réflexions des plugins.

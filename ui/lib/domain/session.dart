@@ -82,10 +82,17 @@ abstract class PixelitySession extends ChangeNotifier {
 
   /// Ouvre un document récent et attend que l'état de session soit publié.
   ///
-  /// Le double local reste synchrone ; la session Rust sérialise la commande
-  /// et aligne son cache avant de compléter, ce qui permet à l'éditeur de
-  /// masquer le canevas pendant le chargement.
+  /// Un récent enregistré est relu depuis son emplacement système ; un récent
+  /// temporaire est restauré depuis le stockage interne.
   Future<void> openRecentAsync(RecentDocument recent);
+
+  /// Associe le document courant à un emplacement système (`null` pour un
+  /// projet temporaire non enregistré) et met à jour les récents.
+  Future<void> setDocumentLocation(String? location);
+
+  /// Ferme le document courant et supprime son entrée récente s'il est
+  /// temporaire.
+  Future<void> discardDocument();
 
   void closeDocument();
 
@@ -1012,6 +1019,12 @@ abstract class PixelitySessionBase extends PixelitySession {
   Future<void> openRecentAsync(RecentDocument recent) async {
     openRecent(recent);
   }
+
+  @override
+  Future<void> setDocumentLocation(String? location) async {}
+
+  @override
+  Future<void> discardDocument() async => closeDocument();
 
   @override
   void closeDocument();

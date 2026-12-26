@@ -18,8 +18,8 @@ Chaque ligne décrit une **capacité fonctionnelle**, pas une interface à copie
 | ID | Fonction | Cible | Prio | Notes |
 |---|---|---|---|---|
 | DOC-01 | Nouveau document (taille, résolution, profil, fond) | Android | MVP | presets sociaux/impression en V1 |
-| DOC-02 | Ouvrir une image ou un document | Android | MVP | SAF, contenu partagé |
-| DOC-03 | Enregistrer / enregistrer sous | Android | MVP | format natif `.pixelity` (schéma `1.0` hérité de `.imgn`, conteneur ZIP versionné) ; `.imgn` legacy lu et converti par le convertisseur factice `.imgn` → `.pixelity` (sans transformation pixel) |
+| DOC-02 | Ouvrir une image ou un document | Android | MVP | SAF, contenu partagé ; récents enregistrés associés à leur URI/emplacement système et relus depuis le file system, projets temporaires conservés dans le stockage interne avec avertissement |
+| DOC-03 | Enregistrer / enregistrer sous | Android | MVP | format natif `.pixelity` (schéma `1.0` hérité de `.imgn`, conteneur ZIP versionné) ; `.imgn` legacy lu et converti par le convertisseur factice `.imgn` → `.pixelity` (sans transformation pixel) ; Enregistrer demande un emplacement pour un projet temporaire puis réécrit directement l'URI SAF existante ; Enregistrer sous est désactivé tant que le projet est temporaire ; retour d'un projet temporaire avec confirmation Enregistrer / Supprimer |
 | DOC-04 | Autosave et reprise après crash | Android | V1 | journal WAL `autosave.pixelity.wal` (repli lecture `autosave.imgn.wal`) |
 | DOC-05 | Modèles et mockups | Android | V2 | modèles propres |
 | DOC-06 | Édition depuis une galerie externe | Android | V2 | intent `ACTION_EDIT` |

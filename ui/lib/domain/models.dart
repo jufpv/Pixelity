@@ -1519,6 +1519,7 @@ class PixelityDocument {
     this.bitDepth = 8,
     this.dirty = false,
     this.seed = 1,
+    this.fileLocation,
   });
 
   String name;
@@ -1529,6 +1530,13 @@ class PixelityDocument {
   final int bitDepth;
   bool dirty;
   final int seed;
+
+  /// URI SAF ou chemin système du fichier `.pixelity` enregistré. Nul tant
+  /// que le projet est temporaire et conservé dans le stockage interne.
+  String? fileLocation;
+
+  /// Vrai si le projet n'est pas encore enregistré dans le système de fichiers.
+  bool get temporary => fileLocation == null;
 
   String get sizeLabel => '$width × $height px';
 }
@@ -1636,9 +1644,22 @@ class ExportPreset {
 }
 
 class RecentDocument {
-  const RecentDocument(this.name, this.size, this.age, this.seed);
+  const RecentDocument(
+    this.name,
+    this.size,
+    this.age,
+    this.seed, {
+    this.location,
+    this.temporary = true,
+  });
   final String name;
   final String size;
   final String age;
   final int seed;
+
+  /// URI SAF ou chemin système pour un projet enregistré.
+  final String? location;
+
+  /// Vrai pour un projet temporaire conservé dans le stockage interne.
+  final bool temporary;
 }

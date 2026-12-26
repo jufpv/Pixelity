@@ -189,12 +189,29 @@ fn recents_ecrivent_en_pixelity_et_lisent_les_anciens_fichiers() {
     let archive = sample_archive();
     let recent = RecentDocument::new("Projet Pixelity", "32 × 24 px", "à l'instant", 7);
 
-    save_recent_projects(&dir, &[(recent.clone(), archive.clone())]).unwrap();
+    save_recent_projects(&dir, &[(recent.clone(), Some(archive.clone()))]).unwrap();
     assert!(dir.join("recents/recent-0.pixelity").exists());
     let loaded = load_recent_projects(&dir);
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].0.name, "Projet Pixelity");
-    assert_eq!(loaded[0].1, archive);
+    assert!(loaded[0].0.temporary);
+    assert_eq!(loaded[0].1, Some(archive.clone()));
+
+    // Un projet enregistré ne stocke que son emplacement système.
+    let saved = RecentDocument::saved(
+        "Projet enregistré",
+        "32 × 24 px",
+        "à l'instant",
+        8,
+        "content://documents/42",
+    );
+    save_recent_projects(&dir, &[(saved.clone(), None)]).unwrap();
+    assert!(!dir.join("recents/recent-0.pixelity").exists());
+    let loaded = load_recent_projects(&dir);
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].0, saved);
+    assert!(loaded[0].1.is_none());
+    save_recent_projects(&dir, &[(recent.clone(), Some(archive.clone()))]).unwrap();
 
     // Ancien index pointant vers `recent-0.imgn` : toujours chargé.
     let legacy_dir = temp_dir("recents-legacy").join("storage");
@@ -215,7 +232,7 @@ fn recents_ecrivent_en_pixelity_et_lisent_les_anciens_fichiers() {
     .unwrap();
     let loaded = load_recent_projects(&legacy_dir);
     assert_eq!(loaded.len(), 1);
-    assert_eq!(loaded[0].1, archive);
+    assert_eq!(loaded[0].1, Some(archive));
 
     fs::remove_dir_all(&dir).unwrap();
     fs::remove_dir_all(legacy_dir.parent().unwrap()).unwrap();

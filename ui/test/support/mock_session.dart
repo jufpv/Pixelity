@@ -563,6 +563,7 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
         bitDepth: doc.bitDepth,
         dirty: doc.dirty,
         seed: doc.seed,
+        fileLocation: doc.fileLocation,
       );
 
   static PixelityLayer _cloneLayer(PixelityLayer layer) => PixelityLayer(
@@ -617,8 +618,16 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
     final snapshot = _recentSnapshots[recent.name];
     if (snapshot != null) {
       _restoreRecentSnapshot(snapshot);
+      _document!.fileLocation = recent.location;
       _recordRecent(
-        RecentDocument(recent.name, recent.size, 'à l\'instant', recent.seed),
+        RecentDocument(
+          recent.name,
+          recent.size,
+          'à l\'instant',
+          recent.seed,
+          location: recent.location,
+          temporary: recent.location == null,
+        ),
       );
       _activeToolId = 'hand';
       _history
@@ -641,6 +650,7 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
       width: w,
       height: h,
       seed: recent.seed,
+      fileLocation: recent.location,
     );
     _layers
       ..clear()
@@ -671,6 +681,46 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
     _effectStates
       ..clear()
       ..add(_captureEffects());
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setDocumentLocation(String? location) async {
+    final doc = _document;
+    if (doc == null) return;
+    doc.fileLocation = location;
+    doc.dirty = false;
+    final existing = _recents.where((item) => item.name == doc.name);
+    _recordRecent(
+      RecentDocument(
+        doc.name,
+        doc.sizeLabel,
+        'à l\'instant',
+        existing.isEmpty ? doc.seed : existing.first.seed,
+        location: location,
+        temporary: location == null,
+      ),
+    );
+    _recentSnapshots[doc.name] = _captureRecentSnapshot();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> discardDocument() async {
+    final doc = _document;
+    if (doc != null && doc.temporary) {
+      _recents.removeWhere((item) => item.name == doc.name);
+      _recentSnapshots.remove(doc.name);
+    }
+    _document = null;
+    _layers.clear();
+    _applied.clear();
+    _values.clear();
+    clearLayerSelectionGroup();
+    _selectedLayerId = null;
+    _history.clear();
+    _effectStates.clear();
+    _historyIndex = -1;
     notifyListeners();
   }
 
@@ -3008,6 +3058,7 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
       bitDepth: doc.bitDepth,
       dirty: true,
       seed: doc.seed,
+      fileLocation: doc.fileLocation,
     );
     final oldSubtitle = '${doc.width} × ${doc.height} px';
     for (final layer in _layers) {
@@ -3254,6 +3305,7 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
       bitDepth: doc.bitDepth,
       dirty: true,
       seed: doc.seed,
+      fileLocation: doc.fileLocation,
     );
     _crop = null;
     for (final layer in _layers) {

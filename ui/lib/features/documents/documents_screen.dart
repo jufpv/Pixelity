@@ -41,7 +41,10 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       ..write('|')
       ..write(s.usesRustCore ? 1 : 0);
     for (final recent in s.recents) {
-      buffer.write('|${recent.name}:${recent.size}:${recent.age}:${recent.seed}');
+      buffer.write(
+        '|${recent.name}:${recent.size}:${recent.age}:${recent.seed}:'
+        '${recent.location}:${recent.temporary}',
+      );
     }
     return buffer.toString();
   }
@@ -269,6 +272,11 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       name: picked.name,
       allowPsdDestructive: allowPsdDestructive,
     );
+    if (opened &&
+        picked.location != null &&
+        _isNativeArchiveName(picked.name)) {
+      await session.setDocumentLocation(picked.location);
+    }
     if (!context.mounted) return;
     if (!opened) {
       showToast(context, l10n.format('importFailed', {'name': picked.name}));
@@ -282,6 +290,11 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     showToast(context, l10n.format('imported', {'name': picked.name}));
     _openEditor(context, waitForCanvasFrame: true);
   }
+}
+
+bool _isNativeArchiveName(String name) {
+  final lower = name.trim().toLowerCase();
+  return lower.endsWith('.pixelity') || lower.endsWith('.imgn');
 }
 
 bool _looksLikePsdNameOrBytes(String name, Uint8List bytes) {
@@ -966,6 +979,35 @@ class _RecentRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (recent.temporary) ...[
+                      const SizedBox(height: 3),
+                      Row(
+                        key: ValueKey(
+                          'documents-recent-warning-${recent.name}',
+                        ),
+                        children: [
+                          const Icon(
+                            Icons.warning_amber_rounded,
+                            size: 12,
+                            color: Pal.warn,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              AppStrings.of(context).t('recentTemporaryWarning'),
+                              style: const TextStyle(
+                                fontFamily: UiFont.family,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: Pal.warn,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1003,7 +1045,9 @@ class _RecentThumbnailState extends State<_RecentThumbnail> {
     if (oldWidget.session != widget.session ||
         oldWidget.recent.name != widget.recent.name ||
         oldWidget.recent.size != widget.recent.size ||
-        oldWidget.recent.age != widget.recent.age) {
+        oldWidget.recent.age != widget.recent.age ||
+        oldWidget.recent.location != widget.recent.location ||
+        oldWidget.recent.temporary != widget.recent.temporary) {
       _load();
     }
   }

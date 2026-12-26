@@ -12,6 +12,7 @@ import '../src/rust/api/dto.dart' as ffi;
 import '../src/rust/api/engine.dart' as ffi;
 import 'frame_compare.dart';
 import 'frame_transport.dart';
+import 'platform_io.dart';
 import 'session_icons.dart';
 
 /// Implémentation de [PixelitySession] adossée au cœur Rust via
@@ -446,6 +447,8 @@ class FfiSession extends PixelitySessionBase {
         size: recent.size,
         age: recent.age,
         seed: recent.seed,
+        location: recent.location,
+        temporary: recent.temporary,
       );
 
   @override
@@ -455,7 +458,47 @@ class FfiSession extends PixelitySessionBase {
   @override
   Future<void> openRecentAsync(RecentDocument recent) async {
     if (_disposed) return;
+    final location = recent.location;
+    if (location != null && !recent.temporary) {
+      final opened = await _enqueueResult<bool>(
+        () async {
+          final bytes = await PlatformIo.instance.readLocation(location);
+          if (bytes == null || bytes.isEmpty) {
+            throw StateError('Fichier récent introuvable ou illisible.');
+          }
+          await _handle.openDocumentBytesWithImportPolicy(
+            bytes: bytes,
+            fileName: '${recent.name}.pixelity',
+            policy: 'visual',
+            allowDestructive: true,
+          );
+          await _handle.setDocumentLocation(location: location);
+          _syncSnapshot();
+          return true;
+        },
+        fallback: false,
+        actionLabel: 'Ouverture récente',
+      );
+      if (!opened) {
+        throw StateError('Fichier récent introuvable ou illisible.');
+      }
+      return;
+    }
     await _enqueue(() => _handle.openRecent(recent: _recentDto(recent)));
+    if (!_disposed) _syncSnapshot();
+  }
+
+  @override
+  Future<void> setDocumentLocation(String? location) async {
+    if (_disposed) return;
+    await _enqueue(() => _handle.setDocumentLocation(location: location));
+    if (!_disposed) _syncSnapshot();
+  }
+
+  @override
+  Future<void> discardDocument() async {
+    if (_disposed) return;
+    await _enqueue(_handle.discardDocument);
     if (!_disposed) _syncSnapshot();
   }
 
@@ -647,6 +690,29 @@ class FfiSession extends PixelitySessionBase {
   Future<Uint8List?> recentThumbnail(String name, {int size = 128}) async {
     if (_disposed) return null;
     try {
+      RecentDocument? recent;
+      for (final item in recents) {
+        if (item.name == name) {
+          recent = item;
+          break;
+        }
+      }
+      final location = recent?.location;
+      if (location != null && !recent!.temporary) {
+        final bytes = await PlatformIo.instance.readLocation(location);
+        if (bytes == null || bytes.isEmpty) return null;
+        return await _enqueueResult<Uint8List?>(
+          () async {
+            final data = await _handle.archiveThumbnail(
+              bytes: bytes,
+              size: size,
+            );
+            return data.isEmpty ? null : data;
+          },
+          fallback: null,
+          actionLabel: 'Vignette récente',
+        );
+      }
       final bytes = await _enqueueResult<Uint8List?>(
         () async {
           final data = await _handle.recentThumbnail(name: name, size: size);
@@ -2926,6 +2992,7 @@ class _SessionViewCache {
           bitDepth: document.bitDepth,
           dirty: document.dirty,
           seed: document.seed,
+          fileLocation: snapshot.documentLocation,
         );
       }
     }
@@ -2967,8 +3034,14 @@ class _SessionViewCache {
 
   List<RecentDocument> get recents => _recents ??= List.unmodifiable(
     snapshot.recents.map(
-      (recent) =>
-          RecentDocument(recent.name, recent.size, recent.age, recent.seed),
+      (recent) => RecentDocument(
+        recent.name,
+        recent.size,
+        recent.age,
+        recent.seed,
+        location: recent.location,
+        temporary: recent.temporary,
+      ),
     ),
   );
 

@@ -98,4 +98,40 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('un projet temporaire affiche un avertissement jusqu\'à sauvegarde', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 900);
+    addTearDown(tester.view.reset);
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Brouillon', width: 200, height: 100),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: DocumentsScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('documents-recent-warning-Brouillon')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Non enregistré — sauvegardez pour éviter une perte'),
+      findsOneWidget,
+    );
+
+    await session.setDocumentLocation('content://documents/Brouillon.pixelity');
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('documents-recent-warning-Brouillon')),
+      findsNothing,
+    );
+  });
 }

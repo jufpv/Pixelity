@@ -18,8 +18,8 @@ use pixelity_app::{
     SessionState,
 };
 use pixelity_core::{
-    Affine, BooleanOp, ColorProfile, DocModel, ExportSettings, FillRule, RecentDocument, Rect,
-    Rgba8, TextData, TileGrid, VectorData, VectorPath,
+    Affine, BooleanOp, ColorProfile, DocModel, ExportSettings, FillRule, Rect, Rgba8, TextData,
+    TileGrid, VectorData, VectorPath,
 };
 use pixelity_io::{EncodeOptions, ImageFormat, LegacyImgnToPixelityConverter, WalJournal};
 
@@ -1407,11 +1407,7 @@ impl SessionHandle {
             };
             actor.recent_entries().map_err(PixelityError::from)?
         };
-        let projects: Vec<(RecentDocument, SessionArchive)> = entries
-            .into_iter()
-            .filter_map(|(recent, archive)| archive.map(|archive| (recent, archive)))
-            .collect();
-        pixelity_io::save_recent_projects(&directory, &projects).map_err(PixelityError::from)
+        pixelity_io::save_recent_projects(&directory, &entries).map_err(PixelityError::from)
     }
 
     /// Restaure les projets récents persistés dans la session.
@@ -1431,7 +1427,9 @@ impl SessionHandle {
         let mut recents = Vec::with_capacity(loaded.len());
         let mut archives = BTreeMap::new();
         for (recent, archive) in loaded {
-            archives.insert(recent.name.clone(), archive);
+            if let Some(archive) = archive {
+                archives.insert(recent.name.clone(), archive);
+            }
             recents.push(recent);
         }
         self.dispatch(SessionCommand::RestoreRecents { recents, archives })
@@ -1611,6 +1609,22 @@ impl SessionHandle {
         let Some(archive) = archive else {
             return Ok(Vec::new());
         };
+        self.render_archive_thumbnail(&archive, size)
+    }
+
+    /// Rend une vignette PNG carrée depuis les octets d'une archive
+    /// `.pixelity` enregistrée dans le système de fichiers.
+    pub fn archive_thumbnail(&self, bytes: Vec<u8>, size: u32) -> Result<Vec<u8>, PixelityError> {
+        let size = size.clamp(8, 256);
+        let archive = pixelity_io::read_pixelity(&bytes).map_err(PixelityError::from)?;
+        self.render_archive_thumbnail(&archive, size)
+    }
+
+    fn render_archive_thumbnail(
+        &self,
+        archive: &SessionArchive,
+        size: u32,
+    ) -> Result<Vec<u8>, PixelityError> {
         let Some(document) = archive.document.as_ref() else {
             return Ok(Vec::new());
         };
@@ -2059,6 +2073,21 @@ impl SessionHandle {
     /// Ouvre un document récent.
     pub fn open_recent(&self, recent: RecentDocumentDto) -> Result<(), PixelityError> {
         self.dispatch(SessionCommand::OpenRecent(recent.into()))?;
+        let _ = self.persist_recents();
+        Ok(())
+    }
+
+    /// Associe le document courant à un emplacement système (`Some`) ou le
+    /// marque comme projet temporaire non enregistré (`None`).
+    pub fn set_document_location(&self, location: Option<String>) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::SetDocumentLocation { location })?;
+        let _ = self.persist_recents();
+        Ok(())
+    }
+
+    /// Ferme le document courant et retire un projet temporaire des récents.
+    pub fn discard_document(&self) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::DiscardDocument)?;
         let _ = self.persist_recents();
         Ok(())
     }
@@ -4552,6 +4581,8 @@ mod tests {
                 size: project.size,
                 age: project.age,
                 seed: project.seed,
+                location: project.location,
+                temporary: project.temporary,
             })
             .expect("réouverture");
         assert_eq!(
@@ -4560,6 +4591,57 @@ mod tests {
         );
 
         restored.shutdown();
+        handle.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recent_enregistre_ne_stocke_que_emplacement_et_supprime_temporaire() {
+        let dir = std::env::temp_dir().join(format!(
+            "pixelity-recents-location-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dossier temporaire");
+        let handle = create_session().expect("session");
+        handle
+            .set_storage_dir(dir.to_string_lossy().to_string())
+            .expect("stockage");
+        small_document(&handle, "Temporaire", 16, 16);
+        assert_eq!(handle.snapshot().document_location, None);
+        assert!(handle.snapshot().recents[0].temporary);
+        assert!(handle.snapshot().recents[0].location.is_none());
+        assert!(dir.join("recents/recent-0.pixelity").exists());
+
+        let location = "content://documents/Temporaire.pixelity".to_string();
+        handle
+            .set_document_location(Some(location.clone()))
+            .expect("emplacement");
+        let snapshot = handle.snapshot();
+        assert_eq!(
+            snapshot.document_location.as_deref(),
+            Some(location.as_str())
+        );
+        assert_eq!(
+            snapshot.recents[0].location.as_deref(),
+            Some(location.as_str())
+        );
+        assert!(!snapshot.recents[0].temporary);
+        let index =
+            std::fs::read_to_string(dir.join("recents/index.json")).expect("index des récents");
+        assert!(index.contains(&location));
+        assert!(!index.contains("recent-0.pixelity"));
+        assert!(!dir.join("recents/recent-0.pixelity").exists());
+
+        small_document(&handle, "À supprimer", 16, 16);
+        assert!(handle.snapshot().recents[0].temporary);
+        handle.discard_document().expect("suppression");
+        let snapshot = handle.snapshot();
+        assert!(snapshot.document.is_none());
+        assert!(!snapshot
+            .recents
+            .iter()
+            .any(|recent| recent.name == "À supprimer"));
         handle.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -94,10 +94,17 @@ pub struct RecentDocument {
     pub age: String,
     /// Graine de l'aperçu.
     pub seed: u32,
+    /// Emplacement système du fichier (URI SAF ou chemin), absent pour un
+    /// projet temporaire non enregistré.
+    pub location: Option<String>,
+    /// Vrai si le projet n'a pas encore été enregistré dans le système de
+    /// fichiers ; il reste conservé dans le stockage interne avec un
+    /// avertissement dans la liste des récents.
+    pub temporary: bool,
 }
 
 impl RecentDocument {
-    /// Construit une entrée récente.
+    /// Construit une entrée récente temporaire (sans emplacement système).
     pub fn new(
         name: impl Into<String>,
         size: impl Into<String>,
@@ -109,7 +116,27 @@ impl RecentDocument {
             size: size.into(),
             age: age.into(),
             seed,
+            location: None,
+            temporary: true,
         }
+    }
+
+    /// Associe un emplacement système à l'entrée et la marque comme enregistrée.
+    pub fn with_location(mut self, location: Option<String>) -> Self {
+        self.temporary = location.is_none();
+        self.location = location;
+        self
+    }
+
+    /// Construit une entrée récente enregistrée à un emplacement système.
+    pub fn saved(
+        name: impl Into<String>,
+        size: impl Into<String>,
+        age: impl Into<String>,
+        seed: u32,
+        location: impl Into<String>,
+    ) -> Self {
+        Self::new(name, size, age, seed).with_location(Some(location.into()))
     }
 
     /// Extrait `(largeur, hauteur)` du libellé de taille.

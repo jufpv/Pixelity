@@ -105,6 +105,15 @@ pub enum SessionCommand {
     OpenRecent(RecentDocument),
     /// Ouvre une archive documentaire complète (`.pixelity`, legacy `.imgn`, WAL, import, M6).
     OpenArchive(SessionArchive),
+    /// Associe le document courant à un emplacement système (URI/chemin), ou
+    /// `None` pour un projet temporaire non enregistré.
+    SetDocumentLocation {
+        /// Emplacement système ; `None` marque le projet comme temporaire.
+        location: Option<String>,
+    },
+    /// Ferme le document courant et supprime l'entrée récente s'il était
+    /// temporaire (projet abandonné sans enregistrement).
+    DiscardDocument,
     /// Ferme le document courant.
     CloseDocument,
     /// Restaure la liste des projets récents persistés et leurs archives.

@@ -6,6 +6,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/data/ffi_session.dart';
 import 'package:pixelity/data/frame_transport.dart';
+import 'package:pixelity/data/platform_io.dart';
 
 import 'support/mock_session.dart';
 
@@ -162,6 +163,26 @@ LayerStyleData _sampleStyle() => const LayerStyleData(
   ],
   fill: FillData.solid(0x80AABBCC),
 );
+
+class _MemoryPlatformIo extends PlatformIo {
+  final Map<String, Uint8List> files = {};
+  final List<String> reads = [];
+
+  @override
+  Future<Uint8List?> readLocation(String location) async {
+    reads.add(location);
+    return files[location];
+  }
+
+  @override
+  Future<bool> writeLocation({
+    required String location,
+    required Uint8List bytes,
+  }) async {
+    files[location] = bytes;
+    return true;
+  }
+}
 
 void main() {
   final libraryPath = _libraryPath();
@@ -1340,6 +1361,66 @@ void main() {
       expect(legacy.lastError, isNull);
       expect(legacy.document?.name, 'Sauvegarde');
       expect(legacy.layers.length, 2);
+    });
+
+    test('récents enregistrés relus depuis leur emplacement système', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Projet système',
+          width: 16,
+          height: 16,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addLayer(name: 'Calque');
+      await session.flush();
+      final bytes = await session.saveNativeDocument();
+      expect(bytes, isNotNull);
+      const location = 'content://documents/Projet système.pixelity';
+      final fake = _MemoryPlatformIo();
+      fake.files[location] = bytes!;
+      final previous = PlatformIo.instance;
+      PlatformIo.instance = fake;
+      try {
+        expect(session.document?.temporary, isTrue);
+        await session.setDocumentLocation(location);
+        expect(session.document?.temporary, isFalse);
+        expect(session.document?.fileLocation, location);
+        expect(session.recents.first.location, location);
+        expect(session.recents.first.temporary, isFalse);
+
+        final other = await FfiSession.create();
+        addTearDown(other.dispose);
+        await other.openRecentAsync(
+          RecentDocument(
+            'Projet système',
+            '16 × 16 px',
+            'à l\'instant',
+            session.recents.first.seed,
+            location: location,
+            temporary: false,
+          ),
+        );
+        expect(other.lastError, isNull);
+        expect(other.document?.name, 'Projet système');
+        expect(other.document?.fileLocation, location);
+        expect(other.document?.temporary, isFalse);
+        expect(
+          other.layers.length,
+          2,
+          reason: 'le contenu doit être relu depuis le fichier système',
+        );
+        expect(fake.reads, [location]);
+        final thumbnail = await other.recentThumbnail(
+          'Projet système',
+          size: 64,
+        );
+        expect(thumbnail, isNotNull);
+        expect(thumbnail!.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]);
+      } finally {
+        PlatformIo.instance = previous;
+      }
     });
 
     test('M6 : import PNG construit le document et son calque', () async {
