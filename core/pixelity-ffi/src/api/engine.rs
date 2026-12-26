@@ -2085,6 +2085,13 @@ impl SessionHandle {
         Ok(())
     }
 
+    /// Renomme le document courant et son entrée récente.
+    pub fn rename_document(&self, name: String) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::RenameDocument { name })?;
+        let _ = self.persist_recents();
+        Ok(())
+    }
+
     /// Ferme le document courant et retire un projet temporaire des récents.
     pub fn discard_document(&self) -> Result<(), PixelityError> {
         self.dispatch(SessionCommand::DiscardDocument)?;
@@ -4644,6 +4651,36 @@ mod tests {
             .any(|recent| recent.name == "À supprimer"));
         handle.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renommer_document_met_a_jour_recents_et_archive() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Ancien Nom", 16, 16);
+        handle
+            .rename_document("nouveau nom".to_string())
+            .expect("renommage");
+        let snapshot = handle.snapshot();
+        assert_eq!(
+            snapshot.document.as_ref().map(|doc| doc.name.as_str()),
+            Some("nouveau nom")
+        );
+        assert_eq!(snapshot.recents[0].name, "nouveau nom");
+        let bytes = handle.save_native_document().expect("archive");
+        let other = create_session().expect("autre session");
+        other
+            .open_document_bytes(bytes, "nouveau_nom.pixelity".to_string())
+            .expect("réouverture");
+        assert_eq!(
+            other
+                .snapshot()
+                .document
+                .as_ref()
+                .map(|doc| doc.name.as_str()),
+            Some("nouveau nom")
+        );
+        handle.shutdown();
+        other.shutdown();
     }
 
     #[test]

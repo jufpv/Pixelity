@@ -495,6 +495,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required String instanceId,
   });
 
+  /// Renomme le document courant et son entrée récente.
+  Future<void> renameDocument({required String name});
+
   /// Renomme un calque.
   Future<void> renameLayer({required String id, required String name});
 

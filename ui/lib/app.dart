@@ -23,7 +23,6 @@ class PixelityApp extends StatefulWidget {
 }
 
 class _PixelityAppState extends State<PixelityApp> {
-  bool _recovered = false;
   bool _retrying = false;
   late String _appSignature;
   late PixelitySession _session;
@@ -47,7 +46,6 @@ class _PixelityAppState extends State<PixelityApp> {
     if (oldWidget.session != widget.session) {
       _session.removeListener(_onSessionChanged);
       _attach(widget.session);
-      _recovered = false;
       _retrying = false;
       _restoreStorage();
     }
@@ -73,9 +71,7 @@ class _PixelityAppState extends State<PixelityApp> {
   Future<void> _restoreStorage() async {
     final session = _session;
     if (session.startupFailure != null) return;
-    final recovered = await initializeSessionStorage(session);
-    if (!mounted || _session != session || !recovered) return;
-    setState(() => _recovered = true);
+    await initializeSessionStorage(session);
   }
 
   Future<void> _retryStartup() async {
@@ -91,7 +87,6 @@ class _PixelityAppState extends State<PixelityApp> {
       final previous = _session;
       previous.removeListener(_onSessionChanged);
       _attach(next);
-      _recovered = false;
       if (!identical(previous, next)) previous.dispose();
       setState(() {});
       _restoreStorage();
@@ -128,7 +123,7 @@ class _PixelityAppState extends State<PixelityApp> {
                   ? null
                   : _retryStartup,
             )
-          : DocumentsScreen(session: _session, recovered: _recovered),
+          : DocumentsScreen(session: _session),
     );
   }
 }

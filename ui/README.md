@@ -15,14 +15,14 @@ le retrait du filtre Dart sur les frames Rust, avec le pont FFI 0.5.0.
 `openDocumentBytes`), le stockage/reprise autosave (`configureStorage`,
 `recoverAutosave`), le canal natif Android `fr.dynatech.pixelity/io` (`PlatformIo` :
 `getStorageDir`, `pickDocument`, `saveDocument`, `shareDocument`), le choix
-`.pixelity`/image par signature dans Rust, avec conversion factice `.imgn` → `.pixelity` et la bannière « Session récupérée », avec
+`.pixelity`/image par signature dans Rust, avec conversion factice `.imgn` → `.pixelity` et reprise autosave silencieuse, avec
 le pont FFI 0.6.0. `MockSession` reste le double de test.
 
 ## État
 
 - Écran Documents : récents, nouveau document, **Importer** (SAF via
   `PlatformIo.pickDocument` → `openDocumentBytes`, annulation silencieuse,
-  erreurs typées), bannière « Session récupérée » au démarrage si le WAL a été
+  erreurs typées), reprise autosave silencieuse au démarrage si le WAL a été
   repris (`initializeSessionStorage` dans `core/startup.dart`), modèles (V2),
   accès aux préférences.
 - Éditeur : canevas plein cadre zoomable (frames Rust, anti-rebond 90 ms,
@@ -48,8 +48,11 @@ le pont FFI 0.6.0. `MockSession` reste le double de test.
   dans le presse-papiers reste un placeholder V1. `keep_metadata` est transmis
   mais sans réinjection EXIF/ICC en M6 ; la qualité WebP est ignorée (encodeur
   sans perte uniquement).
-- Éditeur : menu/panneau Plus « Enregistrer (.pixelity) » (`saveNativeDocument` →
-  `PlatformIo.saveDocument`, MIME `application/x-pixelity`), « Partager (PNG) » ;
+- Éditeur : panneau Document avec « Renommer », « Enregistrer »
+  (`saveNativeDocument` → écriture à l'emplacement existant ou
+  `PlatformIo.saveDocument`, MIME `application/x-pixelity`),
+  « Enregistrer sous » et « Exporter le document » (le partage est proposé
+  dans la feuille d'export) ;
   export réel via `showExportSheet` ; les erreurs typées sont affichées en
   toasts/messages sans fermer la feuille.
 - Préférences : général, édition, canevas, espace de travail, stockage, à propos

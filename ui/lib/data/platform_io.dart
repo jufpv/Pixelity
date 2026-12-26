@@ -118,6 +118,41 @@ class PlatformIo {
     }
   }
 
+  /// Renomme un fichier système et retourne son nouvel emplacement, ou nul
+  /// en cas d'échec / fournisseur non compatible.
+  Future<String?> renameLocation({
+    required String location,
+    required String newName,
+  }) async {
+    try {
+      return await _channel.invokeMethod<String>('renameDocumentLocation', {
+        'location': location,
+        'name': newName,
+      });
+    } on MissingPluginException catch (error) {
+      debugPrint('PlatformIo.renameLocation indisponible : $error');
+      return null;
+    } on PlatformException catch (error) {
+      debugPrint('PlatformIo.renameLocation échoué : ${error.message}');
+      return null;
+    }
+  }
+
+  /// Retourne le nom de fichier affiché pour un emplacement système.
+  Future<String?> fileNameForLocation(String location) async {
+    try {
+      return await _channel.invokeMethod<String>('fileNameForLocation', {
+        'location': location,
+      });
+    } on MissingPluginException catch (error) {
+      debugPrint('PlatformIo.fileNameForLocation indisponible : $error');
+      return null;
+    } on PlatformException catch (error) {
+      debugPrint('PlatformIo.fileNameForLocation échoué : ${error.message}');
+      return null;
+    }
+  }
+
   /// Relit un fichier depuis son emplacement système (URI SAF ou chemin).
   Future<Uint8List?> readLocation(String location) async {
     try {

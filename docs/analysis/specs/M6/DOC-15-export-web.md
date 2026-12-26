@@ -87,10 +87,11 @@ Formatage : au-delà de 1 048 576 octets, `≈ X,Y Mo` (1 décimale) ; sinon `�
 Défini par nous ; l'encodage réel s'appuie sur le pipeline DOC-02/03 et les standards publics
 PNG/JPEG/WebP/TIFF/ICC.
 
-1. **Ouverture de la feuille** : `showExportSheet(context, session)` ouvre un
-   `showModalBottomSheet` à 86 % de la hauteur, en-tête « Exporter » avec sous-titre
+1. **Ouverture de la fenêtre flottante** : `showExportSheet(context, session)` ouvre
+   une fenêtre flottante dédiée (`FloatingPanelHost` + `FloatingCard`, avec fond modal)
+   au lieu d'une feuille basse ; en-tête « Exporter » avec sous-titre
    `<format> · <largeur> × <hauteur> px · <estimation>` ; tous les contrôles sont en état
-   local de la feuille (`_format`, `_quality`, `_scale`, `_profile`, `_metadata`,
+   local de la fenêtre (`_format`, `_quality`, `_scale`, `_profile`, `_metadata`,
    `_transparent`, `_preset`). Le bouton principal affiche
    « Exporter · <estimation> » et est désactivé pendant l'opération (`_busy`).
 2. **Validation des entrées** :

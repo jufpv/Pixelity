@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/file_names.dart';
 import '../../core/floating_card.dart';
+import '../../core/floating_dialog.dart';
 import '../../core/floating_window.dart';
 import '../../core/l10n.dart';
 import '../../core/pill.dart';
@@ -127,9 +129,8 @@ class _EditorScreenState extends State<EditorScreen> {
       if (!mounted) return;
       showToast(
         context,
-        AppStrings.forLanguage(
-          session.language,
-        ).format('recentMissing', {'name': recent.name}),
+        AppStrings.forLanguage(session.language)
+            .format('recentMissing', {'name': recent.name}),
       );
       Navigator.of(context).maybePop();
       return;
@@ -365,10 +366,7 @@ class _EditorScreenState extends State<EditorScreen> {
       return;
     }
     if (action == _AddLayerAction.fill) {
-      session.addFillLayer(
-        FillData.solid(0xFF3B82F6),
-        name: 'Remplissage',
-      );
+      session.addFillLayer(FillData.solid(0xFF3B82F6), name: 'Remplissage');
       return;
     }
     final kind = switch (action) {
@@ -787,10 +785,14 @@ class _EditorScreenState extends State<EditorScreen> {
                   closeButtonKey: const ValueKey('plus-window-close'),
                   closeTooltip: l10n.t('close'),
                   contentPadding: EdgeInsets.zero,
-                  child: _MorePanel(
-                    session: session,
-                    strings: l10n,
-                    onSelect: (action) => _onMoreAction(screenContext, action),
+                  child: ListenableBuilder(
+                    listenable: session,
+                    builder: (context, _) => _MorePanel(
+                      session: session,
+                      strings: l10n,
+                      onSelect: (action) =>
+                          _onMoreAction(screenContext, action),
+                    ),
                   ),
                 ),
               ),
@@ -897,12 +899,12 @@ class _EditorScreenState extends State<EditorScreen> {
       case 'Enregistrer sous':
         _closePanel();
         unawaited(_saveNative(context, saveAs: true));
-      case 'Partager':
-        _closePanel();
-        _sharePng(context);
       case 'Propriétés':
         _closePanel();
-        _showProperties(context);
+        unawaited(_showProperties(context));
+      case 'Renommer':
+        _closePanel();
+        unawaited(_renameDocument(context));
       case 'Redimensionner le canvas':
         _closePanel();
         unawaited(_showResizeCanvasDialog(context));
@@ -932,22 +934,28 @@ class _EditorScreenState extends State<EditorScreen> {
   ///   enregistré, sinon demande un emplacement système.
   /// - `saveAs == true` : demande toujours un nouvel emplacement (désactivé
   ///   pour un projet temporaire).
-  Future<bool> _saveNative(
-    BuildContext context, {
-    required bool saveAs,
-  }) async {
+  Future<bool> _saveNative(BuildContext context, {required bool saveAs}) async {
     final l10n = AppStrings.of(context);
     final document = session.document;
     final existingLocation = document?.fileLocation;
     if (saveAs && existingLocation == null) return false;
     try {
-      final bytes = await session.saveNativeDocument();
-      if (!context.mounted) return false;
-      if (bytes == null) {
-        showToast(context, l10n.t('saveImpossible'));
-        return false;
-      }
       if (!saveAs && existingLocation != null) {
+        final currentFileName = await PlatformIo.instance.fileNameForLocation(
+          existingLocation,
+        );
+        if (currentFileName != null && currentFileName.isNotEmpty) {
+          final projectName = projectNameFromFileName(currentFileName);
+          if (projectName != session.document?.name) {
+            await session.renameDocument(projectName);
+          }
+        }
+        final bytes = await session.saveNativeDocument();
+        if (!context.mounted) return false;
+        if (bytes == null) {
+          showToast(context, l10n.t('saveImpossible'));
+          return false;
+        }
         final written = await PlatformIo.instance.writeLocation(
           location: existingLocation,
           bytes: bytes,
@@ -961,9 +969,17 @@ class _EditorScreenState extends State<EditorScreen> {
         if (context.mounted) showToast(context, l10n.t('savedOk'));
         return true;
       }
-      final name = '${document?.name ?? 'document'}.pixelity';
+      final suggestedName = fileNameForProject(
+        session.document?.name ?? 'document',
+      );
+      final bytes = await session.saveNativeDocument();
+      if (!context.mounted) return false;
+      if (bytes == null) {
+        showToast(context, l10n.t('saveImpossible'));
+        return false;
+      }
       final location = await PlatformIo.instance.saveDocument(
-        name: name,
+        name: suggestedName,
         bytes: bytes,
         mimeType: 'application/x-pixelity',
       );
@@ -971,6 +987,22 @@ class _EditorScreenState extends State<EditorScreen> {
       if (location == null) {
         showToast(context, l10n.t('saveCancelled'));
         return false;
+      }
+      final savedFileName =
+          await PlatformIo.instance.fileNameForLocation(location) ??
+          suggestedName;
+      final projectName = projectNameFromFileName(savedFileName);
+      if (projectName != (session.document?.name ?? '')) {
+        await session.renameDocument(projectName);
+        final renamedBytes = await session.saveNativeDocument();
+        if (renamedBytes == null ||
+            !await PlatformIo.instance.writeLocation(
+              location: location,
+              bytes: renamedBytes,
+            )) {
+          if (context.mounted) showToast(context, l10n.t('saveLocationFailed'));
+          return false;
+        }
       }
       await session.setDocumentLocation(location);
       if (context.mounted) showToast(context, l10n.t('savedOk'));
@@ -983,33 +1015,70 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  /// Exporte rapidement en PNG puis ouvre la feuille de partage système.
-  Future<void> _sharePng(BuildContext context) async {
-    final l10n = AppStrings.of(context);
+  /// Renomme le document courant ; si le projet est enregistré, renomme aussi
+  /// son fichier système pour conserver la correspondance nom/fichier.
+  Future<void> _renameDocument(BuildContext context) async {
+    final document = session.document;
+    if (document == null) return;
+    final l10n = AppStrings.forLanguage(session.language);
+    final controller = TextEditingController(text: document.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('rename-document-dialog'),
+        title: Text(l10n.t('renameDocumentTitle')),
+        content: TextField(
+          key: const ValueKey('rename-document-field'),
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(labelText: l10n.t('documentNameLabel')),
+          onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.t('cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('rename-document-apply'),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: Text(l10n.t('apply')),
+          ),
+        ],
+      ),
+    );
+    if (name == null || !context.mounted) return;
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed == session.document?.name) return;
     try {
-      final artifact = await session.exportDocumentFile(
-        ExportSettings(format: 'png'),
-      );
-      if (!context.mounted) return;
-      if (artifact == null) {
-        showToast(context, l10n.t('exportPngImpossible'));
-        return;
+      final location = session.document?.fileLocation;
+      if (location == null) {
+        await session.renameDocument(trimmed);
+      } else {
+        final newLocation = await PlatformIo.instance.renameLocation(
+          location: location,
+          newName: fileNameForProject(trimmed),
+        );
+        if (!context.mounted) return;
+        if (newLocation == null) {
+          showToast(context, l10n.t('renameFailed'));
+          return;
+        }
+        await session.renameDocument(trimmed);
+        final bytes = await session.saveNativeDocument();
+        if (bytes != null) {
+          await PlatformIo.instance.writeLocation(
+            location: newLocation,
+            bytes: bytes,
+          );
+        }
+        await session.setDocumentLocation(newLocation);
       }
-      final shared = await PlatformIo.instance.shareDocument(
-        name: artifact.fileName,
-        bytes: artifact.bytes,
-        mimeType: artifact.mimeType,
-      );
-      if (!context.mounted) return;
-      showToast(
-        context,
-        shared
-            ? l10n.format('sharedOk', {'name': artifact.fileName})
-            : l10n.t('shareCancelled'),
-      );
+      if (context.mounted) showToast(context, l10n.t('renamedOk'));
     } catch (error) {
       if (context.mounted) {
-        showToast(context, l10n.format('shareError', {'error': '$error'}));
+        showToast(context, l10n.format('renameError', {'error': '$error'}));
       }
     }
   }
@@ -1018,58 +1087,73 @@ class _EditorScreenState extends State<EditorScreen> {
     final doc = session.document;
     if (doc == null) return;
     final strings = AppStrings.of(context);
-    final size = await showDialog<({int width, int height})>(
+    ({int width, int height})? size;
+    await showFloatingCardWindow(
       context: context,
-      builder: (_) => _ResizeCanvasDialog(
+      barrierLabel: strings.t('moreResizeCanvas'),
+      windowKey: const ValueKey('canvas-resize-window'),
+      builder: (context, close) => _ResizeCanvasWindow(
         initialWidth: doc.width,
         initialHeight: doc.height,
         strings: strings,
+        onClose: close,
+        onApply: (width, height) {
+          size = (width: width, height: height);
+          close();
+        },
       ),
     );
-    if (size == null) return;
-    session.resizeCanvas(width: size.width, height: size.height);
+    final resized = size;
+    if (resized == null) return;
+    session.resizeCanvas(width: resized.width, height: resized.height);
   }
 
-  void _showProperties(BuildContext context) {
-    final doc = session.document!;
+  Future<void> _showProperties(BuildContext context) async {
+    final doc = session.document;
+    if (doc == null) return;
     final l10n = AppStrings.of(context);
-    showDialog<void>(
+    await showFloatingCardWindow(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.t('propertiesTitle')),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InfoRow(l10n.t('propName'), doc.name),
-              InfoRow(l10n.t('propDimensions'), doc.sizeLabel),
-              InfoRow(
-                l10n.t('propResolution'),
-                '${doc.resolution.round()} dpi',
-              ),
-              InfoRow(l10n.t('propProfile'), doc.colorSpace),
-              InfoRow(l10n.t('propDepth'), '${doc.bitDepth} bits/canal'),
-              InfoRow(l10n.t('propLayers'), '${session.layers.length}'),
-              InfoRow(
-                l10n.t('propAdjustments'),
-                '${session.appliedAdjustments.length}',
-              ),
-              InfoRow(l10n.t('propHistory'), '${session.history.length}'),
-              InfoRow(
-                l10n.t('propNativeFormat'),
-                '.pixelity (conteneur ZIP versionné)',
-              ),
-            ],
+      barrierLabel: l10n.t('propertiesTitle'),
+      windowKey: const ValueKey('properties-window'),
+      builder: (context, close) {
+        final sizing = FloatingCardSizing.insetAware(context);
+        return FloatingCard(
+          key: const ValueKey('properties-card'),
+          title: l10n.t('propertiesTitle'),
+          width: sizing.width,
+          maxHeight: sizing.maxHeight,
+          dragHandleKey: const ValueKey('properties-window-drag-handle'),
+          closeButtonKey: const ValueKey('properties-window-close'),
+          closeTooltip: l10n.t('close'),
+          onClose: close,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InfoRow(l10n.t('propName'), doc.name),
+                InfoRow(l10n.t('propDimensions'), doc.sizeLabel),
+                InfoRow(
+                  l10n.t('propResolution'),
+                  '${doc.resolution.round()} dpi',
+                ),
+                InfoRow(l10n.t('propProfile'), doc.colorSpace),
+                InfoRow(l10n.t('propDepth'), '${doc.bitDepth} bits/canal'),
+                InfoRow(l10n.t('propLayers'), '${session.layers.length}'),
+                InfoRow(
+                  l10n.t('propAdjustments'),
+                  '${session.appliedAdjustments.length}',
+                ),
+                InfoRow(l10n.t('propHistory'), '${session.history.length}'),
+                InfoRow(
+                  l10n.t('propNativeFormat'),
+                  '.pixelity (conteneur ZIP versionné)',
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(l10n.t('close')),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -1372,22 +1456,26 @@ class _ZoomChip extends StatelessWidget {
 // Inspecteur (large) et barre inférieure (téléphone)
 // ---------------------------------------------------------------------------
 
-class _ResizeCanvasDialog extends StatefulWidget {
-  const _ResizeCanvasDialog({
+class _ResizeCanvasWindow extends StatefulWidget {
+  const _ResizeCanvasWindow({
     required this.initialWidth,
     required this.initialHeight,
     required this.strings,
+    required this.onClose,
+    required this.onApply,
   });
 
   final int initialWidth;
   final int initialHeight;
   final AppStrings strings;
+  final VoidCallback onClose;
+  final void Function(int width, int height) onApply;
 
   @override
-  State<_ResizeCanvasDialog> createState() => _ResizeCanvasDialogState();
+  State<_ResizeCanvasWindow> createState() => _ResizeCanvasWindowState();
 }
 
-class _ResizeCanvasDialogState extends State<_ResizeCanvasDialog> {
+class _ResizeCanvasWindowState extends State<_ResizeCanvasWindow> {
   late final TextEditingController _width = TextEditingController(
     text: '${widget.initialWidth}',
   );
@@ -1416,66 +1504,82 @@ class _ResizeCanvasDialogState extends State<_ResizeCanvasDialog> {
     final width = _parsedWidth;
     final height = _parsedHeight;
     if (width == null || height == null) return;
-    Navigator.pop(context, (width: width, height: height));
+    widget.onApply(width, height);
   }
 
   @override
   Widget build(BuildContext context) {
     final canApply = _parsedWidth != null && _parsedHeight != null;
-    return AlertDialog(
-      title: Text(widget.strings.t('moreResizeCanvas')),
-      content: SizedBox(
-        width: 300,
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                key: const ValueKey('canvas-resize-width'),
-                controller: _width,
-                keyboardType: TextInputType.number,
-                autofocus: true,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _apply(),
-                decoration: InputDecoration(
-                  labelText: widget.strings.t('newDocWidth'),
-                  suffixText: 'px',
-                  border: const OutlineInputBorder(),
+    final sizing = FloatingCardSizing.insetAware(context);
+    return FloatingCard(
+      key: const ValueKey('canvas-resize-card'),
+      title: widget.strings.t('moreResizeCanvas'),
+      width: sizing.width,
+      maxHeight: sizing.maxHeight,
+      dragHandleKey: const ValueKey('canvas-resize-drag-handle'),
+      closeButtonKey: const ValueKey('canvas-resize-close'),
+      closeTooltip: widget.strings.t('close'),
+      onClose: widget.onClose,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('canvas-resize-width'),
+                  controller: _width,
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => _apply(),
+                  decoration: InputDecoration(
+                    labelText: widget.strings.t('newDocWidth'),
+                    suffixText: 'px',
+                    border: const OutlineInputBorder(),
+                  ),
                 ),
               ),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: Gaps.s),
-              child: Text('×'),
-            ),
-            Expanded(
-              child: TextField(
-                key: const ValueKey('canvas-resize-height'),
-                controller: _height,
-                keyboardType: TextInputType.number,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _apply(),
-                decoration: InputDecoration(
-                  labelText: widget.strings.t('newDocHeight'),
-                  suffixText: 'px',
-                  border: const OutlineInputBorder(),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: Gaps.s),
+                child: Text('×'),
+              ),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('canvas-resize-height'),
+                  controller: _height,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => _apply(),
+                  decoration: InputDecoration(
+                    labelText: widget.strings.t('newDocHeight'),
+                    suffixText: 'px',
+                    border: const OutlineInputBorder(),
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+          const SizedBox(height: Gaps.m),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                key: const ValueKey('canvas-resize-cancel'),
+                onPressed: widget.onClose,
+                child: Text(widget.strings.t('cancel')),
+              ),
+              const SizedBox(width: Gaps.s),
+              FilledButton(
+                key: const ValueKey('canvas-resize-apply'),
+                onPressed: canApply ? _apply : null,
+                child: Text(widget.strings.t('apply')),
+              ),
+            ],
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          key: const ValueKey('canvas-resize-cancel'),
-          onPressed: () => Navigator.pop(context),
-          child: Text(widget.strings.t('cancel')),
-        ),
-        FilledButton(
-          key: const ValueKey('canvas-resize-apply'),
-          onPressed: canApply ? _apply : null,
-          child: Text(widget.strings.t('apply')),
-        ),
-      ],
     );
   }
 }
@@ -1495,92 +1599,73 @@ class _MorePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListView(
       shrinkWrap: true,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       padding: const EdgeInsets.only(bottom: Gaps.l),
       children: [
         ActionRow(
-          label: strings.t('moreProperties'),
-          icon: Icons.info_outline,
-          onTap: () => onSelect('Propriétés'),
+          key: const ValueKey('more-rename'),
+          label: strings.t('moreRename'),
+          icon: Icons.edit_outlined,
+          onTap: () => onSelect('Renommer'),
         ),
         ActionRow(
-          key: const ValueKey('document-resize-canvas'),
-          label: strings.t('moreResizeCanvas'),
-          icon: Icons.aspect_ratio,
-          onTap: () => onSelect('Redimensionner le canvas'),
-        ),
-        const Divider(height: 1),
-        ActionRow(
-          label: strings.t('moreRulers'),
-          icon: session.showRulers
-              ? Icons.check_box
-              : Icons.check_box_outline_blank,
-          onTap: () => onSelect('Règles'),
+          key: const ValueKey('more-save'),
+          label: strings.t('moreSave'),
+          icon: Icons.save_outlined,
+          onTap: () => onSelect('Enregistrer'),
         ),
         ActionRow(
-          label: strings.t('moreGrid'),
-          icon: session.showGrid
-              ? Icons.check_box
-              : Icons.check_box_outline_blank,
-          onTap: () => onSelect('Grille'),
-        ),
-        ActionRow(
-          label: strings.t('moreGuides'),
-          icon: session.showGuides
-              ? Icons.check_box
-              : Icons.check_box_outline_blank,
-          onTap: () => onSelect('Repères'),
-        ),
-        ActionRow(
-          label: strings.t('moreSnap'),
-          icon: session.snapEnabled
-              ? Icons.check_box
-              : Icons.check_box_outline_blank,
-          onTap: () => onSelect('Magnétisme'),
-        ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: Gaps.m,
-            vertical: Gaps.xs,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  key: const ValueKey('more-save'),
-                  onPressed: () => onSelect('Enregistrer'),
-                  icon: const Icon(Icons.save_outlined, size: 16),
-                  label: Text(strings.t('moreSave')),
-                ),
-              ),
-              const SizedBox(width: Gaps.s),
-              Expanded(
-                child: Tooltip(
-                  message: session.document?.temporary ?? true
-                      ? strings.t('moreSaveAsTemporaryHint')
-                      : strings.t('moreSaveAs'),
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('more-save-as'),
-                    onPressed: (session.document?.temporary ?? true)
-                        ? null
-                        : () => onSelect('Enregistrer sous'),
-                    icon: const Icon(Icons.save_as_outlined, size: 16),
-                    label: Text(strings.t('moreSaveAs')),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          key: const ValueKey('more-save-as'),
+          label: strings.t('moreSaveAs'),
+          icon: Icons.save_as_outlined,
+          hint: session.document?.temporary ?? true
+              ? strings.t('moreSaveAsTemporaryHint')
+              : null,
+          enabled: !(session.document?.temporary ?? true),
+          onTap: () => onSelect('Enregistrer sous'),
         ),
         ActionRow(
           label: strings.t('moreExport'),
           icon: Icons.file_download_outlined,
           onTap: () => onSelect('Exporter'),
         ),
+        const Divider(height: 1),
         ActionRow(
-          label: strings.t('moreShare'),
-          icon: Icons.share_outlined,
-          onTap: () => onSelect('Partager'),
+          key: const ValueKey('document-resize-canvas'),
+          label: strings.t('moreResizeCanvas'),
+          icon: Icons.aspect_ratio,
+          onTap: () => onSelect('Redimensionner le canvas'),
+        ),
+        ToggleRow(
+          key: const ValueKey('more-rulers'),
+          label: strings.t('moreRulers'),
+          value: session.showRulers,
+          onChanged: (_) => onSelect('Règles'),
+        ),
+        ToggleRow(
+          key: const ValueKey('more-grid'),
+          label: strings.t('moreGrid'),
+          value: session.showGrid,
+          onChanged: (_) => onSelect('Grille'),
+        ),
+        ToggleRow(
+          key: const ValueKey('more-guides'),
+          label: strings.t('moreGuides'),
+          value: session.showGuides,
+          onChanged: (_) => onSelect('Repères'),
+        ),
+        ToggleRow(
+          key: const ValueKey('more-snap'),
+          label: strings.t('moreSnap'),
+          value: session.snapEnabled,
+          onChanged: (_) => onSelect('Magnétisme'),
+        ),
+        const Divider(height: 1),
+        ActionRow(
+          key: const ValueKey('more-properties'),
+          label: strings.t('moreProperties'),
+          icon: Icons.info_outline,
+          onTap: () => onSelect('Propriétés'),
         ),
       ],
     );

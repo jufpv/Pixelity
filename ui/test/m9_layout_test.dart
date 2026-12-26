@@ -115,7 +115,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-header')),
+        findsOneWidget,
+      );
       final row = tester.getRect(
         find.byKey(const ValueKey('editor-options-row')),
       );
@@ -218,16 +221,28 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'menu Plus $size');
-        expect(find.text('Propriétés du document'), findsOneWidget);
+        expect(find.text('Renommer'), findsOneWidget);
+        final menuScroll = find.descendant(
+          of: find.byType(FloatingCard),
+          matching: find.byType(Scrollable),
+        );
         await tester.scrollUntilVisible(
           find.text('Exporter le document'),
           80,
-          scrollable: find.descendant(
-            of: find.byType(FloatingCard),
-            matching: find.byType(Scrollable),
-          ),
+          scrollable: menuScroll,
         );
         expect(find.text('Exporter le document'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Propriétés du document'),
+          80,
+          scrollable: menuScroll,
+        );
+        expect(find.text('Propriétés du document'), findsOneWidget);
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'défilement menu Plus $size',
+        );
       }
     },
   );

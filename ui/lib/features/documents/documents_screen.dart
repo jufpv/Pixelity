@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_info.dart';
+import '../../core/file_names.dart';
 import '../../core/l10n.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -15,16 +16,9 @@ import '../settings/settings_screen.dart';
 import 'new_document_sheet.dart';
 
 class DocumentsScreen extends StatefulWidget {
-  const DocumentsScreen({
-    super.key,
-    required this.session,
-    this.recovered = false,
-  });
+  const DocumentsScreen({super.key, required this.session});
 
   final PixelitySession session;
-
-  /// Vrai si une session d'autosave a été reprise au démarrage.
-  final bool recovered;
 
   @override
   State<DocumentsScreen> createState() => _DocumentsScreenState();
@@ -88,7 +82,6 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   Widget build(BuildContext context) {
     final recents = session.recents;
     final l10n = AppStrings.forLanguage(session.language);
-    final recovered = widget.recovered;
 
     return AppStringsScope(
       strings: l10n,
@@ -117,7 +110,6 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                 recents: recents,
                 strings: l10n,
                 standalone: !wide,
-                recovered: recovered,
                 onSearch: () => _openSearch(context),
                 onPreferences: () => _openSettings(context),
                 onOpen: (recent) => _openRecent(context, recent),
@@ -272,10 +264,19 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       name: picked.name,
       allowPsdDestructive: allowPsdDestructive,
     );
-    if (opened &&
-        picked.location != null &&
-        _isNativeArchiveName(picked.name)) {
-      await session.setDocumentLocation(picked.location);
+    if (opened && _isNativeArchiveName(picked.name)) {
+      final location = picked.location;
+      final actualName = location == null
+          ? picked.name
+          : await PlatformIo.instance.fileNameForLocation(location) ??
+                picked.name;
+      final projectName = projectNameFromFileName(actualName);
+      if (projectName != session.document?.name) {
+        await session.renameDocument(projectName);
+      }
+      if (location != null) {
+        await session.setDocumentLocation(location);
+      }
     }
     if (!context.mounted) return;
     if (!opened) {
@@ -553,50 +554,6 @@ class _SearchDialogState extends State<_SearchDialog> {
   }
 }
 
-class _RecoveredBanner extends StatelessWidget {
-  const _RecoveredBanner({required this.strings});
-  final AppStrings strings;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const ValueKey('recovered-banner'),
-      padding: const EdgeInsets.symmetric(horizontal: Gaps.m, vertical: Gaps.s),
-      decoration: BoxDecoration(
-        color: Pal.good.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(Radii.m),
-        border: Border.all(color: Pal.good.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.restore, size: 18, color: Pal.good),
-          const SizedBox(width: Gaps.s),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  strings.t('recoveredTitle'),
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  strings.t('recoveredMessage'),
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(fontSize: 10.5),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _HeroContent extends StatelessWidget {
   const _HeroContent({
     required this.session,
@@ -775,7 +732,6 @@ class _RecentsPanel extends StatelessWidget {
     required this.recents,
     required this.strings,
     required this.onOpen,
-    required this.recovered,
     required this.onSearch,
     required this.onPreferences,
     this.standalone = false,
@@ -785,7 +741,6 @@ class _RecentsPanel extends StatelessWidget {
   final List<RecentDocument> recents;
   final AppStrings strings;
   final ValueChanged<RecentDocument> onOpen;
-  final bool recovered;
   final VoidCallback onSearch;
   final VoidCallback onPreferences;
   final bool standalone;
@@ -850,16 +805,6 @@ class _RecentsPanel extends StatelessWidget {
             ],
           ),
         ),
-        if (recovered)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              Gaps.m,
-              0,
-              Gaps.m + safe.right,
-              Gaps.s,
-            ),
-            child: _RecoveredBanner(strings: strings),
-          ),
         if (recents.isEmpty)
           Padding(
             padding: EdgeInsets.fromLTRB(

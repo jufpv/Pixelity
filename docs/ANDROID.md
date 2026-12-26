@@ -101,6 +101,9 @@ Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvri
   projet temporaire). Les récents enregistrés ne contiennent que leur
   emplacement ; les projets non enregistrés restent dans le stockage interne
   avec un avertissement et sont supprimés des récents s'ils sont abandonnés.
+  Le nom du projet suit exactement le nom réel du fichier à l'enregistrement
+  et à la réouverture ; l'action Renommer met à jour le nom du projet et le
+  nom du fichier système associé.
 - `flutter build apk` produit un build **release** optimisé (Icônes Material tree-shakées).
 - Pas encore de R8/minification (`isMinifyEnabled = false`) : à activer quand le code Kotlin/Dart
   sera stabilisé, en testant les réflexions des plugins.

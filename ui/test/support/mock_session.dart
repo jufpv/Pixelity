@@ -685,6 +685,31 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
   }
 
   @override
+  Future<void> renameDocument(String name) async {
+    final doc = _document;
+    if (doc == null) return;
+    final previous = doc.name;
+    doc.name = name;
+    for (var i = 0; i < _recents.length; i++) {
+      final recent = _recents[i];
+      if (recent.name == previous) {
+        _recents[i] = RecentDocument(
+          name,
+          recent.size,
+          recent.age,
+          recent.seed,
+          location: recent.location,
+          temporary: recent.temporary,
+        );
+      }
+    }
+    if (_recentSnapshots.remove(previous) != null) {
+      _recentSnapshots[name] = _captureRecentSnapshot();
+    }
+    notifyListeners();
+  }
+
+  @override
   Future<void> setDocumentLocation(String? location) async {
     final doc = _document;
     if (doc == null) return;

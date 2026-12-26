@@ -894,18 +894,19 @@ lib/
     `fr.dynatech.pixelity.fileprovider` + `ACTION_SEND`) ; aucune permission de
     stockage, `res/xml/file_paths.xml` limite le cache partagé.
   - Démarrage : `initializeSessionStorage` (`lib/core/startup.dart`) appelle
-    `getStorageDir` → `configureStorage` → `recoverAutosave` ; si une session est
-    reprise, `app.dart` passe `recovered: true` à `DocumentsScreen`, qui affiche la
-    bannière `recovered-banner` « Session récupérée ».
+    `getStorageDir` → `configureStorage` → `recoverAutosave` ; la session est
+    restaurée silencieusement sans bannière sur l'écran Documents.
   - Documents : le bouton **Importer** appelle `PlatformIo.pickDocument` puis
     `session.openDocumentBytes(bytes, name: name)` (détection `.pixelity`/`.imgn`
     legacy/SVG/image côté Rust ; PSD non détecté ni converti), affiche un toast
     d'erreur typée et laisse l'état précédent intact en cas d'échec ;
     l'annulation SAF est silencieuse.
-  - Éditeur : menu Plus « Enregistrer (.pixelity) » (`saveNativeDocument` →
-    `PlatformIo.saveDocument` avec MIME `application/x-pixelity`), « Partager (PNG) »
-    (export puis `shareDocument`), et feuille `export_sheet.dart` branchée sur
-    `exportDocumentFile` : formats réels PNG/JPEG/WebP/TIFF/SVG, formats expérimentaux
+  - Éditeur : panneau Document avec « Renommer », « Enregistrer »
+    (`saveNativeDocument` puis réécriture de l'URI existante ou
+    `PlatformIo.saveDocument` avec MIME `application/x-pixelity`),
+    « Enregistrer sous », « Exporter le document » et « Propriétés du
+    document » ; la feuille `export_sheet.dart` branchée sur
+    `exportDocumentFile` propose le partage système parmi ses actions : formats réels PNG/JPEG/WebP/TIFF/SVG, formats expérimentaux
     HEIC/PSD/PDF marqués expérimentaux et refusés avant appel (`unsupported_format`),
     échelle, profil, transparence, estimation indicative, actions « Enregistrer
     sur l'appareil »/« Partager vers une autre application » ; l'action presse-
@@ -932,7 +933,7 @@ lib/
     fournit des octets factices et un stockage simulé pour les tests et les
     captures ; les tests M6 (`m6_io_test.dart`, 15 tests) remplacent
     `PlatformIo.instance` par un double et vérifient les échanges d'octets, les
-    annulations, les erreurs et la bannière de reprise.
+    annulations et les erreurs.
 - **Panneaux générés par descripteur** : Rust expose la liste des paramètres d'un réglage
   (`nom, type, min, max, défaut, pas, unité`) ; Flutter construit l'UI. ⇒ ajouter un réglage
   ne demande aucun code UI.

@@ -90,6 +90,9 @@ abstract class PixelitySession extends ChangeNotifier {
   /// projet temporaire non enregistré) et met à jour les récents.
   Future<void> setDocumentLocation(String? location);
 
+  /// Renomme le document courant et son entrée récente.
+  Future<void> renameDocument(String name);
+
   /// Ferme le document courant et supprime son entrée récente s'il est
   /// temporaire.
   Future<void> discardDocument();
@@ -1022,6 +1025,14 @@ abstract class PixelitySessionBase extends PixelitySession {
 
   @override
   Future<void> setDocumentLocation(String? location) async {}
+
+  @override
+  Future<void> renameDocument(String name) async {
+    final document = this.document;
+    if (document == null) return;
+    document.name = name;
+    notifyListeners();
+  }
 
   @override
   Future<void> discardDocument() async => closeDocument();

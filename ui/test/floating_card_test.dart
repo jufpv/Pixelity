@@ -132,21 +132,76 @@ void main() {
       );
       expect(find.byKey(const ValueKey('plus-window-close')), findsOneWidget);
 
-      // Ordre demandé : propriétés, puis options d'affichage, puis
-      // sauvegarde/export.
+      // Ordre demandé : actions projet en haut, options de canvas au milieu,
+      // propriétés du document tout en bas.
       double topOf(String label) => tester.getTopLeft(find.text(label)).dy;
+      expect(topOf('Renommer'), lessThan(topOf('Enregistrer')));
+      expect(topOf('Enregistrer'), lessThan(topOf('Enregistrer sous')));
       expect(
-        topOf('Propriétés du document'),
+        topOf('Enregistrer sous'),
+        lessThan(topOf('Exporter le document')),
+      );
+      expect(find.text('Exporter le document'), findsOneWidget);
+      expect(find.text('Partager (PNG)'), findsNothing);
+      expect(
+        topOf('Exporter le document'),
         lessThan(topOf('Redimensionner le canvas')),
       );
       expect(topOf('Redimensionner le canvas'), lessThan(topOf('Règles')));
       expect(topOf('Règles'), lessThan(topOf('Grille')));
       expect(topOf('Grille'), lessThan(topOf('Repères')));
       expect(topOf('Repères'), lessThan(topOf('Magnétisme')));
-      expect(topOf('Magnétisme'), lessThan(topOf('Enregistrer')));
-      expect(topOf('Enregistrer'), lessThan(topOf('Exporter le document')));
-      expect(topOf('Enregistrer sous'), lessThan(topOf('Exporter le document')));
-      expect(topOf('Exporter le document'), lessThan(topOf('Partager (PNG)')));
+      expect(topOf('Magnétisme'), lessThan(topOf('Propriétés du document')));
+
+      // Les options de canvas utilisent un interrupteur à droite, sans case
+      // à cocher ni chevron.
+      for (final key in [
+        'more-rulers',
+        'more-grid',
+        'more-guides',
+        'more-snap',
+      ]) {
+        final row = find.byKey(ValueKey(key));
+        expect(row, findsOneWidget, reason: key);
+        expect(
+          find.descendant(of: row, matching: find.byType(Switch)),
+          findsOneWidget,
+          reason: key,
+        );
+        expect(
+          find.descendant(of: row, matching: find.byIcon(Icons.chevron_right)),
+          findsNothing,
+          reason: key,
+        );
+        expect(
+          find.descendant(of: row, matching: find.byIcon(Icons.check_box)),
+          findsNothing,
+          reason: key,
+        );
+        expect(
+          find.descendant(
+            of: row,
+            matching: find.byIcon(Icons.check_box_outline_blank),
+          ),
+          findsNothing,
+          reason: key,
+        );
+      }
+      expect(session.showRulers, isFalse);
+      await tester.tap(find.byKey(const ValueKey('more-rulers')));
+      await tester.pumpAndSettle();
+      expect(session.showRulers, isTrue);
+      expect(
+        tester
+            .widget<Switch>(
+              find.descendant(
+                of: find.byKey(const ValueKey('more-rulers')),
+                matching: find.byType(Switch),
+              ),
+            )
+            .value,
+        isTrue,
+      );
 
       await tester.tap(find.byKey(const ValueKey('plus-window-close')));
       await tester.pumpAndSettle();
@@ -180,6 +235,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('document-resize-canvas')));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const ValueKey('canvas-resize-window')), findsOneWidget);
+    expect(find.byType(FloatingCard), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
     final widthField = find.byKey(const ValueKey('canvas-resize-width'));
     final heightField = find.byKey(const ValueKey('canvas-resize-height'));
     expect(widthField, findsOneWidget);
@@ -196,5 +254,55 @@ void main() {
     expect(resized.seed, before.seed);
     expect(session.history.last.label, 'Redimensionner le canvas — 640 × 480');
     expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(FloatingCard), findsNothing);
   });
+
+  testWidgets(
+    'Document : Propriétés du document s\'ouvre en fenêtre flottante',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(900, 1200);
+      addTearDown(tester.view.reset);
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectTool('hand');
+      session.selectLayer('l-bg');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+      await tester.pumpAndSettle();
+      final propertiesRow = find.byKey(const ValueKey('more-properties'));
+      await tester.scrollUntilVisible(
+        propertiesRow,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(FloatingCard),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(propertiesRow);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('properties-window')), findsOneWidget);
+      expect(find.byType(FloatingCard), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Propriétés du document'), findsOneWidget);
+      expect(find.text('Format natif'), findsOneWidget);
+      expect(find.textContaining('.pixelity'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('properties-window-close')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FloatingCard), findsNothing);
+      expect(find.byKey(const ValueKey('properties-window')), findsNothing);
+    },
+  );
 }

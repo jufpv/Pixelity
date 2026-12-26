@@ -134,7 +134,7 @@ Défini par nous ; les écrans existants de M1 sont conservés et complétés, s
    - échec (erreur typée `io_error`/`unsupported_platform`) : toast localisé, badge conservé,
      WAL conservé, état occupé levé.
 5. **DOC-15 / DOC-18 — Exporter / Partager depuis l'interface** :
-   - le bouton Exporter de l'éditeur ouvre `showExportSheet` (DOC-15) ; la feuille encode via
+   - le bouton Exporter de l'éditeur ouvre `showExportSheet` (DOC-15) ; la fenêtre flottante encode via
      `session.exportDocumentFile(settings)` puis appelle `saveDocument` (Enregistrer) ou
      `shareDocument` (Partager) ;
    - un export n'est **pas** un enregistrement du document `.imgn` : il ne modifie ni

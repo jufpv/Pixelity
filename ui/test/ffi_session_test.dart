@@ -182,6 +182,12 @@ class _MemoryPlatformIo extends PlatformIo {
     files[location] = bytes;
     return true;
   }
+
+  @override
+  Future<String?> fileNameForLocation(String location) async {
+    final last = location.split('/').last;
+    return last.isEmpty ? null : last;
+  }
 }
 
 void main() {

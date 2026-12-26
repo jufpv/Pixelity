@@ -4,7 +4,9 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/app.dart';
 import 'package:pixelity/data/bootstrap.dart';
+
 import '../test/support/mock_session.dart';
+
 import 'package:pixelity/data/platform_io.dart';
 import 'package:pixelity/features/documents/documents_screen.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
@@ -102,9 +104,9 @@ void main() {
       expect(session.layers, isNotEmpty);
 
       // Enregistrement natif .pixelity.
-      await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Enregistrer (.pixelity)'));
+      await tester.tap(find.text('Enregistrer'));
       await tester.pumpAndSettle();
       expect(fake.saves, hasLength(1));
       expect(fake.saves.single.name, 'Soak M9.pixelity');
@@ -112,20 +114,10 @@ void main() {
       expect(fake.saves.single.bytes, isNotEmpty);
       expect(find.text('Document enregistré'), findsOneWidget);
 
-      // Partage rapide PNG.
-      await tester.tap(find.byKey(const ValueKey('editor-more-button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Partager (PNG)'));
-      await tester.pumpAndSettle();
-      expect(fake.shares, hasLength(1));
-      expect(fake.shares.single.name, 'Soak M9.png');
-      expect(fake.shares.single.mimeType, 'image/png');
-      expect(fake.shares.single.bytes, isNotEmpty);
-      expect(find.textContaining('partagé'), findsOneWidget);
-
       // Export via la feuille dédiée (JPEG puis enregistrement).
-      await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
       await tester.pumpAndSettle();
+      expect(find.text('Partager (PNG)'), findsNothing);
       await tester.tap(find.text('Exporter le document'));
       await tester.pumpAndSettle();
       expect(find.byType(ExportSheet), findsOneWidget);
@@ -229,7 +221,7 @@ void main() {
     expect(find.byKey(const ValueKey('editor-undo-pill')), findsOneWidget);
     expect(find.byKey(const ValueKey('editor-left-rail')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('editor-more-button')));
+    await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
     expect(find.text('Exporter le document'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -241,7 +233,7 @@ void main() {
   });
 
   testWidgets(
-    'reprise WAL : stockage configuré et bannière de session récupérée',
+    'reprise WAL : stockage configuré et session restaurée sans bannière',
     (tester) async {
       _useSurface(tester, const Size(430, 900));
       fake.storageDir = '/data/user/0/fr.dynatech.pixelity/files/autosave';
@@ -254,12 +246,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(session.configured, [fake.storageDir]);
       expect(session.recoverCalls, 1);
-      expect(find.byKey(const ValueKey('recovered-banner')), findsOneWidget);
-      expect(find.text('Session récupérée'), findsOneWidget);
-      expect(
-        find.textContaining('restauré depuis l\'autosave locale'),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('recovered-banner')), findsNothing);
+      expect(find.text('Session récupérée'), findsNothing);
 
       // Le document demeure ouvrable après la reprise.
       session.openRecent(session.recents.first);

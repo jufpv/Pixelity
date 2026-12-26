@@ -7,7 +7,9 @@ import 'package:pixelity/core/choice_pill.dart';
 import 'package:pixelity/core/l10n.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/domain/session.dart';
 import 'package:pixelity/features/documents/documents_screen.dart';
@@ -107,9 +109,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text(
-            '$appVersion · Moteur Rust · GPU wgpu actif par défaut',
-          ),
+          find.text('$appVersion · Moteur Rust · GPU wgpu actif par défaut'),
           findsOneWidget,
         );
         expect(
@@ -225,6 +225,10 @@ void main() {
         );
         expect(find.textContaining('M6'), findsNothing);
 
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('export-save-device')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('export-save-device')));
         await tester.pumpAndSettle();
         final error = find.byKey(const ValueKey('export-error'));
@@ -464,9 +468,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.text(
-            '$appVersion · Rust engine · wgpu GPU enabled by default',
-          ),
+          find.text('$appVersion · Rust engine · wgpu GPU enabled by default'),
           findsOneWidget,
         );
         expect(find.text('Renderer'), findsOneWidget);

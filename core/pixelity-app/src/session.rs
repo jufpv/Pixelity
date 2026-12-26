@@ -1212,6 +1212,28 @@ impl SessionState {
                 }
                 Ok(EventKind::Document)
             }
+            C::RenameDocument { name } => {
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    return Err(SessionError::new(
+                        "invalid_document_name",
+                        "Le nom du document ne peut pas être vide.",
+                    ));
+                }
+                if let Some(document) = self.document.as_mut() {
+                    let previous = std::mem::replace(&mut document.name, name.clone());
+                    for recent in &mut self.recents {
+                        if recent.name == previous {
+                            recent.name = name.clone();
+                            break;
+                        }
+                    }
+                    if let Some(archive) = self.recent_archives.remove(&previous) {
+                        self.recent_archives.insert(name.clone(), archive);
+                    }
+                }
+                Ok(EventKind::Document)
+            }
             C::DiscardDocument => {
                 let temporary = self.document_location.is_none();
                 let name = self.document.as_ref().map(|document| document.name.clone());

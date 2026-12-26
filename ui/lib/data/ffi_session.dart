@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/file_names.dart';
 import '../domain/catalog.dart' as catalog;
 import '../domain/controls.dart';
 import '../domain/models.dart';
@@ -472,6 +473,14 @@ class FfiSession extends PixelitySessionBase {
             policy: 'visual',
             allowDestructive: true,
           );
+          final fileName = await PlatformIo.instance.fileNameForLocation(
+            location,
+          );
+          if (fileName != null && fileName.isNotEmpty) {
+            await _handle.renameDocument(
+              name: projectNameFromFileName(fileName),
+            );
+          }
           await _handle.setDocumentLocation(location: location);
           _syncSnapshot();
           return true;
@@ -492,6 +501,13 @@ class FfiSession extends PixelitySessionBase {
   Future<void> setDocumentLocation(String? location) async {
     if (_disposed) return;
     await _enqueue(() => _handle.setDocumentLocation(location: location));
+    if (!_disposed) _syncSnapshot();
+  }
+
+  @override
+  Future<void> renameDocument(String name) async {
+    if (_disposed) return;
+    await _enqueue(() => _handle.renameDocument(name: name));
     if (!_disposed) _syncSnapshot();
   }
 

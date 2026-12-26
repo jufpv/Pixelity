@@ -111,6 +111,12 @@ pub enum SessionCommand {
         /// Emplacement système ; `None` marque le projet comme temporaire.
         location: Option<String>,
     },
+    /// Renomme le document courant (et son entrée récente) sans changer son
+    /// contenu.
+    RenameDocument {
+        /// Nouveau nom affiché du document.
+        name: String,
+    },
     /// Ferme le document courant et supprime l'entrée récente s'il était
     /// temporaire (projet abandonné sans enregistrement).
     DiscardDocument,

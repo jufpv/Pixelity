@@ -82,16 +82,18 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
     expect(find.text('Document'), findsWidgets);
-    expect(find.text('Règles'), findsOneWidget);
+    expect(find.text('Renommer'), findsOneWidget);
+    expect(find.text('Enregistrer'), findsOneWidget);
+    expect(find.text('Exporter le document'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Exporter le document'),
+      find.text('Règles'),
       100,
       scrollable: find.descendant(
         of: find.byType(FloatingCard),
         matching: find.byType(Scrollable),
       ),
     );
-    expect(find.text('Exporter le document'), findsOneWidget);
+    expect(find.text('Règles'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
     await tester.pumpAndSettle();
 

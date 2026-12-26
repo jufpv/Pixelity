@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.system.Os
 import android.util.Log
@@ -292,6 +293,59 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         handleReadDocument(location, result)
+                    }
+
+                    "fileNameForLocation" -> {
+                        val location = call.argument<String>("location")
+                        if (location.isNullOrEmpty()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        ioExecutor.execute {
+                            val uri = Uri.parse(location)
+                            val name = queryDisplayName(uri)
+                                ?: uri.lastPathSegment
+                                ?: File(uri.path ?: location).name
+                            runOnUiThread { result.success(name) }
+                        }
+                    }
+
+                    "renameDocumentLocation" -> {
+                        val location = call.argument<String>("location")
+                        val name = call.argument<String>("name")
+                        if (location.isNullOrEmpty() || name.isNullOrEmpty()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        ioExecutor.execute {
+                            try {
+                                val uri = Uri.parse(location)
+                                if (uri.scheme == "content") {
+                                    val renamed = DocumentsContract.renameDocument(
+                                        contentResolver,
+                                        uri,
+                                        name,
+                                    )
+                                    if (renamed != null) {
+                                        persistUriPermission(renamed, read = true, write = true)
+                                    }
+                                    runOnUiThread { result.success(renamed?.toString()) }
+                                } else {
+                                    val source = File(uri.path ?: location)
+                                    val parent = source.parentFile
+                                    val dest = if (parent != null) File(parent, name) else null
+                                    if (dest != null && source.exists() && source.renameTo(dest)) {
+                                        runOnUiThread { result.success(dest.absolutePath) }
+                                    } else {
+                                        runOnUiThread { result.success(null) }
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("io_error", e.message ?: "Erreur de renommage", null)
+                                }
+                            }
+                        }
                     }
 
                     "shareDocument" -> {

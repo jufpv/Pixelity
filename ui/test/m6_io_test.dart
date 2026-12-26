@@ -2,8 +2,12 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/app.dart';
+import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/core/widgets.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/data/platform_io.dart';
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/domain/session.dart';
@@ -31,12 +35,16 @@ class _FakePlatformIo extends PlatformIo {
   PickedDocument? picked;
   int pickCalls = 0;
   String? saveResult = 'content://saved';
+  String? savedDisplayName;
   bool writeResult = true;
   bool shareResult = true;
   final List<_FileCall> saves = [];
   final List<_FileCall> shares = [];
   final List<_FileWriteCall> writes = [];
   final Map<String, Uint8List> files = {};
+  final Map<String, String> fileNames = {};
+  final List<({String location, String name})> renames = [];
+  String? renameResult = 'content://renamed';
 
   @override
   Future<String?> getStorageDir() async {
@@ -57,8 +65,33 @@ class _FakePlatformIo extends PlatformIo {
     required String mimeType,
   }) async {
     saves.add(_FileCall(name, bytes, mimeType));
-    if (saveResult != null) files[saveResult!] = bytes;
+    if (saveResult != null) {
+      files[saveResult!] = bytes;
+      fileNames[saveResult!] = savedDisplayName ?? name;
+    }
     return saveResult;
+  }
+
+  @override
+  Future<String?> fileNameForLocation(String location) async =>
+      fileNames[location];
+
+  @override
+  Future<String?> renameLocation({
+    required String location,
+    required String newName,
+  }) async {
+    renames.add((location: location, name: newName));
+    final bytes = files[location];
+    if (bytes == null || renameResult == null) return null;
+    final dest = renameResult!;
+    files[dest] = bytes;
+    fileNames[dest] = newName;
+    if (dest != location) {
+      files.remove(location);
+      fileNames.remove(location);
+    }
+    return dest;
   }
 
   @override
@@ -166,6 +199,16 @@ Future<void> _openExportSheet(WidgetTester tester) async {
   await tester.tap(find.text('Exporter le document'));
   await tester.pumpAndSettle();
   expect(find.byType(ExportSheet), findsOneWidget);
+  expect(find.byType(FloatingCard), findsOneWidget);
+  expect(find.byKey(const ValueKey('export-window')), findsOneWidget);
+  expect(find.byType(BottomSheet), findsNothing);
+}
+
+Future<void> _tapInExport(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -212,6 +255,8 @@ void main() {
         bytes: Uint8List.fromList([0x50, 0x4B, 0x03, 0x04]),
         location: 'content://documents/MonProjet.pixelity',
       );
+      fake.fileNames['content://documents/MonProjet.pixelity'] =
+          'Mon Projet.pixelity';
       await tester.pumpWidget(PixelityApp(session: session));
       await tester.pumpAndSettle();
 
@@ -225,7 +270,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('editor-back-button')));
       await tester.pumpAndSettle();
       expect(find.byType(DocumentsScreen), findsOneWidget);
-      expect(find.text('MonProjet'), findsWidgets);
+      expect(find.text('Mon Projet'), findsWidgets);
 
       // Créer un autre projet réel puis revenir au vrai projet.
       session.createDocument(
@@ -251,11 +296,11 @@ void main() {
       expect(find.byType(DocumentsScreen), findsOneWidget);
 
       await tester.tap(
-        find.byKey(const ValueKey('documents-recent-MonProjet')),
+        find.byKey(const ValueKey('documents-recent-Mon Projet')),
       );
       await tester.pumpAndSettle();
       expect(find.byType(EditorScreen), findsOneWidget);
-      expect(session.document?.name, 'MonProjet');
+      expect(session.document?.name, 'Mon Projet');
       expect(
         session.layers.any((layer) => layer.kind == LayerKind.vector),
         isTrue,
@@ -298,8 +343,7 @@ void main() {
                 feature: 'texte',
                 layerName: 'Titre',
                 action: 'converted_destructive',
-                message:
-                    '« Titre » : calque texte PSD conservé en raster si des pixels existent ; édition texte perdue.',
+                message: '« Titre » : calque texte PSD conservé en raster si des pixels existent ; édition texte perdue.',
                 severity: 'warning',
               ),
             ],
@@ -367,25 +411,26 @@ void main() {
   });
 
   group('Éditeur — enregistrement natif', () {
-    testWidgets('le menu Plus enregistre le document .pixelity via PlatformIo', (
-      tester,
-    ) async {
-      final session = _TrackingSession();
-      await _pumpEditor(tester, session);
+    testWidgets(
+      'le menu Plus enregistre le document .pixelity via PlatformIo',
+      (tester) async {
+        final session = _TrackingSession();
+        await _pumpEditor(tester, session);
 
-      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Enregistrer'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Enregistrer'));
+        await tester.pumpAndSettle();
 
-      expect(session.saveNativeCalls, 1);
-      expect(fake.saves, hasLength(1));
-      final call = fake.saves.single;
-      expect(call.name, 'Painted Hills.pixelity');
-      expect(call.mimeType, 'application/x-pixelity');
-      expect(call.bytes, isNotEmpty);
-      expect(find.text('Document enregistré'), findsOneWidget);
-    });
+        expect(session.saveNativeCalls, 1);
+        expect(fake.saves, hasLength(1));
+        final call = fake.saves.single;
+        expect(call.name, 'Painted Hills.pixelity');
+        expect(call.mimeType, 'application/x-pixelity');
+        expect(call.bytes, isNotEmpty);
+        expect(find.text('Document enregistré'), findsOneWidget);
+      },
+    );
 
     testWidgets('annuler l\'enregistrement affiche un toast', (tester) async {
       final session = _TrackingSession();
@@ -401,7 +446,7 @@ void main() {
       expect(find.text('Enregistrement annulé'), findsOneWidget);
     });
 
-    testWidgets('le panneau Plus expose Enregistrer et Partager', (
+    testWidgets('le panneau Plus expose Enregistrer sans action Partager', (
       tester,
     ) async {
       final session = _TrackingSession();
@@ -411,7 +456,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Enregistrer'), findsOneWidget);
       expect(find.text('Enregistrer sous'), findsOneWidget);
-      expect(find.text('Partager (PNG)'), findsOneWidget);
+      expect(find.text('Exporter le document'), findsOneWidget);
+      expect(find.text('Partager (PNG)'), findsNothing);
 
       await tester.tap(find.text('Enregistrer'));
       await tester.pumpAndSettle();
@@ -429,11 +475,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           tester
-              .widget<OutlinedButton>(
-                find.byKey(const ValueKey('more-save-as')),
-              )
-              .onPressed,
-          isNull,
+              .widget<ActionRow>(find.byKey(const ValueKey('more-save-as')))
+              .enabled,
+          isFalse,
         );
         await tester.tap(find.byKey(const ValueKey('more-save')));
         await tester.pumpAndSettle();
@@ -445,11 +489,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           tester
-              .widget<OutlinedButton>(
-                find.byKey(const ValueKey('more-save-as')),
-              )
-              .onPressed,
-          isNotNull,
+              .widget<ActionRow>(find.byKey(const ValueKey('more-save-as')))
+              .enabled,
+          isTrue,
         );
         await tester.tap(find.byKey(const ValueKey('more-save')));
         await tester.pumpAndSettle();
@@ -468,16 +510,82 @@ void main() {
       },
     );
 
+    testWidgets('le nom du projet suit exactement le nom du fichier', (
+      tester,
+    ) async {
+      final session = _TrackingSession();
+      session.createDocument(
+        const NewDocumentSpec(name: 'Mon Projet', width: 64, height: 64),
+      );
+      await _pumpEditor(tester, session);
+      fake.saveResult = 'content://documents/mon_projet_final';
+      fake.savedDisplayName = 'mon_projet_final.pixelity';
+
+      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('more-save')));
+      await tester.pumpAndSettle();
+
+      expect(fake.saves.single.name, 'Mon Projet.pixelity');
+      expect(session.document?.name, 'mon_projet_final');
+      expect(session.recents.first.name, 'mon_projet_final');
+      expect(
+        session.document?.fileLocation,
+        'content://documents/mon_projet_final',
+      );
+      expect(fake.writes, hasLength(1));
+      expect(
+        String.fromCharCodes(fake.writes.single.bytes),
+        contains('mon_projet_final'),
+      );
+    });
+
+    testWidgets(
+      'Renommer met à jour le nom du projet et celui du fichier enregistré',
+      (tester) async {
+        final session = _TrackingSession();
+        await _pumpEditor(tester, session);
+        await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('more-save')));
+        await tester.pumpAndSettle();
+        expect(session.document?.fileLocation, 'content://saved');
+
+        await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('more-rename')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('rename-document-dialog')),
+          findsOneWidget,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('rename-document-field')),
+          'Nouveau_Nom',
+        );
+        await tester.tap(find.byKey(const ValueKey('rename-document-apply')));
+        await tester.pumpAndSettle();
+
+        expect(fake.renames, hasLength(1));
+        expect(fake.renames.single.location, 'content://saved');
+        expect(fake.renames.single.name, 'Nouveau_Nom.pixelity');
+        expect(session.document?.name, 'Nouveau_Nom');
+        expect(session.document?.fileLocation, 'content://renamed');
+        expect(session.recents.first.name, 'Nouveau_Nom');
+        expect(session.recents.first.location, 'content://renamed');
+        expect(
+          String.fromCharCodes(fake.files['content://renamed']!),
+          contains('Nouveau_Nom'),
+        );
+      },
+    );
+
     testWidgets(
       'retour d\'un projet temporaire propose Enregistrer ou Supprimer',
       (tester) async {
         final session = _TrackingSession();
         session.createDocument(
-          const NewDocumentSpec(
-            name: 'Brouillon',
-            width: 64,
-            height: 64,
-          ),
+          const NewDocumentSpec(name: 'Brouillon', width: 64, height: 64),
         );
         await _pumpEditor(tester, session);
 
@@ -506,11 +614,7 @@ void main() {
       (tester) async {
         final session = _TrackingSession();
         session.createDocument(
-          const NewDocumentSpec(
-            name: 'À supprimer',
-            width: 64,
-            height: 64,
-          ),
+          const NewDocumentSpec(name: 'À supprimer', width: 64, height: 64),
         );
         await _pumpEditor(tester, session);
         await tester.tap(find.byKey(const ValueKey('editor-back-button')));
@@ -524,30 +628,23 @@ void main() {
         );
       },
     );
+  });
 
-    testWidgets('le raccourci Partager exporte en PNG puis partage', (
+  group('Feuille d\'export réelle', () {
+    testWidgets('la fenêtre flottante d\'export se ferme avec sa croix', (
       tester,
     ) async {
       final session = _ExportSession();
       await _pumpEditor(tester, session);
+      await _openExportSheet(tester);
 
-      await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Partager (PNG)'));
+      await tester.tap(find.byKey(const ValueKey('export-window-close')));
       await tester.pumpAndSettle();
 
-      expect(session.exports, hasLength(1));
-      expect(session.exports.single.format, 'png');
-      expect(fake.shares, hasLength(1));
-      final call = fake.shares.single;
-      expect(call.name, 'Painted Hills.png');
-      expect(call.mimeType, 'image/png');
-      expect(call.bytes, isNotEmpty);
-      expect(find.textContaining('partagé'), findsOneWidget);
+      expect(find.byType(ExportSheet), findsNothing);
+      expect(find.byKey(const ValueKey('export-window')), findsNothing);
     });
-  });
 
-  group('Feuille d\'export réelle', () {
     testWidgets(
       'Enregistrer sur l\'appareil en PNG appelle PlatformIo.saveDocument',
       (tester) async {
@@ -555,8 +652,10 @@ void main() {
         await _pumpEditor(tester, session);
         await _openExportSheet(tester);
 
-        await tester.tap(find.byKey(const ValueKey('export-save-device')));
-        await tester.pumpAndSettle();
+        await _tapInExport(
+          tester,
+          find.byKey(const ValueKey('export-save-device')),
+        );
 
         expect(session.exports, hasLength(1));
         expect(session.exports.single.format, 'png');
@@ -578,8 +677,7 @@ void main() {
 
       await tester.tap(find.text('JPEG'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-share')));
-      await tester.pumpAndSettle();
+      await _tapInExport(tester, find.byKey(const ValueKey('export-share')));
 
       expect(session.exports, hasLength(1));
       expect(session.exports.single.format, 'jpeg');
@@ -626,8 +724,10 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(find.byKey(const ValueKey('export-save-device')));
-        await tester.pumpAndSettle();
+        await _tapInExport(
+          tester,
+          find.byKey(const ValueKey('export-save-device')),
+        );
 
         expect(session.exports, isEmpty);
         expect(fake.saves, isEmpty);
@@ -652,7 +752,8 @@ void main() {
             bytes: Uint8List.fromList([0x38, 0x42, 0x50, 0x53]),
             fileName: 'Doc.psd',
             mimeType: 'image/vnd.adobe.photoshop',
-            message: 'Export — Doc.psd (8 px de large, PSD, 1 avertissement(s))',
+            message:
+                'Export — Doc.psd (8 px de large, PSD, 1 avertissement(s))',
             width: 8,
             height: 8,
             warnings: const [
@@ -673,17 +774,16 @@ void main() {
           findsNothing,
         );
 
-        await tester.tap(find.byKey(const ValueKey('export-save-device')));
-        await tester.pumpAndSettle();
+        await _tapInExport(
+          tester,
+          find.byKey(const ValueKey('export-save-device')),
+        );
 
         expect(session.exports, hasLength(1));
         expect(session.exports.single.format, 'psd');
         expect(fake.saves, hasLength(1));
         expect(fake.saves.single.name, 'Doc.psd');
-        expect(
-          find.byKey(const ValueKey('export-warnings')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('export-warnings')), findsOneWidget);
         expect(
           find.text('« Titre » : calque texte aplati en proxy raster (texte).'),
           findsOneWidget,
@@ -818,7 +918,7 @@ void main() {
   });
 
   group('Démarrage et autosave', () {
-    testWidgets('configure le stockage et affiche la bannière de reprise', (
+    testWidgets('configure le stockage et reprend sans bannière', (
       tester,
     ) async {
       fake.storageDir = '/data/autosave';
@@ -830,16 +930,8 @@ void main() {
       expect(fake.storageDirCalls, 1);
       expect(session.configured, ['/data/autosave']);
       expect(session.recoverCalls, 1);
-      expect(find.text('Session récupérée'), findsOneWidget);
-      final banner = find.byKey(const ValueKey('recovered-banner'));
-      expect(banner, findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('documents-recents-panel')),
-          matching: banner,
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Session récupérée'), findsNothing);
+      expect(find.byKey(const ValueKey('recovered-banner')), findsNothing);
     });
 
     testWidgets(
