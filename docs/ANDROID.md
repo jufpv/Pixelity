@@ -28,10 +28,10 @@ Le script [`tools/build_apk.sh`](../tools/build_apk.sh) retrouve ces chemins tou
 |---|---|
 | Keystore | `ui/android/app/upload-keystore.jks` (non versionné) |
 | Propriétés | `ui/android/key.properties` (non versionné, `chmod 600`) |
-| Alias | `imagin` |
+| Alias | `pixelity` |
 | Clé | RSA 4096, SHA384withRSA, validité 10 000 jours (jusqu'en 2054) |
 | DN | `CN=Pixelity, OU=Mobile, O=Pixelity, L=Paris, ST=Ile-de-France, C=FR` |
-| Empreinte cert. SHA-256 | `32:67:8c:42:1a:ee:db:d8:6d:e4:6d:0e:f8:e8:85:e3:3f:97:07:2f:ee:b1:f6:48:b5:30:ae:02:bd:93:00:35` |
+| Empreinte cert. SHA-256 | `10:df:5c:76:2a:16:d6:dc:0c:31:98:c9:3d:3d:59:f4:e9:de:f2:06:a3:d3:4a:9c:14:8a:bc:ea:01:a8:71:1d` |
 | Schémas | APK Signature Scheme **v2 + v3** (v1 désactivé par AGP car `minSdk 24`) |
 
 `ui/android/app/build.gradle.kts` lit `key.properties` via `rootProject.file(...)` ; si le fichier
@@ -41,7 +41,7 @@ est absent, le build retombe sur la clé de debug (CI sans secrets).
 # ui/android/key.properties — NE JAMAIS COMMITTER
 storePassword=…
 keyPassword=…
-keyAlias=imagin
+keyAlias=pixelity
 storeFile=app/upload-keystore.jks
 ```
 
