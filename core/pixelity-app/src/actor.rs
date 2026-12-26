@@ -39,6 +39,14 @@ enum ActorRequest {
         size: u32,
         reply: Sender<Result<Option<pixelity_core::DocModel>, SessionError>>,
     },
+    LayerProxyModel {
+        layer_id: String,
+        reply: Sender<Result<Option<pixelity_core::DocModel>, SessionError>>,
+    },
+    AdjustmentProxyModel {
+        layer_id: String,
+        reply: Sender<Result<Option<pixelity_core::DocModel>, SessionError>>,
+    },
     Archive {
         reply: Sender<Result<SessionArchive, SessionError>>,
     },
@@ -472,6 +480,37 @@ impl SessionActor {
         response.recv().map_err(|_| session_closed())?
     }
 
+    /// Modèle de rendu plein format d'un calque isolé pour un proxy PSD.
+    pub fn layer_proxy_model(
+        &self,
+        layer_id: &str,
+    ) -> Result<Option<pixelity_core::DocModel>, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::LayerProxyModel {
+                layer_id: layer_id.to_string(),
+                reply,
+            })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
+    /// Modèle de rendu plein cadre d'un calque de réglage et des calques
+    /// inférieurs qu'il affecte, pour un proxy PSD aplati.
+    pub fn adjustment_proxy_model(
+        &self,
+        layer_id: &str,
+    ) -> Result<Option<pixelity_core::DocModel>, SessionError> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(ActorRequest::AdjustmentProxyModel {
+                layer_id: layer_id.to_string(),
+                reply,
+            })
+            .map_err(|_| session_closed())?;
+        response.recv().map_err(|_| session_closed())?
+    }
+
     /// Archive documentaire complète de l'état courant (`.pixelity`, legacy `.imgn`, WAL, M6).
     pub fn archive(&self) -> Result<SessionArchive, SessionError> {
         let (reply, response) = mpsc::channel();
@@ -775,6 +814,14 @@ fn run<F>(
                     // Peut matérialiser le contenu de démonstration à la
                     // demande ; l'instantané sera rafraîchi au prochain lot.
                     let model = state.layer_preview_model(&layer_id, size);
+                    let _ = reply.send(Ok(model));
+                }
+                ActorRequest::LayerProxyModel { layer_id, reply } => {
+                    let model = state.layer_proxy_model(&layer_id);
+                    let _ = reply.send(Ok(model));
+                }
+                ActorRequest::AdjustmentProxyModel { layer_id, reply } => {
+                    let model = state.adjustment_proxy_model(&layer_id);
                     let _ = reply.send(Ok(model));
                 }
                 ActorRequest::Archive { reply } => {

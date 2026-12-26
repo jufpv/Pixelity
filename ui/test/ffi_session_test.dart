@@ -1195,7 +1195,7 @@ void main() {
         ),
       );
       await session.flush();
-      for (final format in ['pdf', 'psd', 'heic']) {
+      for (final format in ['pdf', 'heic']) {
         final artifact = await session.exportDocumentFile(
           ExportSettings(format: format),
         );
@@ -1211,6 +1211,90 @@ void main() {
       expect(svg, isNotNull);
       expect(svg!.mimeType, 'image/svg+xml');
       expect(utf8.decode(svg.bytes), contains('<svg '));
+    });
+
+    test('M6 : export PSD puis réouverture du PSD importé', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Affiche PSD',
+          width: 16,
+          height: 16,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addLayer(name: 'Calque PSD');
+      await session.flush();
+      final artifact = await session.exportDocumentFile(
+        ExportSettings(format: 'psd'),
+      );
+      expect(session.lastError, isNull);
+      expect(artifact, isNotNull);
+      expect(artifact!.fileName, 'Affiche PSD.psd');
+      expect(artifact.mimeType, 'image/vnd.adobe.photoshop');
+      expect(artifact.bytes.sublist(0, 4), [0x38, 0x42, 0x50, 0x53]);
+
+      final other = await FfiSession.create();
+      addTearDown(other.dispose);
+      final opened = await other.openDocumentBytes(
+        artifact.bytes,
+        name: 'Affiche PSD.psd',
+      );
+      expect(opened, isTrue);
+      expect(other.lastError, isNull);
+      expect(other.document?.name, 'Affiche PSD');
+      expect(other.document?.width, 16);
+      expect(other.document?.height, 16);
+      expect(other.layers, isNotEmpty);
+    });
+
+    test('P3.2 : inspection et import PSD avec rapport structuré', () async {
+      session.createDocument(
+        NewDocumentSpec(
+          name: 'Rapport PSD',
+          width: 16,
+          height: 16,
+          background: 'Transparent',
+        ),
+      );
+      await session.flush();
+      session.addLayer(name: 'Calque PSD');
+      await session.flush();
+      final artifact = await session.exportDocumentFile(
+        ExportSettings(format: 'psd'),
+      );
+      expect(artifact, isNotNull);
+
+      final other = await FfiSession.create();
+      addTearDown(other.dispose);
+      final beforeName = other.document?.name;
+      final report = await other.inspectPsdImport(
+        artifact!.bytes,
+        name: 'Rapport PSD.psd',
+        policy: 'strict',
+      );
+      expect(other.lastError, isNull);
+      expect(report, isNotNull);
+      expect(report!.fileName, 'Rapport PSD.psd');
+      expect(report.width, 16);
+      expect(report.height, 16);
+      expect(report.policy, 'strict');
+      expect(report.sourceIntact, isTrue);
+      expect(report.layersRead, greaterThanOrEqualTo(1));
+      expect(report.issues, isEmpty);
+      expect(other.document?.name, beforeName);
+
+      final imported = await other.importPsdDocumentBytes(
+        artifact.bytes,
+        name: 'Rapport PSD.psd',
+        policy: 'strict',
+        allowDestructive: false,
+      );
+      expect(other.lastError, isNull);
+      expect(imported, isNotNull);
+      expect(imported!.issues, isEmpty);
+      expect(other.document?.name, 'Rapport PSD');
+      expect(other.lastImportReport?.fileName, 'Rapport PSD.psd');
     });
 
     test('M6 : sauvegarde native .pixelity puis réouverture', () async {

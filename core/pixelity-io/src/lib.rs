@@ -15,6 +15,7 @@ pub mod codec;
 pub mod imgn;
 pub mod legacy_imgn;
 pub mod pixelity;
+pub mod psd;
 pub mod recents;
 pub mod svg;
 pub mod svg_export;
@@ -32,6 +33,12 @@ pub use pixelity::{
     has_legacy_imgn_extension, has_pixelity_extension, read_pixelity, read_pixelity_file,
     write_pixelity, write_pixelity_file, LEGACY_IMGN_EXTENSION, LEGACY_IMGN_MIME_TYPE,
     PIXELITY_EXTENSION, PIXELITY_MIME_TYPE, PIXELITY_SCHEMA_VERSION,
+};
+pub use psd::{
+    blend_key_from_label, blend_label_from_key, has_psd_extension, import_psd, inspect_psd,
+    is_psd_bytes, psd_to_pixelity, read_psd, write_psd, PsdDocument, PsdFile, PsdImportIssue,
+    PsdImportOptions, PsdImportPolicy, PsdImportReport, PsdImportResult, PsdLayer, PsdLayerMask,
+    PsdResource, PsdSectionDivider, PSD_EXTENSION, PSD_MIME_TYPE, PSD_SIGNATURE,
 };
 pub use recents::{load_recent_projects, save_recent_projects, MAX_RECENT_PROJECTS};
 pub use svg::{parse_svg, SvgImport, SvgLayer};

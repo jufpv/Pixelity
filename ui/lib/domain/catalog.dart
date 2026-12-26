@@ -2738,7 +2738,7 @@ const List<ExportFormat> exportFormats = [
   ExportFormat('webp', 'WebP', 'webp'),
   ExportFormat('tiff', 'TIFF', 'tif'),
   ExportFormat('heic', 'HEIC', 'heic', experimental: true),
-  ExportFormat('psd', 'PSD', 'psd', experimental: true),
+  ExportFormat('psd', 'PSD', 'psd'),
   ExportFormat('pdf', 'PDF', 'pdf', experimental: true),
   ExportFormat('svg', 'SVG', 'svg'),
 ];

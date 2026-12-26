@@ -46,6 +46,7 @@ class _ExportSheetState extends State<ExportSheet> {
   int _preset = 0;
   bool _busy = false;
   String? _error;
+  List<String> _warnings = const [];
 
   ExportFormat get _current =>
       catalog.exportFormats.firstWhere((f) => f.id == _format);
@@ -120,6 +121,7 @@ class _ExportSheetState extends State<ExportSheet> {
                             onSelected: () => setState(() {
                               _format = f.id;
                               _error = null;
+                              _warnings = const [];
                             }),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -151,6 +153,20 @@ class _ExportSheetState extends State<ExportSheet> {
                           'name': _current.name,
                         }),
                         key: const ValueKey('export-experimental-warning'),
+                        style: const TextStyle(fontSize: 11, color: Pal.warn),
+                      ),
+                    ),
+                  if (_format == 'psd')
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        Gaps.m,
+                        Gaps.s,
+                        Gaps.m,
+                        0,
+                      ),
+                      child: Text(
+                        strings.t('exportPsdCompatibilityHint'),
+                        key: const ValueKey('export-psd-compatibility-warning'),
                         style: const TextStyle(fontSize: 11, color: Pal.warn),
                       ),
                     ),
@@ -243,6 +259,53 @@ class _ExportSheetState extends State<ExportSheet> {
                     onTap: () =>
                         showToast(context, strings.t('exportCopyUnavailable')),
                   ),
+                  if (_warnings.isNotEmpty)
+                    Container(
+                      key: const ValueKey('export-warnings'),
+                      margin: const EdgeInsets.fromLTRB(
+                        Gaps.m,
+                        Gaps.s,
+                        Gaps.m,
+                        0,
+                      ),
+                      padding: const EdgeInsets.all(Gaps.m),
+                      decoration: BoxDecoration(
+                        color: Pal.warn.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(Radii.m),
+                        border: Border.all(
+                          color: Pal.warn.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.warning_amber_rounded,
+                            size: 17,
+                            color: Pal.warn,
+                          ),
+                          const SizedBox(width: Gaps.s),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (final warning in _warnings)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 3),
+                                    child: Text(
+                                      warning,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Pal.warn,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   if (_error != null)
                     Container(
                       key: const ValueKey('export-error'),
@@ -340,9 +403,13 @@ class _ExportSheetState extends State<ExportSheet> {
       failure = strings.format('exportError', {'error': '$error'});
     }
     if (!mounted) return null;
+    final warnings = failure == null
+        ? (artifact?.warnings ?? const <String>[])
+        : const <String>[];
     setState(() {
       _busy = false;
       _error = failure;
+      _warnings = warnings;
     });
     return failure == null ? artifact : null;
   }
@@ -363,7 +430,7 @@ class _ExportSheetState extends State<ExportSheet> {
         return;
       }
       showToast(context, strings.t('savedOk'));
-      Navigator.pop(context);
+      if (artifact.warnings.isEmpty) Navigator.pop(context);
     } catch (error) {
       if (mounted) {
         setState(
@@ -392,7 +459,7 @@ class _ExportSheetState extends State<ExportSheet> {
         context,
         strings.format('sharedOk', {'name': artifact.fileName}),
       );
-      Navigator.pop(context);
+      if (artifact.warnings.isEmpty) Navigator.pop(context);
     } catch (error) {
       if (mounted) {
         setState(

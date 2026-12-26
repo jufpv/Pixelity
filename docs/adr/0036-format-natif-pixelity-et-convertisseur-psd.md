@@ -1,6 +1,6 @@
 # ADR-0036 — Format natif `.pixelity` et convertisseur PSD
 
-- **Statut** : accepté — Phase 1.5 **close** et jalon « Go convertisseur » **validé** (prérequis terminés) ; Phase 2 non démarrée, convertisseur d'export PSD non implémenté
+- **Statut** : accepté — Phase 1.5 **close** et jalon « Go convertisseur » **validé** ; **Phase 2 avancée (2026-12-26)** : P2.1–P2.3 livrés (RLE, calques raster, masques, groupes, `luni`, ICC/DPI, composite RGB/RGBA avec transparence), P2.5 livré (proxies texte/vecteur/remplissage/raster stylé, calques de réglage aplatis avec les calques inférieurs du groupe, rapport d'avertissements FFI/UI), branchés FFI/UI/Android ; validation PhotoCraft/GIMP et styles/effets de groupe restent à faire
 - **Date** : 2026-12-25
 - **Décideurs** : architecture cœur, entrées/sorties, UI, plateforme Android
 - **Jalon** : Phase 1.5 (prérequis) puis Phase 2 (format natif et convertisseur d'export)
@@ -91,9 +91,17 @@ Contraintes :
   généré depuis `tools/parity_status.json`), revue de sortie de Phase 1.5
   réalisée et **jalon « Go convertisseur » validé (prérequis terminés)**.
 
-Aucun code de convertisseur PSD n'existe à la date de cet ADR : le PSD
-n'est ni exporté ni importé (ni détecté par signature `8BPS`), et l'entrée
-PSD de la feuille d'export reste expérimentale et refusée avant appel.
+Le socle d'export PSD existe depuis le 2026-12-26 (`pixelity-io::psd` :
+`write_psd`, RLE PackBits, en-tête RGB 8 bits, calques raster multiples,
+masques `-2`, groupes `lsct`, noms `luni`, ICC 1039, résolution 1005, image
+fusionnée RLE). L'export est branché sur `export_document_bytes` (`format: psd`),
+la feuille d'export et Android SAF, et validé structurellement avec
+`psd-tools`. Les proxys raster des calques texte/vecteur/remplissage, des calques raster
+portant styles/effets/transformation et des calques de réglage (réglage aplati
+avec les calques inférieurs du même groupe, remplacés par un proxy `[Converti]`)
+sont livrés avec un rapport `ExportFileDto.warnings` remonté au Dart et affiché
+dans la feuille d'export ; les styles/effets portés par un groupe sont signalés
+et PhotoCraft/GIMP restent à valider.
 
 ## Options
 
@@ -176,10 +184,10 @@ est un convertisseur explicite autour de ce format.
 
 ### 4. PSD : convertisseur d'export, pas conteneur natif
 
-- **Export `.pixelity` → `.psd`** : le convertisseur n'est **pas implémenté**
-  et aucun lot P2.x n'a démarré, même si le jalon « Go convertisseur » est
-  désormais validé (Phase 1.5 close). Lorsqu'il sera écrit, il produira une
-  **copie de compatibilité Adobe**
+- **Export `.pixelity` → `.psd`** : un socle solide est **livré** (P2.1–P2.3 :
+  calques raster, masques, groupes, ICC/DPI, RLE, composite RGB/RGBA ; P2.5 partiel :
+  proxys texte/vecteur/remplissage/raster stylé + rapport d'avertissements).
+  Le convertisseur produit une **copie de compatibilité Adobe**
   (en-tête, ressources, calques natifs, proxies raster pour ce que PSD ne
   représente pas directement, image fusionnée de compatibilité) ;
   l'utilisateur recevra un **rapport d'avertissements** listant les calques
@@ -187,10 +195,11 @@ est un convertisseur explicite autour de ce format.
   modifié et reste la source de vérité sans perte.
 - **Bloc privé PSD** : non écrit par défaut ; un éventuel bloc optionnel de
   round-trip PSD pourra être étudié plus tard sans être requis.
-- **Import `.psd` → `.pixelity`** : couvert par l'ADR-0037 ; il n'est pas
-  implémenté. En l'état, les octets PSD ne sont ni détectés (`8BPS`) ni
-  convertis ; l'ouverture échoue avec `unsupported_format` et la feuille
-  d'export refuse l'entrée PSD expérimentale avant appel.
+- **Import `.psd` → `.pixelity`** : couvert par l'ADR-0037 ; un parseur PSD v1
+  RGB 8 bits et un mapping raster/groupe/masque partiel sont livrés (P3.1/P3.3
+  partiels, détection `8BPS`/`.psd` active). PSB, 16/32 bits, CMJN/Lab, les
+  calques texte/vecteur/réglages natifs, le rapport d'import et la politique
+  destructive restent à faire.
 - **Outils tiers** : `pixelity-io` ne dépend d'aucune bibliothèque PSD tant
   que le convertisseur n'est pas lancé ; le choix d'un parseur propre ou
   d'une portion vendorisée (sans source Git, cf. `core/deny.toml`) relève de
@@ -199,9 +208,11 @@ est un convertisseur explicite autour de ce format.
 ### 5. Documentation et statut
 
 - La Phase 1.5 est **close** (P0-1..P0-4 et PP.1–PP.6 terminés, jalon « Go
-  convertisseur » validé) mais **le convertisseur PSD reste non livré** : aucun
-  code PSD et aucun lot P2.x/P3.x démarré ; toute documentation présentant PSD
-  comme disponible serait fausse.
+  convertisseur » validé). Le convertisseur PSD est **partiellement livré**
+  (P2.1–P2.3 partiels, P2.6/P2.7 partiels, P3.1/P3.3 partiels) : la
+  documentation doit préciser ces limites (pas de proxies texte/vecteur/
+  réglages/effets/styles, pas de PSB/16-32 bits/CMJN, pas de rapport d'import
+  ni de politique destructive).
 - La documentation dérivée (`README.md`, `docs/FEATURES.md`,
   `docs/ARCHITECTURE.md`, `docs/PARITY.md`, `docs/M6.md`) reflète l'extension
   `.pixelity`, les champs additifs persistés et le statut « convertisseur non

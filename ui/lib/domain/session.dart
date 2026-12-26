@@ -271,8 +271,33 @@ abstract class PixelitySession extends ChangeNotifier {
   Future<Uint8List?> saveNativeDocument();
 
   /// Ouvre des octets bruts : conteneur `.pixelity` (ou `.imgn` legacy converti),
-  /// SVG ou image (JPEG/PNG/WebP/TIFF/HEIC).
-  Future<bool> openDocumentBytes(Uint8List bytes, {String name = 'document'});
+  /// PSD (convertisseur P3), SVG ou image (JPEG/PNG/WebP/TIFF/HEIC).
+  ///
+  /// [allowPsdDestructive] autorise les conversions destructives d'un PSD en
+  /// politique de compatibilité visuelle après confirmation utilisateur.
+  Future<bool> openDocumentBytes(
+    Uint8List bytes, {
+    String name = 'document',
+    bool allowPsdDestructive = true,
+  });
+
+  /// Analyse un PSD sans modifier la session et retourne son rapport d'import.
+  Future<PsdImportReport?> inspectPsdImport(
+    Uint8List bytes, {
+    required String name,
+    String policy = 'visual',
+  });
+
+  /// Importe explicitement un PSD avec la politique demandée.
+  Future<PsdImportReport?> importPsdDocumentBytes(
+    Uint8List bytes, {
+    String name = 'document',
+    String policy = 'visual',
+    bool allowDestructive = false,
+  });
+
+  /// Dernier rapport d'import PSD produit dans la session, s'il existe.
+  PsdImportReport? get lastImportReport;
 
   /// Importe un fichier dans le document courant : image (JPEG, PNG…) en
   /// calque pixel, SVG en calque vectoriel. Retourne `false` si le format
@@ -1231,12 +1256,31 @@ abstract class PixelitySessionBase extends PixelitySession {
   Future<Uint8List?> saveNativeDocument() async => null;
 
   /// Ouvre des octets bruts : conteneur `.pixelity` (ou `.imgn` legacy converti),
-  /// SVG ou image (JPEG/PNG/WebP/TIFF/HEIC).
+  /// PSD, SVG ou image (JPEG/PNG/WebP/TIFF/HEIC).
   @override
   Future<bool> openDocumentBytes(
     Uint8List bytes, {
     String name = 'document',
+    bool allowPsdDestructive = true,
   }) async => false;
+
+  @override
+  Future<PsdImportReport?> inspectPsdImport(
+    Uint8List bytes, {
+    required String name,
+    String policy = 'visual',
+  }) async => null;
+
+  @override
+  Future<PsdImportReport?> importPsdDocumentBytes(
+    Uint8List bytes, {
+    String name = 'document',
+    String policy = 'visual',
+    bool allowDestructive = false,
+  }) async => null;
+
+  @override
+  PsdImportReport? get lastImportReport => null;
 
   /// Importe un fichier dans le document courant : image (JPEG, PNG…) en
   /// calque pixel, SVG en calque vectoriel. Retourne `false` si le format
@@ -2262,6 +2306,7 @@ class ExportArtifact {
     required this.message,
     required this.width,
     required this.height,
+    this.warnings = const [],
   });
 
   final Uint8List bytes;
@@ -2270,6 +2315,67 @@ class ExportArtifact {
   final String message;
   final int width;
   final int height;
+
+  /// Avertissements de compatibilité (ex. calques aplatis en proxies PSD).
+  final List<String> warnings;
+}
+
+/// Entrée d'un rapport d'import PSD (P3.2).
+class PsdImportIssue {
+  const PsdImportIssue({
+    required this.feature,
+    required this.layerName,
+    required this.action,
+    required this.message,
+    required this.severity,
+  });
+
+  final String feature;
+  final String layerName;
+  final String action;
+  final String message;
+  final String severity;
+}
+
+/// Rapport d'import PSD affiché à l'utilisateur (P3.2).
+class PsdImportReport {
+  const PsdImportReport({
+    required this.fileName,
+    required this.version,
+    required this.width,
+    required this.height,
+    required this.bitDepth,
+    required this.colorMode,
+    required this.layersRead,
+    required this.groupsRead,
+    required this.compositeUsed,
+    required this.issues,
+    required this.policy,
+    required this.destructiveAllowed,
+    required this.sourceIntact,
+  });
+
+  final String fileName;
+  final int version;
+  final int width;
+  final int height;
+  final int bitDepth;
+  final int colorMode;
+  final int layersRead;
+  final int groupsRead;
+  final bool compositeUsed;
+  final List<PsdImportIssue> issues;
+  final String policy;
+  final bool destructiveAllowed;
+  final bool sourceIntact;
+
+  /// Vrai si une confirmation explicite est requise avant import.
+  bool get requiresConfirmation => issues.any(
+    (issue) =>
+        issue.action == 'converted_destructive' ||
+        issue.action == 'ignored' ||
+        issue.action == 'unsupported',
+  );
 }
 
 class ExportSettings {

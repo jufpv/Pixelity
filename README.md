@@ -51,7 +51,7 @@ Moteur `pixelity-render-gpu` (`wgpu`) **actif par défaut** avec repli CPU autom
 
 ### Phase 1.5 — Compatibilité PSD (prérequis terminés, convertisseur non livré)
 
-Phase 1.5 **close** (P0-1..P0-4, PP.1–PP.6) : la revue de sortie est réalisée et le jalon « Go convertisseur » est **validé** (prérequis terminés). **Le convertisseur PSD (import PSD/PSB et export `.psd`, lots P2.x/P3.x) n'est pas implémenté : aucun code PSD n'a été écrit** et l'entrée PSD expérimentale de la feuille d'export reste refusée avant appel.
+Phase 1.5 **close** (P0-1..P0-4, PP.1–PP.6) : la revue de sortie est réalisée et le jalon « Go convertisseur » est **validé**. Le **convertisseur PSD est partiellement livré** (2026-12-26) : export PSD RGB/RGBA 8 bits RLE avec proxies texte/vecteur/remplissage/raster stylé et calques de réglage aplatis + rapport d'avertissements, import PSD v1 8/16 bits RVB/gris/indexé/CMJN avec conversions couleur/profondeur tracées, fallback image fusionnée, remplissages couleur unis `SoCo` et réglages Inversion `nvrt`, Niveaux `levl` et Balance couleur `blnc` natifs, rapport structuré, politiques Strict/Visual/Auto et confirmation/rapport UI, branchés FFI/UI/Android. Restent à faire : bake natif texte/vecteur/réglages/effets PSD, PSB/32 bits/Lab/ICC CMJN ; P3.5 partiel (fixture psd-tools, mutations/fuzzing déterministe, benchmark 12 MP).
 
 - **PP.1 — ICC/couleur** : ICC brut persistant dans `.pixelity`, conversion d'un ICC arbitraire vers sRGB à l'import, export vers un ICC cible brut arbitraire, injection ICC PNG/JPEG/WebP/TIFF, corpus ΔE00 élargi.
 - **PP.2 — réglages PSD** : contrôles structurés `psd.curves.*`, `psd.levels.*`, `psd.hsl.*`, `psd.mixer.*`, `psd.colorBalance.*`, `psd.bw.*` rendus CPU/LUT GPU avec éditeurs UI dédiés (`psd_adjustment_editors.dart`), goldens `pp2_psd_*` et presse-papiers `psd.*`.
@@ -100,8 +100,8 @@ Voir [`docs/adr/0036-format-natif-pixelity-et-convertisseur-psd.md`](docs/adr/00
 - [`docs/adr/0033-retouche-classique-m8-et-effets.md`](docs/adr/0033-retouche-classique-m8-et-effets.md) — retouche classique M8 et effets
 - [`docs/adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md`](docs/adr/0034-rendu-gpu-wgpu-et-zero-copie-android.md) — rendu GPU `wgpu` et zéro-copie Android
 - [`docs/adr/0035-exception-unsafe-surface-android.md`](docs/adr/0035-exception-unsafe-surface-android.md) — exception `unsafe` pour la surface Android
-- [`docs/adr/0036-format-natif-pixelity-et-convertisseur-psd.md`](docs/adr/0036-format-natif-pixelity-et-convertisseur-psd.md) — format natif `.pixelity` et convertisseur PSD (Phase 1.5 close, gate validé, convertisseur non implémenté)
-- [`docs/adr/0037-convertisseur-import-psd-et-politique-conversion.md`](docs/adr/0037-convertisseur-import-psd-et-politique-conversion.md) — import PSD → `.pixelity` et politique de conversion destructive (gate validé, convertisseur non démarré, aucun code PSD)
+- [`docs/adr/0036-format-natif-pixelity-et-convertisseur-psd.md`](docs/adr/0036-format-natif-pixelity-et-convertisseur-psd.md) — format natif `.pixelity` et convertisseur PSD (Phase 1.5 close, gate validé, export PSD minimal partiel livré)
+- [`docs/adr/0037-convertisseur-import-psd-et-politique-conversion.md`](docs/adr/0037-convertisseur-import-psd-et-politique-conversion.md) — import PSD → `.pixelity` et politique de conversion destructive (gate validé, parseur/import PSD v1 partiels livrés, rapport/politique restant à faire)
 - [`docs/analysis/specs/`](docs/analysis/specs/) — spécifications fonctionnelles détaillées
 
 ## Structure

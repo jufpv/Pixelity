@@ -301,9 +301,12 @@ Cela rend les outils testables sans UI et identiques sur Android et macOS.
     legacy éditent le legacy et préservent les listes).
 - **PP.6 et jalon** : sortie de Phase 1.5 revue et jalon « Go convertisseur »
   validé (prérequis terminés) ; ADR-0036/0037 rédigées, docs et matrice
-  synchronisées. **Le convertisseur PSD (P2.x/P3.x) reste non implémenté** :
-  aucun code PSD n'a été écrit (ni export `.psd`, ni import PSD/PSB, ni
-  détection `8BPS`).
+  synchronisées. **Convertisseur PSD partiellement livré (2026-12-26)** :
+  export PSD RGB 8 bits RLE (calques raster, masques, groupes, `luni`, ICC/DPI,
+  composite) et import PSD v1 (parseur Raw/RLE/ZIP/prédiction, raster/groupes/
+  masques, détection `8BPS`), branchés FFI/UI/Android ; proxys raster,
+  rapport d'avertissements/import, politique destructive, PSB et 16-32 bits/
+  CMJN restent non livrés ; P3.5 partiel : fixture psd-tools, mutations/fuzzing déterministe et benchmark PSD 12 MP (`docs/benchmarks/PSD.md`).
 
 ---
 
@@ -775,7 +778,7 @@ selection/<tx>_<ty>.imgnr
 | TIFF | ✅ | ✅ | RGBA8 sans perte ; ICC cible embarqué (tag `34675`) |
 | SVG | ✅ | ✅ | sous-ensemble vectoriel : formes, chemins, groupes, transformations, dégradés, contours, tirets, opacités ; import sans texte/image/`<use>`, export avec calques texte et raster incorporés en PNG base64 |
 | HEIC/HEIF | ✅ (`heif-oxide`) | ❌ `unsupported_format` | lecture seule en M6 (fixture `sample.heic`) |
-| PSD / PSB | ❌ `unsupported_format` | ❌ `unsupported_format` | **convertisseur non livré** : Phase 1.5 close et gate « Go convertisseur » validé (prérequis terminés), mais aucun code PSD et aucun lot P2.x/P3.x démarré (ADR-0036/0037) ; l'entrée PSD expérimentale de la feuille d'export est refusée avant appel |
+| PSD / PSB | 🟡 PSD v1 8/16 bits RVB, gris, indexé, CMJN (P3.1–P3.4 : Raw/RLE/ZIP, raster, groupes, masques, `luni`, conversions couleur/profondeur tracées, fallback image fusionnée, rapport `PsdImportReport` + politiques Strict/Visual/Auto) ; PSB/32 bits/Lab refusés typés | 🟡 PSD RGB 8 bits RLE (P2.1–P2.3, P2.5 : calques raster, masques, groupes, ICC/DPI, composite RGB/RGBA, proxies texte/vecteur/remplissage/raster stylé/réglage aplati + avertissements) | **convertisseur partiellement livré** (2026-12-26) : styles/effets de groupe et bake natif P3.4 non livrés, PSB/16-32 bits/CMJN/Lab refusés, corpus/fuzzing P3.5 restant (ADR-0036/0037) |
 | PDF / AI / EPS | ❌ `unsupported_format` | ❌ `unsupported_format` | non livrés |
 | RAW | ❌ `unsupported_format` | — | V2, adaptateur optionnel DOC-10 non embarqué |
 
@@ -974,8 +977,8 @@ lib/
 | 0033 | Retouche classique déterministe, effets CPU purs, ML optionnel (M8) |
 | 0034 | Rendu GPU `wgpu` du viewport et chemin zéro-copie Android (M9) |
 | 0035 | Exception `unsafe` confinée à `android_surface.rs` pour la surface Android (M9) |
-| 0036 | Format natif `.pixelity` (schéma `.imgn` 1.0, legacy `.imgn` converti) et convertisseur d'export PSD — Phase 1.5 close et gate « Go convertisseur » validé, convertisseur PSD non implémenté |
-| 0037 | Convertisseur d'import PSD → `.pixelity`, fidélité native/approximée/proxy/composite et politique de conversion destructive — Phase 1.5 close et gate validé, convertisseur non démarré |
+| 0036 | Format natif `.pixelity` (schéma `.imgn` 1.0, legacy `.imgn` converti) et convertisseur d'export PSD — Phase 1.5 close et gate validé ; export PSD minimal partiel livré (P2.1–P2.3/P2.6), proxys/rapport restant à faire |
+| 0037 | Convertisseur d'import PSD → `.pixelity`, fidélité native/approximée/proxy/composite et politique de conversion destructive — Phase 1.5 close ; parseur/import PSD v1 partiels livrés (P3.1/P3.3), rapport/politique/proxys restant à faire |
 
 Chaque ADR suit `docs/adr/0000-template.md` : contexte, options, décision, conséquences, réversibilité.
 

@@ -37,9 +37,10 @@ use super::viewport_transport::{
 use super::dto::{
     AdjustmentInfoDto, ControlChoiceDto, ControlNumberDto, ExportFileDto, ExportSettingsDto,
     FillDto, FrameDto, HistogramDto, LayerKindDto, LayerStyleDto, NewDocumentSpecDto,
-    PathStrokeDto, PixelityError, PointDto, RecentDocumentDto, RendererDiagnosticsDto,
-    SessionEventDto, SessionSnapshotDto, ShapeGeometryDto, TextDataDto, TransformDto,
-    VectorDataDto, ViewportPresentDto, ViewportRequestDto,
+    PathStrokeDto, PixelityError, PointDto, PsdImportIssueDto, PsdImportReportDto,
+    RecentDocumentDto, RendererDiagnosticsDto, SessionEventDto, SessionSnapshotDto,
+    ShapeGeometryDto, TextDataDto, TransformDto, VectorDataDto, ViewportPresentDto,
+    ViewportRequestDto,
 };
 #[cfg(test)]
 use super::dto::{EventKindDto, RectDto};
@@ -85,6 +86,8 @@ pub struct SessionHandle {
     viewport_transport: Mutex<ViewportTransportStats>,
     /// Renderer CPU dédié aux vignettes de calques (hors chemin viewport).
     thumbnail_renderer: Mutex<pixelity_render_cpu::CpuRenderer>,
+    /// Dernier rapport d'import PSD produit par une ouverture (P3.2).
+    import_report: Mutex<Option<PsdImportReportDto>>,
 }
 
 /// État de la surface zéro-copie attachée à la session.
@@ -299,7 +302,430 @@ fn create_session_with_renderer(
         attached_surface: Mutex::new(None),
         viewport_transport: Mutex::new(ViewportTransportStats::default()),
         thumbnail_renderer: Mutex::new(pixelity_render_cpu::CpuRenderer::new()),
+        import_report: Mutex::new(None),
     })
+}
+
+/// Extrait les pixels RGBA d'une grille de tuiles dans son rectangle de
+/// contenu (`left, top, width, height, pixels`).
+fn extract_tile_pixels(grid: &pixelity_core::TileGrid) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
+    let rect = grid.content_rect();
+    if rect.is_empty() || rect.width <= 0 || rect.height <= 0 {
+        return None;
+    }
+    let width = rect.width as u32;
+    let height = rect.height as u32;
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    for y in 0..height {
+        for x in 0..width {
+            let pixel = grid.get(rect.x + x as i32, rect.y + y as i32);
+            let offset = ((y * width + x) * 4) as usize;
+            pixels[offset] = pixel.r;
+            pixels[offset + 1] = pixel.g;
+            pixels[offset + 2] = pixel.b;
+            pixels[offset + 3] = pixel.a;
+        }
+    }
+    Some((rect.x, rect.y, width, height, pixels))
+}
+
+/// Extrait la couverture (canal rouge) d'un masque bitmap.
+fn extract_mask_pixels(grid: &pixelity_core::TileGrid) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
+    let rect = grid.content_rect();
+    if rect.is_empty() || rect.width <= 0 || rect.height <= 0 {
+        return None;
+    }
+    let width = rect.width as u32;
+    let height = rect.height as u32;
+    let mut pixels = vec![0u8; width as usize * height as usize];
+    for y in 0..height {
+        for x in 0..width {
+            let pixel = grid.get(rect.x + x as i32, rect.y + y as i32);
+            pixels[(y * width + x) as usize] = pixel.r;
+        }
+    }
+    Some((rect.x, rect.y, width, height, pixels))
+}
+
+/// Nœud de la vue aplatie réutilisé pour reconstruire l'imbrication PSD.
+enum PsdExportNode {
+    Leaf(usize),
+    Group(usize, Vec<PsdExportNode>),
+}
+
+fn build_psd_export_nodes(
+    layers: &[pixelity_core::Layer],
+    cursor: &mut usize,
+    depth: u32,
+) -> Vec<PsdExportNode> {
+    let mut nodes = Vec::new();
+    while *cursor < layers.len() {
+        let index = *cursor;
+        let layer = &layers[index];
+        if layer.depth < depth {
+            break;
+        }
+        *cursor += 1;
+        if layer.kind == pixelity_core::LayerKind::Group {
+            let children = build_psd_export_nodes(layers, cursor, depth + 1);
+            nodes.push(PsdExportNode::Group(index, children));
+        } else {
+            nodes.push(PsdExportNode::Leaf(index));
+        }
+    }
+    nodes
+}
+
+fn psd_kind_label(kind: pixelity_core::LayerKind) -> &'static str {
+    match kind {
+        pixelity_core::LayerKind::Raster => "raster",
+        pixelity_core::LayerKind::Group => "groupe",
+        pixelity_core::LayerKind::Text => "texte",
+        pixelity_core::LayerKind::Vector => "vecteur",
+        pixelity_core::LayerKind::Adjustment => "réglage",
+        pixelity_core::LayerKind::Fill => "remplissage",
+    }
+}
+
+fn layer_has_enabled_effects(layer: &pixelity_core::Layer) -> bool {
+    layer.effects.iter().any(|effect| effect.enabled)
+}
+
+fn layer_needs_proxy(layer: &pixelity_core::Layer) -> bool {
+    if !matches!(layer.kind, pixelity_core::LayerKind::Raster) {
+        return true;
+    }
+    !layer.transform.is_identity()
+        || layer.styles.is_some()
+        || layer_has_enabled_effects(layer)
+        || layer.vector_mask.is_some()
+        || (layer.fill_opacity - 1.0).abs() > 1e-4
+        || (layer.mask_density - 1.0).abs() > 1e-4
+        || layer.mask_feather.abs() > 1e-4
+}
+
+fn layer_proxy_reason(layer: &pixelity_core::Layer) -> String {
+    if layer.kind != pixelity_core::LayerKind::Raster {
+        return psd_kind_label(layer.kind).to_string();
+    }
+    let mut reasons = Vec::new();
+    if !layer.transform.is_identity() {
+        reasons.push("transformation");
+    }
+    if layer.styles.is_some() {
+        reasons.push("styles");
+    }
+    if layer_has_enabled_effects(layer) {
+        reasons.push("effets");
+    }
+    if layer.vector_mask.is_some() {
+        reasons.push("masque vectoriel");
+    }
+    if (layer.fill_opacity - 1.0).abs() > 1e-4 {
+        reasons.push("opacité de remplissage");
+    }
+    if (layer.mask_density - 1.0).abs() > 1e-4 || layer.mask_feather.abs() > 1e-4 {
+        reasons.push("paramètres de masque");
+    }
+    reasons.join(", ")
+}
+
+struct PsdExportContext<'a> {
+    handle: &'a SessionHandle,
+    archive: &'a SessionArchive,
+    scale: f64,
+    convert: &'a dyn Fn(Vec<u8>) -> Result<Vec<u8>, PixelityError>,
+    warnings: &'a mut Vec<String>,
+    out: &'a mut Vec<pixelity_io::PsdLayer>,
+}
+
+fn normalize_psd_blend(layer: &pixelity_core::Layer, warnings: &mut Vec<String>) -> String {
+    if layer.blend == "Traversant" {
+        warnings.push(format!(
+            "« {} » : mode Traversant ramené à Normal sur un calque PSD.",
+            layer.name
+        ));
+        "Normal".to_string()
+    } else {
+        layer.blend.clone()
+    }
+}
+
+fn emit_psd_export_nodes(
+    ctx: &mut PsdExportContext<'_>,
+    nodes: &[PsdExportNode],
+) -> Result<(), PixelityError> {
+    let group_start = ctx.out.len();
+    // Le PSD stocke les calques bas → haut ; la vue Pixelity est haut → bas.
+    for node in nodes.iter().rev() {
+        match node {
+            PsdExportNode::Leaf(index)
+                if ctx.archive.layers[*index].kind == pixelity_core::LayerKind::Adjustment =>
+            {
+                let layer = &ctx.archive.layers[*index];
+                match ctx.handle.render_adjustment_proxy(&layer.id)? {
+                    Some(frame)
+                        if frame.width > 0
+                            && frame.height > 0
+                            && frame.pixels.len()
+                                == frame.width as usize * frame.height as usize * 4 =>
+                    {
+                        ctx.warnings.push(format!(
+                            "« {} » : calque de réglage aplati avec les calques inférieurs en proxy raster.",
+                            layer.name
+                        ));
+                        let scaled_width =
+                            ((frame.width as f64 * ctx.scale).round().max(1.0)) as u32;
+                        let scaled_height =
+                            ((frame.height as f64 * ctx.scale).round().max(1.0)) as u32;
+                        let pixels = if scaled_width == frame.width && scaled_height == frame.height
+                        {
+                            frame.pixels
+                        } else {
+                            pixelity_core::resample_nearest(
+                                &frame.pixels,
+                                frame.width,
+                                frame.height,
+                                scaled_width,
+                                scaled_height,
+                            )
+                        };
+                        let pixels = (ctx.convert)(pixels)?;
+                        let mut proxy = pixelity_io::PsdLayer::new(
+                            format!("[Converti] {}", layer.name),
+                            scaled_width,
+                            scaled_height,
+                            pixels,
+                        );
+                        proxy.visible = layer.visible;
+                        proxy.opacity = layer.opacity;
+                        proxy.blend = normalize_psd_blend(layer, ctx.warnings);
+                        proxy.clipping = layer.clipping;
+                        proxy.lock_transparency = layer.lock_transparency;
+                        // Les calques inférieurs déjà émis dans ce groupe sont
+                        // désormais inclus dans le proxy : on les remplace.
+                        ctx.out.truncate(group_start);
+                        ctx.out.push(proxy);
+                    }
+                    _ => {
+                        ctx.warnings.push(format!(
+                            "« {} » : calque de réglage sans calques inférieurs applicables ou rendu invalide, ignoré dans le PSD.",
+                            layer.name
+                        ));
+                    }
+                }
+            }
+            PsdExportNode::Group(index, children) => {
+                let layer = &ctx.archive.layers[*index];
+                if layer.styles.is_some()
+                    || layer_has_enabled_effects(layer)
+                    || !layer.transform.is_identity()
+                {
+                    ctx.warnings.push(format!(
+                        "« {} » : styles, effets ou transformation du groupe non représentés dans le PSD.",
+                        layer.name
+                    ));
+                }
+                let mut end = pixelity_io::PsdLayer::new("</Layer group>", 0, 0, Vec::new());
+                end.section_divider = Some(pixelity_io::PsdSectionDivider::BoundingDivider);
+                end.visible = false;
+                ctx.out.push(end);
+                emit_psd_export_nodes(ctx, children)?;
+                let mut header = pixelity_io::PsdLayer::new(layer.name.clone(), 0, 0, Vec::new());
+                header.section_divider = Some(if layer.expanded {
+                    pixelity_io::PsdSectionDivider::OpenFolder
+                } else {
+                    pixelity_io::PsdSectionDivider::ClosedFolder
+                });
+                header.visible = layer.visible;
+                header.opacity = layer.opacity;
+                header.blend = if layer.blend == "Traversant" {
+                    "Traversant".to_string()
+                } else {
+                    normalize_psd_blend(layer, ctx.warnings)
+                };
+                ctx.out.push(header);
+            }
+            PsdExportNode::Leaf(index) => {
+                emit_psd_export_leaf(ctx, *index)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn emit_psd_export_leaf(ctx: &mut PsdExportContext<'_>, index: usize) -> Result<(), PixelityError> {
+    let layer = &ctx.archive.layers[index];
+    if layer.kind == pixelity_core::LayerKind::Adjustment {
+        ctx.warnings.push(format!(
+            "« {} » : calque de réglage non exporté en calque PSD ; son effet reste inclus dans l'image fusionnée.",
+            layer.name
+        ));
+        return Ok(());
+    }
+    if layer_needs_proxy(layer) {
+        let Some((origin_x, origin_y, frame)) = ctx.handle.render_layer_proxy(&layer.id)? else {
+            ctx.warnings.push(format!(
+                "« {} » : calque {} sans contenu affichable, ignoré dans le PSD.",
+                layer.name,
+                psd_kind_label(layer.kind)
+            ));
+            return Ok(());
+        };
+        if frame.width == 0
+            || frame.height == 0
+            || frame.pixels.len() != frame.width as usize * frame.height as usize * 4
+        {
+            ctx.warnings.push(format!(
+                "« {} » : rendu proxy invalide, calque ignoré dans le PSD.",
+                layer.name
+            ));
+            return Ok(());
+        }
+        let reason = layer_proxy_reason(layer);
+        ctx.warnings.push(format!(
+            "« {} » : calque {} aplati en proxy raster ({reason}).",
+            layer.name,
+            psd_kind_label(layer.kind)
+        ));
+        let scaled_width = ((frame.width as f64 * ctx.scale).round().max(1.0)) as u32;
+        let scaled_height = ((frame.height as f64 * ctx.scale).round().max(1.0)) as u32;
+        let pixels = if scaled_width == frame.width && scaled_height == frame.height {
+            frame.pixels
+        } else {
+            pixelity_core::resample_nearest(
+                &frame.pixels,
+                frame.width,
+                frame.height,
+                scaled_width,
+                scaled_height,
+            )
+        };
+        let pixels = (ctx.convert)(pixels)?;
+        let mut proxy = pixelity_io::PsdLayer::new(
+            format!("[Rasterisé] {}", layer.name),
+            scaled_width,
+            scaled_height,
+            pixels,
+        );
+        proxy.left = (origin_x as f64 * ctx.scale).round() as i32;
+        proxy.top = (origin_y as f64 * ctx.scale).round() as i32;
+        proxy.visible = layer.visible;
+        proxy.opacity = layer.opacity;
+        proxy.blend = normalize_psd_blend(layer, ctx.warnings);
+        proxy.clipping = layer.clipping;
+        proxy.lock_transparency = layer.lock_transparency;
+        ctx.out.push(proxy);
+        return Ok(());
+    }
+    let Some(grid) = ctx.archive.content.tiles(&layer.id) else {
+        ctx.warnings.push(format!(
+            "« {} » : calque raster vide ignoré dans le PSD.",
+            layer.name
+        ));
+        return Ok(());
+    };
+    let Some((left, top, layer_width, layer_height, pixels)) = extract_tile_pixels(grid) else {
+        ctx.warnings.push(format!(
+            "« {} » : calque raster vide ignoré dans le PSD.",
+            layer.name
+        ));
+        return Ok(());
+    };
+    let mask = ctx
+        .archive
+        .content
+        .mask(&layer.id)
+        .and_then(|mask| extract_mask_pixels(mask))
+        .map(
+            |(left, top, width, height, pixels)| pixelity_io::PsdLayerMask {
+                left,
+                top,
+                width,
+                height,
+                pixels,
+                disabled: layer.mask_disabled,
+                inverted: layer.mask_inverted,
+            },
+        );
+    if layer.has_mask && mask.is_none() {
+        ctx.warnings.push(format!(
+            "« {} » : masque bitmap absent du contenu, non exporté dans le PSD.",
+            layer.name
+        ));
+    }
+    if layer.has_mask && !layer.mask_linked {
+        ctx.warnings.push(format!(
+            "« {} » : liaison du masque non représentée dans le PSD.",
+            layer.name
+        ));
+    }
+    let scaled_width = ((layer_width as f64 * ctx.scale).round().max(1.0)) as u32;
+    let scaled_height = ((layer_height as f64 * ctx.scale).round().max(1.0)) as u32;
+    let pixels = if scaled_width == layer_width && scaled_height == layer_height {
+        pixels
+    } else {
+        pixelity_core::resample_nearest(
+            &pixels,
+            layer_width,
+            layer_height,
+            scaled_width,
+            scaled_height,
+        )
+    };
+    let pixels = (ctx.convert)(pixels)?;
+    let mut psd_layer =
+        pixelity_io::PsdLayer::new(layer.name.clone(), scaled_width, scaled_height, pixels);
+    psd_layer.left = (left as f64 * ctx.scale).round() as i32;
+    psd_layer.top = (top as f64 * ctx.scale).round() as i32;
+    psd_layer.visible = layer.visible;
+    psd_layer.opacity = layer.opacity;
+    psd_layer.blend = normalize_psd_blend(layer, ctx.warnings);
+    psd_layer.clipping = layer.clipping;
+    psd_layer.lock_transparency = layer.lock_transparency;
+    psd_layer.mask = mask.map(|mut mask| {
+        mask.left = (mask.left as f64 * ctx.scale).round() as i32;
+        mask.top = (mask.top as f64 * ctx.scale).round() as i32;
+        mask
+    });
+    ctx.out.push(psd_layer);
+    Ok(())
+}
+
+fn psd_import_report_dto(report: &pixelity_io::PsdImportReport) -> PsdImportReportDto {
+    PsdImportReportDto {
+        file_name: report.file_name.clone(),
+        version: report.version,
+        width: report.width,
+        height: report.height,
+        bit_depth: report.bit_depth,
+        color_mode: report.color_mode,
+        layers_read: report.layers_read as u32,
+        groups_read: report.groups_read as u32,
+        composite_used: report.composite_used,
+        issues: report
+            .issues
+            .iter()
+            .map(|issue| PsdImportIssueDto {
+                feature: issue.feature.clone(),
+                layer_name: issue.layer_name.clone(),
+                action: issue.action.clone(),
+                message: issue.message.clone(),
+                severity: issue.severity.clone(),
+            })
+            .collect(),
+        policy: report.policy.as_str().to_string(),
+        destructive_allowed: report.destructive_allowed,
+        source_intact: report.source_intact,
+    }
+}
+
+fn invalid_import_policy(value: &str) -> PixelityError {
+    PixelityError {
+        code: "invalid_policy".to_string(),
+        message: format!("Politique d'import PSD inconnue : {value}"),
+        detail: None,
+    }
 }
 
 fn renderer_dto(
@@ -369,8 +795,9 @@ impl SessionHandle {
     ///
     /// Compose le document à l'échelle 1:1 via l'acteur, rééchantillonne à
     /// l'échelle demandée, convertit le profil colorimétrique puis encode avec
-    /// `pixelity-io`. Les formats non pris en charge (`pdf`, `psd`, `svg`,
-    /// `heic`…) et les profils inconnus renvoient une erreur typée.
+    /// `pixelity-io`. Le format `psd` produit une copie de compatibilité PSD
+    /// (calques raster, RLE, image fusionnée). Les formats non pris en charge
+    /// (`pdf`, `heic`…) et les profils inconnus renvoient une erreur typée.
     pub fn export_document_bytes(
         &self,
         settings: ExportSettingsDto,
@@ -401,6 +828,9 @@ impl SessionHandle {
         target_icc: Option<&[u8]>,
     ) -> Result<ExportFileDto, PixelityError> {
         let core_settings: ExportSettings = settings.clone().into();
+        if settings.format.trim().eq_ignore_ascii_case("psd") {
+            return self.export_psd_document_impl(&settings, target_icc, &core_settings);
+        }
         if settings.format.trim().eq_ignore_ascii_case("svg") {
             let _target_profile =
                 ColorProfile::parse_label(&settings.profile).ok_or_else(|| PixelityError {
@@ -447,6 +877,7 @@ impl SessionHandle {
                 message,
                 width,
                 height,
+                warnings: Vec::new(),
             });
         }
         let format = ImageFormat::parse(&settings.format)
@@ -565,6 +996,237 @@ impl SessionHandle {
             message,
             width,
             height,
+            warnings: Vec::new(),
+        })
+    }
+
+    /// Rend un calque isolé en pleine résolution pour un proxy raster PSD.
+    fn render_layer_proxy(
+        &self,
+        layer_id: &str,
+    ) -> Result<Option<(i32, i32, pixelity_app::ports::Frame)>, PixelityError> {
+        let model = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor
+                .layer_proxy_model(layer_id)
+                .map_err(PixelityError::from)?
+        };
+        let Some(model) = model else {
+            return Ok(None);
+        };
+        let origin_x = model.view.e.round() as i32;
+        let origin_y = model.view.f.round() as i32;
+        let frame = {
+            let mut renderer = self
+                .thumbnail_renderer
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            renderer
+                .render_document(&model)
+                .map_err(PixelityError::from)?
+        };
+        Ok(Some((origin_x, origin_y, frame)))
+    }
+
+    /// Rend un calque de réglage aplati avec les calques inférieurs qu'il
+    /// affecte, pour un proxy raster PSD plein cadre.
+    fn render_adjustment_proxy(
+        &self,
+        layer_id: &str,
+    ) -> Result<Option<pixelity_app::ports::Frame>, PixelityError> {
+        let model = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            actor
+                .adjustment_proxy_model(layer_id)
+                .map_err(PixelityError::from)?
+        };
+        let Some(model) = model else {
+            return Ok(None);
+        };
+        let frame = {
+            let mut renderer = self
+                .thumbnail_renderer
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            renderer
+                .render_document(&model)
+                .map_err(PixelityError::from)?
+        };
+        Ok(Some(frame))
+    }
+
+    /// Exporte le document courant en PSD de compatibilité (P2.1–P2.5) :
+    /// en-tête RGB 8 bits, calques raster natifs, groupes `lsct`, masques
+    /// bitmap, proxies raster pour les calques texte/vecteur/remplissage et
+    /// tout calque portant styles/effets/transformation, image fusionnée et
+    /// rapport d'avertissements.
+    fn export_psd_document_impl(
+        &self,
+        settings: &ExportSettingsDto,
+        target_icc: Option<&[u8]>,
+        core_settings: &ExportSettings,
+    ) -> Result<ExportFileDto, PixelityError> {
+        let (document_name, document_resolution, document_icc, archive, frame) = {
+            let guard = self
+                .actor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(actor) = guard.as_ref() else {
+                return Err(session_closed());
+            };
+            let archive = actor.archive().map_err(PixelityError::from)?;
+            let Some(document) = archive.document.as_ref() else {
+                return Err(no_document());
+            };
+            let frame = actor.render_document().map_err(PixelityError::from)?;
+            (
+                document.name.clone(),
+                document.resolution,
+                document.icc_profile.clone(),
+                archive,
+                frame,
+            )
+        };
+        if frame.width == 0
+            || frame.height == 0
+            || frame.pixels.len() != frame.width as usize * frame.height as usize * 4
+        {
+            return Err(PixelityError {
+                code: "invalid_render".to_string(),
+                message: "Frame de document invalide.".to_string(),
+                detail: None,
+            });
+        }
+        let (catalog_target, raw_target_icc) = match target_icc {
+            Some(icc) => {
+                pixelity_color::validate_icc(icc).map_err(PixelityError::from)?;
+                (None, Some(icc))
+            }
+            None => {
+                let profile =
+                    ColorProfile::parse_label(&settings.profile).ok_or_else(|| PixelityError {
+                        code: "invalid_profile".to_string(),
+                        message: format!("Profil colorimétrique inconnu : {}", settings.profile),
+                        detail: None,
+                    })?;
+                (Some(profile), None)
+            }
+        };
+        let scale = if settings.scale.is_finite() {
+            settings.scale.clamp(0.01, 4.0)
+        } else {
+            1.0
+        };
+        let width = ((frame.width as f64 * scale).round().max(1.0)) as u32;
+        let height = ((frame.height as f64 * scale).round().max(1.0)) as u32;
+        let mut composite = if width == frame.width && height == frame.height {
+            frame.pixels
+        } else {
+            pixelity_core::resample_nearest(&frame.pixels, frame.width, frame.height, width, height)
+        };
+        let mut warnings = Vec::new();
+        let convert = |pixels: Vec<u8>| -> Result<Vec<u8>, PixelityError> {
+            if let Some(icc) = raw_target_icc {
+                return pixelity_color::convert_to_icc_rgba8(&pixels, ColorProfile::Srgb, icc)
+                    .map_err(PixelityError::from);
+            }
+            if let Some(profile) = catalog_target {
+                if profile != ColorProfile::Srgb {
+                    return pixelity_color::convert_rgba8(&pixels, ColorProfile::Srgb, profile)
+                        .map_err(PixelityError::from);
+                }
+            }
+            Ok(pixels)
+        };
+        composite = convert(composite)?;
+        if raw_target_icc.is_some() {
+            warnings.push(
+                "Couleurs converties vers le profil ICC cible avant encodage PSD.".to_string(),
+            );
+        } else if let Some(profile) = catalog_target {
+            if profile != ColorProfile::Srgb {
+                warnings.push(format!(
+                    "Couleurs converties de sRGB vers « {} » dans la copie PSD.",
+                    profile.label()
+                ));
+            }
+        }
+        if (scale - 1.0).abs() > 1e-6 {
+            warnings.push(format!(
+                "Échelle {} % appliquée aux pixels du PSD ({} × {} px).",
+                (scale * 100.0).round(),
+                width,
+                height
+            ));
+        }
+        let mut cursor = 0usize;
+        let nodes = build_psd_export_nodes(&archive.layers, &mut cursor, 0);
+        let mut psd_layers = Vec::new();
+        {
+            let mut ctx = PsdExportContext {
+                handle: self,
+                archive: &archive,
+                scale,
+                convert: &convert,
+                warnings: &mut warnings,
+                out: &mut psd_layers,
+            };
+            emit_psd_export_nodes(&mut ctx, &nodes)?;
+        }
+        if psd_layers.is_empty() {
+            let layer =
+                pixelity_io::PsdLayer::new("Image fusionnée", width, height, composite.clone());
+            psd_layers.push(layer);
+        }
+        let icc_profile = if settings.keep_metadata {
+            if let Some(icc) = raw_target_icc {
+                Some(icc.to_vec())
+            } else {
+                let profile = catalog_target.unwrap_or(ColorProfile::Srgb);
+                Some(pixelity_color::icc_bytes(profile).map_err(PixelityError::from)?)
+            }
+        } else {
+            document_icc
+        };
+        let psd = pixelity_io::PsdDocument {
+            width,
+            height,
+            layers: psd_layers,
+            composite,
+            icc_profile,
+            resolution: document_resolution,
+        };
+        let bytes = pixelity_io::write_psd(&psd).map_err(PixelityError::from)?;
+        let file_name = format!("{document_name}.psd");
+        let suffix = if warnings.is_empty() {
+            String::new()
+        } else {
+            format!(", {} avertissement(s)", warnings.len())
+        };
+        let message = format!(
+            "Export — {file_name} ({width} px de large, {}{suffix})",
+            core_settings.summary()
+        );
+        Ok(ExportFileDto {
+            bytes,
+            file_name,
+            mime_type: pixelity_io::PSD_MIME_TYPE.to_string(),
+            message,
+            width,
+            height,
+            warnings,
         })
     }
 
@@ -587,9 +1249,11 @@ impl SessionHandle {
 
     /// Ouvre des octets bruts : archive native `.pixelity` (ZIP), ancienne
     /// archive `.imgn` convertie par le composant de compatibilité factice
-    /// `.imgn` → `.pixelity`, SVG vectoriel ou image décodable. Les formats
-    /// non archives passent par le même moteur d'import que l'import de calque
-    /// (SVG avec dégradés/styles multiples, images).
+    /// `.imgn` → `.pixelity`, PSD (parseur/convertisseur P3.1/P3.3), SVG
+    /// vectoriel ou image décodable. Un PSD est ouvert avec la politique
+    /// `Automatic` et son rapport est conservé dans `last_import_report` ;
+    /// `open_document_bytes_with_import_policy` permet de choisir la politique
+    /// et d'exiger une confirmation destructive.
     pub fn open_document_bytes(
         &self,
         bytes: Vec<u8>,
@@ -600,6 +1264,7 @@ impl SessionHandle {
         let is_archive = bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04])
             || pixelity_io::has_pixelity_extension(&file_name)
             || is_legacy_imgn;
+        let mut import_report = None;
         let archive = if is_legacy_imgn {
             // Compatibilité `.imgn` : le convertisseur factice valide l'ancienne
             // archive et la ré-émet sous forme d'archive native `.pixelity`.
@@ -609,6 +1274,18 @@ impl SessionHandle {
             pixelity_io::read_pixelity(&native_bytes).map_err(PixelityError::from)?
         } else if is_archive {
             pixelity_io::read_pixelity(&bytes).map_err(PixelityError::from)?
+        } else if pixelity_io::is_psd_bytes(&bytes) || lower_name.ends_with(".psd") {
+            let result = pixelity_io::import_psd(
+                &bytes,
+                &file_name,
+                pixelity_io::PsdImportOptions {
+                    policy: pixelity_io::PsdImportPolicy::Automatic,
+                    allow_destructive: true,
+                },
+            )
+            .map_err(PixelityError::from)?;
+            import_report = Some(psd_import_report_dto(&result.report));
+            result.archive
         } else if lower_name.ends_with(".svg") || looks_like_svg(&bytes) {
             archive_from_svg(&bytes, &file_name)?
         } else {
@@ -616,8 +1293,98 @@ impl SessionHandle {
             archive_from_decoded(decoded, &file_name)?
         };
         self.dispatch(SessionCommand::OpenArchive(archive))?;
+        {
+            let mut guard = self
+                .import_report
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *guard = import_report;
+        }
         let _ = self.persist_recents();
         Ok(())
+    }
+
+    /// Ouvre un document en choisissant la politique d'import PSD
+    /// (`strict`, `visual`, `automatic`) et, en compatibilité visuelle, si
+    /// l'utilisateur autorise les conversions destructives.
+    pub fn open_document_bytes_with_import_policy(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+        policy: String,
+        allow_destructive: bool,
+    ) -> Result<(), PixelityError> {
+        let parsed = pixelity_io::PsdImportPolicy::parse(&policy)
+            .ok_or_else(|| invalid_import_policy(&policy))?;
+        let lower_name = file_name.to_ascii_lowercase();
+        if pixelity_io::is_psd_bytes(&bytes) || lower_name.ends_with(".psd") {
+            self.import_psd_document(
+                bytes,
+                file_name,
+                parsed.as_str().to_string(),
+                allow_destructive,
+            )?;
+            return Ok(());
+        }
+        self.open_document_bytes(bytes, file_name)
+    }
+
+    /// Importe explicitement un PSD avec la politique choisie et retourne le
+    /// rapport structuré. En cas de refus (`psd_conversion_required`), aucune
+    /// session n'est mutée.
+    pub fn import_psd_document(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+        policy: String,
+        allow_destructive: bool,
+    ) -> Result<PsdImportReportDto, PixelityError> {
+        let parsed = pixelity_io::PsdImportPolicy::parse(&policy)
+            .ok_or_else(|| invalid_import_policy(&policy))?;
+        let result = pixelity_io::import_psd(
+            &bytes,
+            &file_name,
+            pixelity_io::PsdImportOptions {
+                policy: parsed,
+                allow_destructive,
+            },
+        )
+        .map_err(PixelityError::from)?;
+        let report = psd_import_report_dto(&result.report);
+        self.dispatch(SessionCommand::OpenArchive(result.archive))?;
+        {
+            let mut guard = self
+                .import_report
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *guard = Some(report.clone());
+        }
+        let _ = self.persist_recents();
+        Ok(report)
+    }
+
+    /// Analyse un PSD sans muter la session et retourne son rapport d'import
+    /// (pour afficher les conversions avant confirmation).
+    pub fn inspect_psd_document(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+        policy: String,
+    ) -> Result<PsdImportReportDto, PixelityError> {
+        let parsed = pixelity_io::PsdImportPolicy::parse(&policy)
+            .ok_or_else(|| invalid_import_policy(&policy))?;
+        let report =
+            pixelity_io::inspect_psd(&bytes, &file_name, parsed).map_err(PixelityError::from)?;
+        Ok(psd_import_report_dto(&report))
+    }
+
+    /// Dernier rapport d'import PSD produit dans cette session, s'il existe.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn last_import_report(&self) -> Option<PsdImportReportDto> {
+        self.import_report
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     /// Écrit l'index et les archives des projets récents (20 maximum).
@@ -2617,6 +3384,7 @@ mod tests {
                 attached_surface: Mutex::new(None),
                 viewport_transport: Mutex::new(ViewportTransportStats::default()),
                 thumbnail_renderer: Mutex::new(pixelity_render_cpu::CpuRenderer::new()),
+                import_report: Mutex::new(None),
             },
             rx,
         )
@@ -3903,10 +4671,430 @@ mod tests {
     }
 
     #[test]
+    fn export_psd_minimal_et_reouverture() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Affiche", 16, 16);
+        paint_red(&handle);
+        let file = handle
+            .export_document_bytes(export_settings("psd", 1.0, "sRGB"))
+            .expect("export PSD");
+        assert!(file.bytes.starts_with(b"8BPS"));
+        assert_eq!(file.file_name, "Affiche.psd");
+        assert_eq!(file.mime_type, "image/vnd.adobe.photoshop");
+        assert_eq!((file.width, file.height), (16, 16));
+        assert!(file
+            .message
+            .starts_with("Export — Affiche.psd (16 px de large, PSD"));
+        let parsed = pixelity_io::read_psd(&file.bytes).expect("PSD relu");
+        assert_eq!((parsed.width, parsed.height), (16, 16));
+        assert_eq!(parsed.composite.len(), 16 * 16 * 4);
+        let red = parsed
+            .composite
+            .chunks_exact(4)
+            .any(|pixel| pixel[0] > 200 && pixel[1] < 40 && pixel[2] < 40 && pixel[3] == 255);
+        assert!(red, "le composite PSD doit contenir le trait rouge");
+        assert!(
+            file.warnings.is_empty(),
+            "avertissements : {:?}",
+            file.warnings
+        );
+
+        let other = create_session().expect("autre session");
+        other
+            .open_document_bytes(file.bytes.clone(), "Affiche.psd".to_string())
+            .expect("ouverture PSD");
+        let snapshot = other.snapshot();
+        let document = snapshot.document.expect("document importé");
+        assert_eq!(document.name, "Affiche");
+        assert_eq!((document.width, document.height), (16, 16));
+        assert!(!snapshot.layers.is_empty());
+        handle.shutdown();
+        other.shutdown();
+    }
+
+    #[test]
+    fn export_psd_avec_icc_brut_embarque_le_profil() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Profil", 8, 8);
+        let p3_icc = pixelity_color::icc_bytes(ColorProfile::DisplayP3).expect("ICC P3");
+        let file = handle
+            .export_document_bytes_with_icc(export_settings("psd", 1.0, "sRGB"), p3_icc.clone())
+            .expect("export PSD ICC");
+        let parsed = pixelity_io::read_psd(&file.bytes).expect("PSD relu");
+        assert_eq!(parsed.icc_profile, Some(p3_icc));
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_psd_proxies_texte_vecteur_groupes_et_avertissements() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Composition", 64, 64);
+        paint_red(&handle);
+        handle
+            .add_vector_layer(m7_vector_dto(), Some("Forme".to_string()))
+            .expect("vecteur");
+        let vector_id = handle.snapshot().selected_layer.expect("sélection vecteur");
+        handle
+            .group_layer(vector_id.clone())
+            .expect("groupe autour du vecteur");
+        let mut text = m7_text_dto();
+        text.content = "PSD".to_string();
+        text.font_size = 14.0;
+        text.x = 4.0;
+        text.y = 4.0;
+        text.box_width = 52.0;
+        text.box_height = 24.0;
+        text.path_layer_id = None;
+        handle.add_text_layer(text).expect("texte");
+
+        let file = handle
+            .export_document_bytes(export_settings("psd", 1.0, "sRGB"))
+            .expect("export PSD");
+        assert!(
+            file.warnings
+                .iter()
+                .any(|warning| { warning.contains("proxy raster") && warning.contains("texte") }),
+            "avertissements : {:?}",
+            file.warnings
+        );
+        assert!(
+            file.warnings
+                .iter()
+                .any(|warning| { warning.contains("proxy raster") && warning.contains("vecteur") }),
+            "avertissements : {:?}",
+            file.warnings
+        );
+        assert!(file.message.contains("avertissement(s)"));
+        let parsed = pixelity_io::read_psd(&file.bytes).expect("PSD relu");
+        assert!(parsed
+            .layers
+            .iter()
+            .any(|layer| { layer.name.starts_with("[Rasterisé]") && layer.name.contains("PSD") }));
+        let vector_proxy = parsed
+            .layers
+            .iter()
+            .find(|layer| layer.name.contains("Forme"))
+            .expect("proxy vecteur");
+        assert!(
+            vector_proxy.name.starts_with("[Rasterisé]"),
+            "nom : {}",
+            vector_proxy.name
+        );
+        assert!(vector_proxy.pixels.chunks_exact(4).any(|px| px[3] > 0));
+        assert!(parsed.layers.iter().any(|layer| {
+            matches!(
+                layer.section_divider,
+                Some(
+                    pixelity_io::PsdSectionDivider::OpenFolder
+                        | pixelity_io::PsdSectionDivider::ClosedFolder
+                )
+            )
+        }));
+        assert!(parsed.layers.iter().any(|layer| {
+            layer.section_divider == Some(pixelity_io::PsdSectionDivider::BoundingDivider)
+        }));
+
+        // Réouverture du PSD exporté : groupe, proxies et texte rasterisé.
+        let other = create_session().expect("autre session");
+        other
+            .open_document_bytes(file.bytes, "Composition.psd".to_string())
+            .expect("ouverture PSD");
+        let snapshot = other.snapshot();
+        assert!(snapshot
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Group));
+        assert!(snapshot
+            .layers
+            .iter()
+            .any(|layer| layer.name.contains("[Rasterisé]")));
+        handle.shutdown();
+        other.shutdown();
+    }
+
+    #[test]
+    fn export_psd_avec_effets_et_transformation_produit_un_proxy() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Effets", 32, 32);
+        paint_red(&handle);
+        let layer_id = handle.snapshot().selected_layer.expect("calque");
+        handle
+            .add_effect(layer_id.clone(), "gaussian".to_string())
+            .expect("effet");
+        let file = handle
+            .export_document_bytes(export_settings("psd", 1.0, "sRGB"))
+            .expect("export PSD");
+        assert!(
+            file.warnings
+                .iter()
+                .any(|warning| warning.contains("effets") && warning.contains("proxy raster")),
+            "avertissements : {:?}",
+            file.warnings
+        );
+        let parsed = pixelity_io::read_psd(&file.bytes).expect("PSD relu");
+        assert!(parsed
+            .layers
+            .iter()
+            .any(|layer| layer.name.starts_with("[Rasterisé]")));
+        handle.shutdown();
+    }
+
+    #[test]
+    fn import_psd_rapport_et_politiques_stricte_visual_auto() {
+        let flat = pixelity_io::write_psd(&pixelity_io::PsdDocument::new(
+            2,
+            1,
+            vec![10, 20, 30, 255, 40, 50, 60, 255],
+        ))
+        .expect("PSD plat");
+        let handle = create_session().expect("session");
+        small_document(&handle, "Avant", 8, 8);
+
+        let inspected = handle
+            .inspect_psd_document(flat.clone(), "plat.psd".to_string(), "visual".to_string())
+            .expect("inspection");
+        assert!(inspected.composite_used);
+        assert_eq!(inspected.issues.len(), 1);
+        assert_eq!(inspected.issues[0].feature, "image_fusionnée");
+        assert_eq!(inspected.issues[0].action, "converted_destructive");
+        assert!(!inspected.destructive_allowed);
+        assert!(inspected.source_intact);
+        assert_eq!(inspected.policy, "visual");
+        // L'inspection ne mute pas la session.
+        assert_eq!(handle.snapshot().document.unwrap().name, "Avant");
+
+        let strict = handle
+            .import_psd_document(
+                flat.clone(),
+                "plat.psd".to_string(),
+                "strict".to_string(),
+                false,
+            )
+            .expect_err("strict bloque");
+        assert_eq!(strict.code, "psd_conversion_required");
+        assert_eq!(handle.snapshot().document.unwrap().name, "Avant");
+
+        let unconfirmed = handle
+            .open_document_bytes_with_import_policy(
+                flat.clone(),
+                "plat.psd".to_string(),
+                "visual".to_string(),
+                false,
+            )
+            .expect_err("confirmation requise");
+        assert_eq!(unconfirmed.code, "psd_conversion_required");
+        assert_eq!(handle.snapshot().document.unwrap().name, "Avant");
+
+        let invalid = handle
+            .inspect_psd_document(
+                flat.clone(),
+                "plat.psd".to_string(),
+                "n'importe".to_string(),
+            )
+            .expect_err("politique invalide");
+        assert_eq!(invalid.code, "invalid_policy");
+
+        let report = handle
+            .import_psd_document(
+                flat.clone(),
+                "plat.psd".to_string(),
+                "visual".to_string(),
+                true,
+            )
+            .expect("import confirmé");
+        assert!(report.destructive_allowed);
+        assert_eq!(report.policy, "visual");
+        assert!(report.composite_used);
+        assert_eq!(report.layers_read, 0);
+        assert_eq!(handle.snapshot().document.unwrap().name, "plat");
+        assert_eq!(
+            handle.last_import_report().map(|report| report.file_name),
+            Some("plat.psd".to_string())
+        );
+
+        // Politique automatique sur un PSD natif : aucun avertissement.
+        let native = pixelity_io::write_psd(&{
+            let mut doc = pixelity_io::PsdDocument::new(2, 1, vec![0u8; 8]);
+            doc.layers.push(pixelity_io::PsdLayer::new(
+                "Calque",
+                1,
+                1,
+                vec![1, 2, 3, 255],
+            ));
+            doc
+        })
+        .expect("PSD natif");
+        let report = handle
+            .import_psd_document(native, "natif.psd".to_string(), "strict".to_string(), false)
+            .expect("strict accepte un PSD natif");
+        assert_eq!(report.layers_read, 1);
+        assert!(report.issues.is_empty());
+        assert!(!report.destructive_allowed);
+
+        // Ouvrir un PNG efface le rapport PSD précédent.
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("PNG")
+            .bytes;
+        handle
+            .open_document_bytes(png, "image.png".to_string())
+            .expect("ouverture PNG");
+        assert!(handle.last_import_report().is_none());
+        handle.shutdown();
+    }
+
+    #[test]
+    fn export_psd_aplatit_un_calque_de_reglage_en_proxy() {
+        let handle = create_session().expect("session");
+        small_document(&handle, "Reglage", 32, 32);
+        paint_red(&handle);
+        handle
+            .apply_adjustment(AdjustmentInfoDto {
+                id: "invert".to_string(),
+                name: "Inversion".to_string(),
+                category: "Couleur".to_string(),
+                summary: "Inversion RVB".to_string(),
+            })
+            .expect("réglage inversion");
+        let file = handle
+            .export_document_bytes(export_settings("psd", 1.0, "sRGB"))
+            .expect("export PSD");
+        assert!(
+            file.warnings.iter().any(|warning| {
+                warning.contains("calque de réglage aplati")
+                    && warning.contains("calques inférieurs")
+            }),
+            "avertissements : {:?}",
+            file.warnings
+        );
+        let parsed = pixelity_io::read_psd(&file.bytes).expect("PSD relu");
+        assert_eq!(
+            parsed.layers.len(),
+            1,
+            "les calques inférieurs sont remplacés par le proxy"
+        );
+        let proxy = &parsed.layers[0];
+        assert_eq!(proxy.name, "[Converti] Réglage — Inversion");
+        assert_eq!((proxy.width, proxy.height), (32, 32));
+        assert!(proxy
+            .pixels
+            .chunks_exact(4)
+            .any(|pixel| { pixel[0] < 10 && pixel[1] > 245 && pixel[2] > 245 && pixel[3] == 255 }));
+
+        let other = create_session().expect("autre session");
+        other
+            .open_document_bytes(file.bytes, "Reglage.psd".to_string())
+            .expect("ouverture PSD");
+        let snapshot = other.snapshot();
+        assert!(snapshot
+            .layers
+            .iter()
+            .any(|layer| layer.name == "[Converti] Réglage — Inversion"));
+        handle.shutdown();
+        other.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_inversion_native_et_rend_le_bon_pixel() {
+        let bytes = include_bytes!("../../../pixelity-io/tests/fixtures/psd/invert_adjustment.psd")
+            .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "invert.psd".to_string())
+            .expect("ouverture PSD inversion");
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.document.expect("document").name, "invert");
+        assert!(snapshot
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        let report = handle.last_import_report().expect("rapport");
+        assert!(report.issues.is_empty());
+        assert!(!report.composite_used);
+
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        assert_eq!(
+            &decoded.pixels[offset..offset + 4],
+            &[155, 105, 55, 255],
+            "l'inversion native doit être rendue par Pixelity"
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_niveaux_natifs_et_rend_le_bon_pixel() {
+        let bytes = include_bytes!("../../../pixelity-io/tests/fixtures/psd/levels_adjustment.psd")
+            .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "niveaux.psd".to_string())
+            .expect("ouverture PSD niveaux");
+        let snapshot = handle.snapshot();
+        assert!(snapshot
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        let pixel = &decoded.pixels[offset..offset + 4];
+        assert!(
+            (pixel[0] as i32).abs() <= 2
+                && (pixel[1] as i32 - 92).abs() <= 2
+                && (pixel[2] as i32 - 211).abs() <= 2
+                && pixel[3] == 255,
+            "pixel niveaux inattendu : {pixel:?}"
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_balance_couleur_native_et_rend_le_bon_pixel() {
+        let bytes =
+            include_bytes!("../../../pixelity-io/tests/fixtures/psd/color_balance_adjustment.psd")
+                .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "etalonnage.psd".to_string())
+            .expect("ouverture PSD étalonnage");
+        let snapshot = handle.snapshot();
+        assert!(snapshot
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        let pixel = &decoded.pixels[offset..offset + 4];
+        assert_ne!(&pixel[..3], &[100, 150, 200], "effet attendu non nul");
+        assert_eq!(pixel[3], 255);
+        handle.shutdown();
+    }
+
+    #[test]
     fn export_formats_experimentaux_rejetes() {
         let handle = create_session().expect("session");
         small_document(&handle, "Petit", 8, 8);
-        for format in ["pdf", "psd", "heic", "inconnu"] {
+        for format in ["pdf", "heic", "inconnu"] {
             let error = handle
                 .export_document_bytes(export_settings(format, 1.0, "sRGB"))
                 .expect_err("format refusé");
@@ -4120,7 +5308,7 @@ mod tests {
         }
         let p3_icc = pixelity_color::icc_bytes(ColorProfile::DisplayP3).expect("ICC P3");
         // Formats non pris en charge : même règle que l'export standard.
-        for format in ["pdf", "psd", "heic", "inconnu"] {
+        for format in ["pdf", "heic", "inconnu"] {
             let error = handle
                 .export_document_bytes_with_icc(
                     export_settings(format, 1.0, "sRGB"),

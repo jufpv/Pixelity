@@ -89,15 +89,23 @@ class _TrackingSession extends MockSession {
     return super.saveNativeDocument();
   }
 
+  bool? lastAllowPsdDestructive;
+
   @override
   Future<bool> openDocumentBytes(
     Uint8List bytes, {
     String name = 'document',
+    bool allowPsdDestructive = true,
   }) async {
     openCalls++;
     openedName = name;
+    lastAllowPsdDestructive = allowPsdDestructive;
     if (!openResult) return false;
-    return super.openDocumentBytes(bytes, name: name);
+    return super.openDocumentBytes(
+      bytes,
+      name: name,
+      allowPsdDestructive: allowPsdDestructive,
+    );
   }
 }
 
@@ -238,6 +246,72 @@ void main() {
       expect(find.byType(DocumentsScreen), findsOneWidget);
       expect(find.byType(EditorScreen), findsNothing);
     });
+
+    testWidgets(
+      'importer un PSD demande confirmation et affiche le rapport d\'import',
+      (tester) async {
+        final session = _TrackingSession()
+          ..mockPsdImportReport = const PsdImportReport(
+            fileName: 'affiche.psd',
+            version: 1,
+            width: 64,
+            height: 48,
+            bitDepth: 8,
+            colorMode: 3,
+            layersRead: 2,
+            groupsRead: 1,
+            compositeUsed: false,
+            issues: [
+              PsdImportIssue(
+                feature: 'texte',
+                layerName: 'Titre',
+                action: 'converted_destructive',
+                message:
+                    '« Titre » : calque texte PSD conservé en raster si des pixels existent ; édition texte perdue.',
+                severity: 'warning',
+              ),
+            ],
+            policy: 'visual',
+            destructiveAllowed: false,
+            sourceIntact: true,
+          );
+        fake.picked = PickedDocument(
+          name: 'affiche.psd',
+          bytes: Uint8List.fromList([0x38, 0x42, 0x50, 0x53]),
+        );
+        await tester.pumpWidget(PixelityApp(session: session));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Ouvrir'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('psd-import-confirm-dialog')),
+          findsOneWidget,
+        );
+        expect(session.openCalls, 0);
+
+        await tester.tap(find.byKey(const ValueKey('psd-import-cancel')));
+        await tester.pumpAndSettle();
+        expect(session.openCalls, 0);
+        expect(find.byType(DocumentsScreen), findsOneWidget);
+
+        await tester.tap(find.text('Ouvrir'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('psd-import-confirm')));
+        await tester.pumpAndSettle();
+        expect(session.openCalls, 1);
+        expect(session.lastAllowPsdDestructive, isTrue);
+        expect(
+          find.byKey(const ValueKey('psd-import-report-dialog')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('calque texte PSD'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('psd-import-report-close')));
+        await tester.pumpAndSettle();
+        expect(find.byType(EditorScreen), findsOneWidget);
+      },
+    );
 
     testWidgets('un import refusé affiche une erreur', (tester) async {
       final session = _TrackingSession()..openResult = false;
@@ -400,13 +474,13 @@ void main() {
     );
 
     testWidgets(
-      'un format expérimental (PSD) affiche une erreur et n\'appelle pas PlatformIo',
+      'un format expérimental (PDF) affiche une erreur et n\'appelle pas PlatformIo',
       (tester) async {
         final session = _ExportSession();
         await _pumpEditor(tester, session);
         await _openExportSheet(tester);
 
-        await tester.tap(find.text('PSD'));
+        await tester.tap(find.text('PDF'));
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('export-experimental-warning')),
@@ -428,6 +502,54 @@ void main() {
           ),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'PSD affiche la mention de compatibilité et les avertissements d\'export',
+      (tester) async {
+        final session = _ExportSession()
+          ..handler = (_) async => ExportArtifact(
+            bytes: Uint8List.fromList([0x38, 0x42, 0x50, 0x53]),
+            fileName: 'Doc.psd',
+            mimeType: 'image/vnd.adobe.photoshop',
+            message: 'Export — Doc.psd (8 px de large, PSD, 1 avertissement(s))',
+            width: 8,
+            height: 8,
+            warnings: const [
+              '« Titre » : calque texte aplati en proxy raster (texte).',
+            ],
+          );
+        await _pumpEditor(tester, session);
+        await _openExportSheet(tester);
+
+        await tester.tap(find.text('PSD'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('export-psd-compatibility-warning')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('export-experimental-warning')),
+          findsNothing,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('export-save-device')));
+        await tester.pumpAndSettle();
+
+        expect(session.exports, hasLength(1));
+        expect(session.exports.single.format, 'psd');
+        expect(fake.saves, hasLength(1));
+        expect(fake.saves.single.name, 'Doc.psd');
+        expect(
+          find.byKey(const ValueKey('export-warnings')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('« Titre » : calque texte aplati en proxy raster (texte).'),
+          findsOneWidget,
+        );
+        expect(find.byType(ExportSheet), findsOneWidget);
       },
     );
 

@@ -744,6 +744,137 @@ impl SessionState {
         Some(model)
     }
 
+    /// Modèle de rendu plein format d'un calque isolé, cadré sur sa boîte
+    /// visuelle (marges de styles/effets comprises), pour la projection en
+    /// proxy raster PSD (P2.5).
+    ///
+    /// Le modèle produit un calque de la taille de la boîte englobante, dont
+    /// l'origine dans le repère source est portée par `view.e`/`view.f` ; le
+    /// calque source est rendu visible, opaque et en mode Normal afin que
+    /// l'opacité et le mode de fusion PSD restent portés par la fiche du
+    /// calque exporté. Retourne `None` si le calque n'a pas de contenu
+    /// affichable (calque de réglage sans masque, calque vide).
+    pub fn layer_proxy_model(&mut self, layer_id: &str) -> Option<DocModel> {
+        let index = self.layer_index(layer_id)?;
+        let document = self.document.clone()?;
+        if self.demo_enabled {
+            self.ensure_demo_region(Rect::from_size(self.source_width, self.source_height));
+        }
+        let target = &self.layers[index];
+        if target.kind == LayerKind::Adjustment {
+            return None;
+        }
+        let local = self.layer_bounds_at(&self.layers, index);
+        if local.is_empty() {
+            return None;
+        }
+        let margin = layer_visual_margin(target)
+            + if target.effects.iter().any(|effect| effect.enabled) {
+                32
+            } else {
+                0
+            };
+        let visual = expand_source_rect(local, margin);
+        let world = self.layer_world_transform(layer_id);
+        let bounds = world.transform_rect(visual);
+        if bounds.width <= 0 || bounds.height <= 0 {
+            return None;
+        }
+        let depth = target.depth;
+        let mut end = index + 1;
+        let mut filtered = Vec::with_capacity(1);
+        // Pour un groupe, on aplatit l'ensemble de son sous-arbre en un seul
+        // proxy ; pour un calque simple, seul ce calque est isolé.
+        if target.kind == LayerKind::Group {
+            while end < self.layers.len() && self.layers[end].depth > depth {
+                end += 1;
+            }
+        }
+        for (offset, source) in self.layers[index..end].iter().enumerate() {
+            let mut copy = source.clone();
+            copy.depth = source.depth.saturating_sub(depth);
+            if offset == 0 {
+                copy.transform = world;
+                copy.visible = true;
+                copy.opacity = 1.0;
+                copy.blend = "Normal".to_string();
+            }
+            filtered.push(copy);
+        }
+        let width = bounds.width.max(1) as u32;
+        let height = bounds.height.max(1) as u32;
+        let view = Affine {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: bounds.x as f32,
+            f: bounds.y as f32,
+        };
+        let profile = ColorProfile::parse_label(&document.color_space).unwrap_or_default();
+        Some(
+            DocModel::from_layers_with_render(
+                width,
+                height,
+                self.source_width.max(1),
+                self.source_height.max(1),
+                view,
+                profile,
+                &filtered,
+                &self.content,
+                &[],
+                self.render_revision,
+            )
+            .with_effect_controls(self.controls.clone()),
+        )
+    }
+
+    /// Modèle de rendu plein format du sous-empilement situé sous un calque
+    /// de réglage (réglage inclus), pour l'aplatir en proxy raster PSD (P2.5).
+    ///
+    /// Retourne `None` si le calque n'est pas un réglage, si le document est
+    /// absent ou si le réglage n'a pas de contenu applicable. Le rendu est
+    /// cadré sur le document entier (coordonnées source identité) : le proxy
+    /// occupe donc tout le canevas à l'export.
+    pub fn adjustment_proxy_model(&mut self, layer_id: &str) -> Option<DocModel> {
+        let index = self.layer_index(layer_id)?;
+        if self.layers[index].kind != LayerKind::Adjustment {
+            return None;
+        }
+        let document = self.document.clone()?;
+        if self.demo_enabled {
+            self.ensure_demo_region(Rect::from_size(self.source_width, self.source_height));
+        }
+        let depth = self.layers[index].depth;
+        let mut end = index + 1;
+        // Le réglage s'applique aux calques situés en dessous dans le même
+        // groupe (profondeur >= celle du réglage) jusqu'à la sortie du groupe.
+        while end < self.layers.len() && self.layers[end].depth >= depth {
+            end += 1;
+        }
+        let mut filtered = self.layers[index..end].to_vec();
+        for layer in &mut filtered {
+            layer.depth = layer.depth.saturating_sub(depth);
+        }
+        let adjustments = self.resolved_adjustments();
+        let profile = ColorProfile::parse_label(&document.color_space).unwrap_or_default();
+        Some(
+            DocModel::from_layers_with_render(
+                document.width,
+                document.height,
+                self.source_width.max(1),
+                self.source_height.max(1),
+                Affine::IDENTITY,
+                profile,
+                &filtered,
+                &self.content,
+                &adjustments,
+                self.render_revision,
+            )
+            .with_effect_controls(self.controls.clone()),
+        )
+    }
+
     /// Zones du document modifiées depuis le dernier rendu.
     pub fn take_dirty(&mut self) -> Vec<Rect> {
         let mut rects = self.dirty.take();

@@ -244,18 +244,213 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final l10n = AppStrings.forLanguage(session.language);
     final picked = await PlatformIo.instance.pickDocument();
     if (picked == null) return;
+    final isPsd = _looksLikePsdNameOrBytes(picked.name, picked.bytes);
+    PsdImportReport? inspected;
+    var allowPsdDestructive = true;
+    if (isPsd) {
+      inspected = await session.inspectPsdImport(
+        picked.bytes,
+        name: picked.name,
+        policy: 'visual',
+      );
+      if (!context.mounted) return;
+      if (inspected != null && inspected.requiresConfirmation) {
+        final confirmed = await _confirmPsdImport(
+          context,
+          l10n,
+          inspected,
+        );
+        if (!context.mounted || !confirmed) return;
+      }
+      allowPsdDestructive = inspected?.requiresConfirmation ?? true;
+    }
     final opened = await session.openDocumentBytes(
       picked.bytes,
       name: picked.name,
+      allowPsdDestructive: allowPsdDestructive,
     );
     if (!context.mounted) return;
     if (!opened) {
       showToast(context, l10n.format('importFailed', {'name': picked.name}));
       return;
     }
+    final report = session.lastImportReport ?? inspected;
+    if (isPsd && report != null) {
+      await _showPsdImportReport(context, l10n, report);
+      if (!context.mounted) return;
+    }
     showToast(context, l10n.format('imported', {'name': picked.name}));
     _openEditor(context, waitForCanvasFrame: true);
   }
+}
+
+bool _looksLikePsdNameOrBytes(String name, Uint8List bytes) {
+  if (name.trim().toLowerCase().endsWith('.psd')) return true;
+  return bytes.length >= 4 &&
+      bytes[0] == 0x38 &&
+      bytes[1] == 0x42 &&
+      bytes[2] == 0x50 &&
+      bytes[3] == 0x53;
+}
+
+String _psdPolicyLabel(AppStrings l10n, String policy) => switch (policy) {
+  'strict' => l10n.t('psdPolicyStrict'),
+  'automatic' => l10n.t('psdPolicyAutomatic'),
+  _ => l10n.t('psdPolicyVisual'),
+};
+
+Widget _psdIssueRow(PsdImportIssue issue, int index) {
+  final warning = issue.severity == 'warning' || issue.severity == 'error';
+  return Container(
+    key: ValueKey('psd-import-issue-$index'),
+    margin: const EdgeInsets.only(bottom: Gaps.xs),
+    padding: const EdgeInsets.all(Gaps.s),
+    decoration: BoxDecoration(
+      color: (warning ? Pal.warn : Pal.accent).withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(Radii.s),
+      border: Border.all(
+        color: (warning ? Pal.warn : Pal.accent).withValues(alpha: 0.3),
+      ),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          warning ? Icons.warning_amber_rounded : Icons.check_circle_outline,
+          size: 16,
+          color: warning ? Pal.warn : Pal.accent,
+        ),
+        const SizedBox(width: Gaps.s),
+        Expanded(
+          child: Text(
+            issue.message,
+            style: TextStyle(
+              fontSize: 11.5,
+              color: warning ? Pal.warn : Pal.text,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<bool> _confirmPsdImport(
+  BuildContext context,
+  AppStrings l10n,
+  PsdImportReport report,
+) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      key: const ValueKey('psd-import-confirm-dialog'),
+      title: Text(l10n.t('psdImportConfirmTitle')),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l10n.t('psdImportConfirmMessage'),
+              style: const TextStyle(fontSize: 12, color: Pal.textDim),
+            ),
+            const SizedBox(height: Gaps.s),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < report.issues.length; i++)
+                      _psdIssueRow(report.issues[i], i),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('psd-import-cancel'),
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: Text(l10n.t('cancel')),
+        ),
+        TextButton(
+          key: const ValueKey('psd-import-confirm'),
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: Text(l10n.t('psdImportConfirmConvert')),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
+}
+
+Future<void> _showPsdImportReport(
+  BuildContext context,
+  AppStrings l10n,
+  PsdImportReport report,
+) async {
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      key: const ValueKey('psd-import-report-dialog'),
+      title: Text(l10n.t('psdImportReportTitle')),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l10n.format('psdImportReportSummary', {
+                'name': report.fileName,
+                'width': '${report.width}',
+                'height': '${report.height}',
+                'layers': '${report.layersRead}',
+                'groups': '${report.groupsRead}',
+                'policy': _psdPolicyLabel(l10n, report.policy),
+              }),
+              style: const TextStyle(fontSize: 11.5, color: Pal.textDim),
+            ),
+            const SizedBox(height: Gaps.s),
+            if (report.issues.isEmpty)
+              Text(
+                l10n.t('psdImportReportNative'),
+                style: const TextStyle(fontSize: 12, color: Pal.text),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < report.issues.length; i++)
+                        _psdIssueRow(report.issues[i], i),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: Gaps.s),
+            Text(
+              l10n.t('psdImportReportSourceIntact'),
+              style: const TextStyle(fontSize: 11, color: Pal.textDim),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('psd-import-report-close'),
+          onPressed: () => Navigator.pop(dialogContext),
+          child: Text(l10n.t('psdImportCloseReport')),
+        ),
+      ],
+    ),
+  );
 }
 
 class _SearchDialog extends StatefulWidget {

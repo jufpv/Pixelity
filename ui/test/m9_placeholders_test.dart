@@ -210,7 +210,7 @@ void main() {
 
         await tester.tap(
           find.ancestor(
-            of: find.text('PSD'),
+            of: find.text('PDF'),
             matching: find.byType(ChoiceChip),
           ),
         );
@@ -221,7 +221,7 @@ void main() {
         expect(warning, findsOneWidget);
         expect(
           tester.widget<Text>(warning).data,
-          strings.format('exportExperimentalWarning', {'name': 'PSD'}),
+          strings.format('exportExperimentalWarning', {'name': 'PDF'}),
         );
         expect(find.textContaining('M6'), findsNothing);
 
@@ -233,7 +233,7 @@ void main() {
           find.descendant(
             of: error,
             matching: find.text(
-              strings.format('exportExperimentalError', {'name': 'PSD'}),
+              strings.format('exportExperimentalError', {'name': 'PDF'}),
             ),
           ),
           findsOneWidget,
@@ -258,11 +258,11 @@ void main() {
 
       await openSheet(tester, session);
       await tester.tap(
-        find.ancestor(of: find.text('PSD'), matching: find.byType(ChoiceChip)),
+        find.ancestor(of: find.text('PDF'), matching: find.byType(ChoiceChip)),
       );
       await tester.pumpAndSettle();
       expect(
-        find.text(strings.format('exportExperimentalWarning', {'name': 'PSD'})),
+        find.text(strings.format('exportExperimentalWarning', {'name': 'PDF'})),
         findsOneWidget,
       );
       final copy = find.byKey(const ValueKey('export-copy'));

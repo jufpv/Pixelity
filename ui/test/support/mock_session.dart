@@ -3550,6 +3550,7 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
       'jpeg' || 'jpg' => 'jpg',
       'webp' => 'webp',
       'tiff' || 'tif' => 'tif',
+      'psd' => 'psd',
       _ => null,
     };
     if (ext == null) return null;
@@ -3557,6 +3558,7 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
       'jpeg' || 'jpg' => 'image/jpeg',
       'webp' => 'image/webp',
       'tiff' || 'tif' => 'image/tiff',
+      'psd' => 'image/vnd.adobe.photoshop',
       _ => 'image/png',
     };
     final width = math.max(1, (doc.width * settings.scale).round());
@@ -3565,6 +3567,7 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
       'png' => [0x89, 0x50, 0x4E, 0x47],
       'jpeg' || 'jpg' => [0xFF, 0xD8, 0xFF],
       'webp' => [0x52, 0x49, 0x46, 0x46],
+      'psd' => [0x38, 0x42, 0x50, 0x53],
       _ => [0x49, 0x49, 0x2A, 0x00],
     };
     return ExportArtifact(
@@ -3585,11 +3588,46 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
     return Uint8List.fromList('PIXELITY1:${doc.name}'.codeUnits);
   }
 
+  /// Rapport PSD simulé pour les tests d'interface.
+  PsdImportReport? mockPsdImportReport;
+  PsdImportReport? _lastImportReport;
+
+  @override
+  PsdImportReport? get lastImportReport => _lastImportReport;
+
+  @override
+  Future<PsdImportReport?> inspectPsdImport(
+    Uint8List bytes, {
+    required String name,
+    String policy = 'visual',
+  }) async => mockPsdImportReport;
+
+  @override
+  Future<PsdImportReport?> importPsdDocumentBytes(
+    Uint8List bytes, {
+    String name = 'document',
+    String policy = 'visual',
+    bool allowDestructive = false,
+  }) async {
+    final report = mockPsdImportReport;
+    if (report != null && report.requiresConfirmation && !allowDestructive) {
+      return null;
+    }
+    final opened = await openDocumentBytes(
+      bytes,
+      name: name,
+      allowPsdDestructive: allowDestructive,
+    );
+    return opened ? report : null;
+  }
+
   @override
   Future<bool> openDocumentBytes(
     Uint8List bytes, {
     String name = 'document',
+    bool allowPsdDestructive = true,
   }) async {
+    _lastImportReport = null;
     if (bytes.isEmpty) return false;
     _rememberCurrentRecent();
     final base = name.replaceAll(RegExp(r'\.[^.]+$'), '');
@@ -3626,6 +3664,14 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
       RecentDocument(_document!.name, '512 × 512 px', 'à l\'instant', 4),
     );
     _recentSnapshots[_document!.name] = _captureRecentSnapshot();
+    if (name.toLowerCase().endsWith('.psd') ||
+        (bytes.length >= 4 &&
+            bytes[0] == 0x38 &&
+            bytes[1] == 0x42 &&
+            bytes[2] == 0x50 &&
+            bytes[3] == 0x53)) {
+      _lastImportReport = mockPsdImportReport;
+    }
     notifyListeners();
     return true;
   }

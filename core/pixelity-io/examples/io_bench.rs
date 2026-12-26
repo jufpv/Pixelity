@@ -31,6 +31,11 @@
 //!    puis relue via `write_archive` / `read_archive`, avec vérification
 //!    octet à octet de toutes les tuiles. Aucun budget n'est imposé ; les temps
 //!    et la taille du conteneur sont informatifs.
+//! 4. **Aller-retour PSD 12 MP** : un document PSD RGB 8 bits avec un calque
+//!    raster plein et son image fusionnée est encodé RLE puis relu via
+//!    `write_psd` / `read_psd`, avec vérification des pixels du calque et du
+//!    composite. Aucun budget n'est imposé à ce stade ; les temps et la taille
+//!    du PSD sont informatifs (P2.1/P3.1/P3.5).
 //!
 //! Options : `--passes N` (défaut 3), `--archive-passes N` (défaut 1),
 //! `--decode-budget-ms MS` (défaut 1500), `--export-budget-ms MS` (défaut
@@ -51,8 +56,8 @@ use pixelity_core::{
     compose_document, ContentMap, DocModel, Document, Layer, LayerKind, Rgba8, TileGrid,
 };
 use pixelity_io::{
-    decode_image, detect_format, encode_image, read_archive, write_archive, DecodedImage,
-    EncodeOptions, ImageFormat,
+    decode_image, detect_format, encode_image, read_archive, read_psd, write_archive, write_psd,
+    DecodedImage, EncodeOptions, ImageFormat, PsdDocument, PsdLayer,
 };
 
 const WIDTH: u32 = 4000;
@@ -243,6 +248,11 @@ fn main() -> ExitCode {
 
     if let Err(message) = run_archive_scenario(args.archive_passes) {
         eprintln!("io_bench : archive .pixelity : {message}");
+        return ExitCode::FAILURE;
+    }
+
+    if let Err(message) = run_psd_scenario(args.archive_passes) {
+        eprintln!("io_bench : PSD : {message}");
         return ExitCode::FAILURE;
     }
 
@@ -813,6 +823,109 @@ fn run_archive_scenario(passes: usize) -> Result<(), String> {
         tile_count,
         last_compared,
         last_compared / 4
+    );
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Scénario 4 : aller-retour PSD 12 MP
+// ---------------------------------------------------------------------------
+
+fn run_psd_scenario(passes: usize) -> Result<(), String> {
+    println!();
+    println!("== Aller-retour PSD 12 MP ({WIDTH}×{HEIGHT}), RGB 8 bits RLE ==");
+    let started = Instant::now();
+    let mut composite = Vec::with_capacity((WIDTH as usize) * (HEIGHT as usize) * 4);
+    let mut layer_pixels = Vec::with_capacity((WIDTH as usize) * (HEIGHT as usize) * 4);
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let [r, g, b, a] = synthetic_pixel(x, y);
+            composite.extend_from_slice(&[r, g, b, 255]);
+            layer_pixels.extend_from_slice(&[r, g, b, a]);
+        }
+    }
+    let document = PsdDocument {
+        width: WIDTH,
+        height: HEIGHT,
+        layers: vec![PsdLayer::new("Calque 12 MP", WIDTH, HEIGHT, layer_pixels)],
+        composite,
+        icc_profile: None,
+        resolution: 300.0,
+    };
+    let setup_ms = started.elapsed().as_secs_f64() * 1_000.0;
+    println!("  préparation hors mesure : calque + composite en {setup_ms:.1} ms");
+
+    let mut write_samples = Vec::with_capacity(passes);
+    let mut read_samples = Vec::with_capacity(passes);
+    let mut last_size = 0usize;
+    for pass in 0..passes {
+        let started = Instant::now();
+        let bytes = write_psd(&document).map_err(|error| format!("écriture : {error}"))?;
+        let write_ms = started.elapsed().as_secs_f64() * 1_000.0;
+        if !bytes.starts_with(b"8BPS") || bytes.len() < 26 {
+            return Err(format!("passe {} : en-tête PSD invalide", pass + 1));
+        }
+        last_size = bytes.len();
+
+        let started = Instant::now();
+        let parsed = read_psd(&bytes).map_err(|error| format!("lecture : {error}"))?;
+        let read_ms = started.elapsed().as_secs_f64() * 1_000.0;
+        if (parsed.width, parsed.height) != (WIDTH, HEIGHT) {
+            return Err(format!(
+                "passe {} : dimensions relues {}×{}",
+                pass + 1,
+                parsed.width,
+                parsed.height
+            ));
+        }
+        if parsed.layers.len() != 1 {
+            return Err(format!(
+                "passe {} : {} calque(s) relu(s) au lieu de 1",
+                pass + 1,
+                parsed.layers.len()
+            ));
+        }
+        if parsed.layers[0].pixels != document.layers[0].pixels {
+            return Err(format!("passe {} : pixels du calque différents", pass + 1));
+        }
+        let composite_match = document
+            .composite
+            .chunks_exact(4)
+            .zip(parsed.composite.chunks_exact(4))
+            .all(|(source, read)| {
+                source[0] == read[0]
+                    && source[1] == read[1]
+                    && source[2] == read[2]
+                    && read[3] == 255
+            });
+        if !composite_match {
+            return Err(format!("passe {} : composite PSD différent", pass + 1));
+        }
+        println!(
+            "  passe {:>2} : écriture {:>8.2} ms | lecture {:>8.2} ms | {} octets ({:.2} Mo)",
+            pass + 1,
+            write_ms,
+            read_ms,
+            bytes.len(),
+            bytes.len() as f64 / (1024.0 * 1024.0)
+        );
+        write_samples.push(write_ms);
+        read_samples.push(read_ms);
+    }
+    let write_stats = Stats::from_samples(&write_samples);
+    let read_stats = Stats::from_samples(&read_samples);
+    println!(
+        "  write_psd : min {:.2} ms | médiane {:.2} ms | p95 {:.2} ms | max {:.2} ms (information)",
+        write_stats.min, write_stats.median, write_stats.p95, write_stats.max
+    );
+    println!(
+        "  read_psd : min {:.2} ms | médiane {:.2} ms | p95 {:.2} ms | max {:.2} ms (information)",
+        read_stats.min, read_stats.median, read_stats.p95, read_stats.max
+    );
+    println!(
+        "  PSD : {} octets ({:.2} Mo) pour 1 calque 12 MP + composite, pixels vérifiés à l'identique",
+        last_size,
+        last_size as f64 / (1024.0 * 1024.0)
     );
     Ok(())
 }

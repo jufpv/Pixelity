@@ -408,9 +408,17 @@ class _StrictDirectSession extends MockSession {
   }
 
   @override
-  Future<bool> openDocumentBytes(Uint8List bytes, {String name = 'document'}) {
+  Future<bool> openDocumentBytes(
+    Uint8List bytes, {
+    String name = 'document',
+    bool allowPsdDestructive = true,
+  }) {
     _revision++;
-    return super.openDocumentBytes(bytes, name: name);
+    return super.openDocumentBytes(
+      bytes,
+      name: name,
+      allowPsdDestructive: allowPsdDestructive,
+    );
   }
 }
 

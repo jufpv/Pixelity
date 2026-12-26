@@ -1,6 +1,6 @@
 # ADR-0037 — Convertisseur d'import PSD → `.pixelity` et politique de conversion destructive
 
-- **Statut** : accepté — en attente d'implémentation (Phase 1.5 close et jalon « Go convertisseur » validé ; convertisseur non démarré, aucun code PSD)
+- **Statut** : accepté — **Phase 3 avancée (2026-12-26)** : parseur PSD v1 8/16 bits RVB, niveaux de gris, indexé et CMJN (conversions destructives tracées), mapping raster/groupe/masque, remplissages couleur `SoCo` et réglages `nvrt`/`levl`/`blnc`, fallback image fusionnée, rapport d'import structuré, politiques Stricte/Compatibilité/Automatique + confirmation/rapport UI, mutations/fuzzing déterministe et benchmark hôte 12 MP (P3.1–P3.5 partiels) ; bake natif texte/vecteur/réglages/effets, PSB/32 bits/Lab et corpus Photoshop/GIMP restent à faire
 - **Date** : 2026-12-25
 - **Décideurs** : architecture cœur, entrées/sorties, UI, sécurité
 - **Jalon** : Phase 1.5 (prérequis) puis Phase 3 (import PSD/PSB et conversions)
@@ -20,10 +20,19 @@ tout aplatir : ICC brut (PP.1), réglages compatibles PSD (PP.2), sémantique
 de calque PSD (PP.3), calques de remplissage et masques vectoriels (PP.4), puis
 styles étendus, texte riche et vecteurs enrichis (PP.5). La Phase 1.5 est
 désormais **close** (P0-1..P0-4, PP.1–PP.6 terminés) et le jalon « Go
-convertisseur » est **validé** (prérequis terminés) ; en revanche **aucun
-convertisseur PSD n'a été démarré** et aucun code PSD n'existe : l'import PSD
-n'est pas disponible et les octets `8BPS` ne sont pas détectés. Les lots
-P3.1–P3.5 restent à réaliser séparément après cette validation de gate.
+convertisseur » est **validé**. Le 2026-12-26, le socle d'import a démarré :
+`pixelity-io::psd` lit les PSD v1 RGB 8 bits (Raw/RLE/ZIP/prédiction),
+ressources ICC/DPI, calques raster, groupes `lsct`, noms `luni` et masques
+`-2`, avec limites/erreurs typées ; `psd_to_pixelity` produit une archive
+`.pixelity` (raster, groupes, masques, opacité/modes/visibilité/écrêtage) et
+détecte `8BPS`/`.psd` à l'ouverture. P3.2 est livré (rapport `PsdImportReport`, `inspect_psd`/`import_psd`, DTO
+FFI, politiques Stricte/Compatibilité/Automatique, dialogue de confirmation et
+rapport dans l'accueil) ; P3.4 est partiellement livré (16 bits → 8 bits,
+niveaux de gris/indexé/CMJN → RVB8 avec avertissements, fallback image
+fusionnée si calques sans pixels exploitables) ; le bake natif des
+réglages/effets/texte/vecteur, les profils ICC CMJN et P3.5
+(corpus/fuzzing/benchmarks), ainsi que PSB/32 bits/Lab/Multichannel/Duotone et
+descripteurs, restent à réaliser.
 
 Contraintes :
 
@@ -205,16 +214,43 @@ Le parseur PSD/PSB (Phase 3) suit les règles de robustesse de `pixelity-io` :
 
 ### 8. Statut d'implémentation
 
-- **Non démarré** : parseur PSD/PSB, mapping `psd_to_pixelity`, rapport
-  d'import, politique/dialogue, fallback composite, tests de corpus et
-  fuzzing relèvent des lots P3.1–P3.5 ; aucun code PSD n'est écrit.
+- **Démarré (P3.1/P3.3 partiels)** : parseur robuste `read_psd` pour PSD v1
+  RGB 8 bits (Raw/RLE/ZIP/ZIP+prédiction, ressources ICC 1039/DPI 1005,
+  calques, groupes `lsct`, noms `luni`, masques `-2`), limites mémoire/tailles
+  et erreurs typées (`invalid_psd`, `psd_corrupt`, `psd_too_large`,
+  `psd_missing_composite`, `unsupported_psd_feature`) ; `psd_to_pixelity`
+  mappe calques raster, groupes, masques et propriétés de calque, avec repli
+  sur l'image fusionnée si aucun calque ; détection `8BPS`/`.psd` à
+  l'ouverture. Validé par tests Rust/FFI/UI et un PSD de référence `psd-tools`.
+- **Livré (P3.2)** : rapport d'import structuré (`PsdImportReport`,
+  `PsdImportIssue`), inspection sans mutation (`inspect_psd`), politiques
+  Stricte/Compatibilité visuelle/Automatique, détection des blocs PSD courants
+  (texte `TySh`, vecteurs/masques `vmsk`/`vsms`, remplissages `SoCo`/`GdFl`/
+  `PtFl`, effets `lfx2`/`lrFX`, réglages PSD, smart objects, `Dissolve`),
+  DTO FFI (`PsdImportReportDto`, `inspect_psd_document`,
+  `open_document_bytes_with_import_policy`, `import_psd_document`,
+  `last_import_report`), modèles Dart et UI (dialogue de confirmation des
+  conversions destructives + rapport après import).
+- **Partiel (P3.4)** : conversions destructives couleur/profondeur livrées —
+  PSD 8/16 bits RVB, niveaux de gris, indexé (palette) et CMJN (formule
+  approximative) convertis en tuiles RVB8 avec entrées de rapport ; fallback
+  sur l'image fusionnée quand les calques ne contiennent aucun pixel
+  exploitable ; le bake natif des réglages/effets/texte/vecteur (descripteurs
+  `ActionDescriptor`/`EngineData`) et les profils ICC CMJN restent à faire.
+- **Partiel (P3.5)** : fixture de référence `psd-tools` (groupe + masques),
+  mutations/fuzzing déterministe sans panique et avec erreurs typées, benchmark
+  hôte PSD 12 MP (`docs/benchmarks/PSD.md` : `write_psd` 67,79 ms,
+  `read_psd` 83,89 ms, 26,59 Mo) ; corpus Photoshop/GIMP/Krita, oracle
+  composite ΔE00/SSIM et `cargo-fuzz` continu restent à faire.
+- **Non livré** : PSB, 32 bits, Lab/Multichannel/Duotone et descripteurs
+  `ActionDescriptor`/`EngineData` renvoient une erreur typée.
 - **Prérequis Phase 1.5** : clos (P0-1..P0-4, PP.1–PP.6 terminés, jalon « Go
   convertisseur » validé). Le modèle de destination fournit l'ICC brut, les
   réglages PSD, la sémantique de calques, les remplissages/masques vectoriels
-  et PP.5 (styles étendus, texte riche par plages, vecteurs enrichis) ; le
-  convertisseur d'import reste à démarrer séparément.
-- L'ADR-0036 couvre l'export `.pixelity` → `.psd` ; cet ADR ne prétend ni
-  que l'import ni que l'export PSD sont disponibles.
+  et PP.5, qui restent à exploiter par les lots P3.2–P3.4.
+- L'ADR-0036 couvre l'export `.pixelity` → `.psd` (socle P2.1–P2.3 partiel
+  livré) ; cet ADR ne prétend ni que l'import complet ni que les proxies sont
+  disponibles.
 
 ## Conséquences
 

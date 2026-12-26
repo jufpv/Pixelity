@@ -159,6 +159,10 @@ class MainActivity : FlutterActivity() {
                                         "application/x-pixelity",
                                         "application/x-imgn",
                                         "application/imgn",
+                                        "image/vnd.adobe.photoshop",
+                                        "image/x-psd",
+                                        "application/photoshop",
+                                        "application/psd",
                                     ),
                                 )
                             }

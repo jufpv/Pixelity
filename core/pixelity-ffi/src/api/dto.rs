@@ -889,6 +889,54 @@ pub struct ExportFileDto {
     pub width: u32,
     /// Hauteur effective en pixels.
     pub height: u32,
+    /// Avertissements de compatibilité (ex. calques aplatis en proxys PSD).
+    pub warnings: Vec<String>,
+}
+
+/// Entrée du rapport d'import PSD (P3.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PsdImportIssueDto {
+    /// Fonctionnalité PSD concernée (`texte`, `vecteur`, `image_fusionnée`…).
+    pub feature: String,
+    /// Nom du calque concerné (vide pour un élément global).
+    pub layer_name: String,
+    /// Action appliquée (`native`, `approximated`, `converted_destructive`, `ignored`, `unsupported`).
+    pub action: String,
+    /// Message lisible.
+    pub message: String,
+    /// Gravité (`info`, `warning`, `error`).
+    pub severity: String,
+}
+
+/// Rapport structuré d'import PSD (P3.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PsdImportReportDto {
+    /// Nom du fichier source.
+    pub file_name: String,
+    /// Version PSD (1) ou PSB (2).
+    pub version: u16,
+    /// Largeur du document importé.
+    pub width: u32,
+    /// Hauteur du document importé.
+    pub height: u32,
+    /// Profondeur en bits par canal du PSD source.
+    pub bit_depth: u16,
+    /// Mode couleur PSD source.
+    pub color_mode: u16,
+    /// Nombre de calques lus (hors marqueurs de fin de groupe).
+    pub layers_read: u32,
+    /// Nombre de groupes lus.
+    pub groups_read: u32,
+    /// Vrai si l'image fusionnée a servi de repli.
+    pub composite_used: bool,
+    /// Éléments natifs, approximés, convertis ou non pris en charge.
+    pub issues: Vec<PsdImportIssueDto>,
+    /// Politique appliquée (`strict`, `visual`, `automatic`).
+    pub policy: String,
+    /// Vrai si les conversions destructives ont été autorisées.
+    pub destructive_allowed: bool,
+    /// Le PSD source reste intact après import.
+    pub source_intact: bool,
 }
 
 /// Rectangle en coordonnées entières.

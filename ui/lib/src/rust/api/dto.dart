@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Métadonnées d'un réglage.
 class AdjustmentInfoDto {
@@ -442,6 +442,9 @@ class ExportFileDto {
   /// Hauteur effective en pixels.
   final int height;
 
+  /// Avertissements de compatibilité (ex. calques aplatis en proxys PSD).
+  final List<String> warnings;
+
   const ExportFileDto({
     required this.bytes,
     required this.fileName,
@@ -449,6 +452,7 @@ class ExportFileDto {
     required this.message,
     required this.width,
     required this.height,
+    required this.warnings,
   });
 
   @override
@@ -458,7 +462,8 @@ class ExportFileDto {
       mimeType.hashCode ^
       message.hashCode ^
       width.hashCode ^
-      height.hashCode;
+      height.hashCode ^
+      warnings.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -470,7 +475,8 @@ class ExportFileDto {
           mimeType == other.mimeType &&
           message == other.message &&
           width == other.width &&
-          height == other.height;
+          height == other.height &&
+          warnings == other.warnings;
 }
 
 /// Paramètres d'export choisis dans l'interface.
@@ -1400,6 +1406,144 @@ class PreviewDto {
           contrast == other.contrast &&
           saturation == other.saturation &&
           temperature == other.temperature;
+}
+
+/// Entrée du rapport d'import PSD (P3.2).
+class PsdImportIssueDto {
+  /// Fonctionnalité PSD concernée (`texte`, `vecteur`, `image_fusionnée`…).
+  final String feature;
+
+  /// Nom du calque concerné (vide pour un élément global).
+  final String layerName;
+
+  /// Action appliquée (`native`, `approximated`, `converted_destructive`, `ignored`, `unsupported`).
+  final String action;
+
+  /// Message lisible.
+  final String message;
+
+  /// Gravité (`info`, `warning`, `error`).
+  final String severity;
+
+  const PsdImportIssueDto({
+    required this.feature,
+    required this.layerName,
+    required this.action,
+    required this.message,
+    required this.severity,
+  });
+
+  @override
+  int get hashCode =>
+      feature.hashCode ^
+      layerName.hashCode ^
+      action.hashCode ^
+      message.hashCode ^
+      severity.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PsdImportIssueDto &&
+          runtimeType == other.runtimeType &&
+          feature == other.feature &&
+          layerName == other.layerName &&
+          action == other.action &&
+          message == other.message &&
+          severity == other.severity;
+}
+
+/// Rapport structuré d'import PSD (P3.2).
+class PsdImportReportDto {
+  /// Nom du fichier source.
+  final String fileName;
+
+  /// Version PSD (1) ou PSB (2).
+  final int version;
+
+  /// Largeur du document importé.
+  final int width;
+
+  /// Hauteur du document importé.
+  final int height;
+
+  /// Profondeur en bits par canal du PSD source.
+  final int bitDepth;
+
+  /// Mode couleur PSD source.
+  final int colorMode;
+
+  /// Nombre de calques lus (hors marqueurs de fin de groupe).
+  final int layersRead;
+
+  /// Nombre de groupes lus.
+  final int groupsRead;
+
+  /// Vrai si l'image fusionnée a servi de repli.
+  final bool compositeUsed;
+
+  /// Éléments natifs, approximés, convertis ou non pris en charge.
+  final List<PsdImportIssueDto> issues;
+
+  /// Politique appliquée (`strict`, `visual`, `automatic`).
+  final String policy;
+
+  /// Vrai si les conversions destructives ont été autorisées.
+  final bool destructiveAllowed;
+
+  /// Le PSD source reste intact après import.
+  final bool sourceIntact;
+
+  const PsdImportReportDto({
+    required this.fileName,
+    required this.version,
+    required this.width,
+    required this.height,
+    required this.bitDepth,
+    required this.colorMode,
+    required this.layersRead,
+    required this.groupsRead,
+    required this.compositeUsed,
+    required this.issues,
+    required this.policy,
+    required this.destructiveAllowed,
+    required this.sourceIntact,
+  });
+
+  @override
+  int get hashCode =>
+      fileName.hashCode ^
+      version.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      bitDepth.hashCode ^
+      colorMode.hashCode ^
+      layersRead.hashCode ^
+      groupsRead.hashCode ^
+      compositeUsed.hashCode ^
+      issues.hashCode ^
+      policy.hashCode ^
+      destructiveAllowed.hashCode ^
+      sourceIntact.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PsdImportReportDto &&
+          runtimeType == other.runtimeType &&
+          fileName == other.fileName &&
+          version == other.version &&
+          width == other.width &&
+          height == other.height &&
+          bitDepth == other.bitDepth &&
+          colorMode == other.colorMode &&
+          layersRead == other.layersRead &&
+          groupsRead == other.groupsRead &&
+          compositeUsed == other.compositeUsed &&
+          issues == other.issues &&
+          policy == other.policy &&
+          destructiveAllowed == other.destructiveAllowed &&
+          sourceIntact == other.sourceIntact;
 }
 
 /// Entrée de la liste des documents récents.

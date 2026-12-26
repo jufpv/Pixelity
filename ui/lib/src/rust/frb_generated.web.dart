@@ -107,6 +107,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PathStrokeDto dco_decode_box_autoadd_path_stroke_dto(dynamic raw);
 
   @protected
+  PsdImportReportDto dco_decode_box_autoadd_psd_import_report_dto(dynamic raw);
+
+  @protected
   RecentDocumentDto dco_decode_box_autoadd_recent_document_dto(dynamic raw);
 
   @protected
@@ -277,6 +280,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<PsdImportIssueDto> dco_decode_list_psd_import_issue_dto(dynamic raw);
+
+  @protected
   List<RecentDocumentDto> dco_decode_list_recent_document_dto(dynamic raw);
 
   @protected
@@ -332,6 +338,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PathStrokeDto? dco_decode_opt_box_autoadd_path_stroke_dto(dynamic raw);
 
   @protected
+  PsdImportReportDto? dco_decode_opt_box_autoadd_psd_import_report_dto(
+    dynamic raw,
+  );
+
+  @protected
   RectDto? dco_decode_opt_box_autoadd_rect_dto(dynamic raw);
 
   @protected
@@ -375,6 +386,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PreviewDto dco_decode_preview_dto(dynamic raw);
+
+  @protected
+  PsdImportIssueDto dco_decode_psd_import_issue_dto(dynamic raw);
+
+  @protected
+  PsdImportReportDto dco_decode_psd_import_report_dto(dynamic raw);
 
   @protected
   RecentDocumentDto dco_decode_recent_document_dto(dynamic raw);
@@ -426,6 +443,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TransformDto dco_decode_transform_dto(dynamic raw);
+
+  @protected
+  int dco_decode_u_16(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -550,6 +570,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PathStrokeDto sse_decode_box_autoadd_path_stroke_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PsdImportReportDto sse_decode_box_autoadd_psd_import_report_dto(
     SseDeserializer deserializer,
   );
 
@@ -764,6 +789,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<PsdImportIssueDto> sse_decode_list_psd_import_issue_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<RecentDocumentDto> sse_decode_list_recent_document_dto(
     SseDeserializer deserializer,
   );
@@ -833,6 +863,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PsdImportReportDto? sse_decode_opt_box_autoadd_psd_import_report_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RectDto? sse_decode_opt_box_autoadd_rect_dto(SseDeserializer deserializer);
 
   @protected
@@ -886,6 +921,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PreviewDto sse_decode_preview_dto(SseDeserializer deserializer);
+
+  @protected
+  PsdImportIssueDto sse_decode_psd_import_issue_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PsdImportReportDto sse_decode_psd_import_report_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RecentDocumentDto sse_decode_recent_document_dto(
@@ -951,6 +996,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TransformDto sse_decode_transform_dto(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_16(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -1102,6 +1150,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_path_stroke_dto(
     PathStrokeDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_psd_import_report_dto(
+    PsdImportReportDto self,
     SseSerializer serializer,
   );
 
@@ -1370,6 +1424,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_psd_import_issue_dto(
+    List<PsdImportIssueDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_recent_document_dto(
     List<RecentDocumentDto> self,
     SseSerializer serializer,
@@ -1460,6 +1520,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_psd_import_report_dto(
+    PsdImportReportDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_rect_dto(
     RectDto? self,
     SseSerializer serializer,
@@ -1530,6 +1596,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_preview_dto(PreviewDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_psd_import_issue_dto(
+    PsdImportIssueDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_psd_import_report_dto(
+    PsdImportReportDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_recent_document_dto(
@@ -1614,6 +1692,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_transform_dto(TransformDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

@@ -109,6 +109,19 @@ class AppStrings {
     'imported': '{name} importé',
     'importedLayer': '{name} importé dans le document',
     'importFailed': 'Impossible d\'ouvrir {name}',
+    'psdImportConfirmTitle': 'Importer le PSD ?',
+    'psdImportConfirmMessage':
+        'Ce PSD contient des éléments qui seront convertis de façon destructive. Le fichier PSD source ne sera pas modifié ; le document produit sera un .pixelity natif.',
+    'psdImportReportTitle': 'Rapport d\'import PSD',
+    'psdImportReportSummary':
+        '{name} · {width} × {height} px · {layers} calque(s), {groups} groupe(s) · politique {policy}',
+    'psdImportReportNative': 'Aucune conversion destructive : calques importés nativement.',
+    'psdImportReportSourceIntact': 'Le PSD source est resté intact ; le document produit est un .pixelity natif.',
+    'psdImportConfirmConvert': 'Convertir et ouvrir',
+    'psdImportCloseReport': 'Fermer',
+    'psdPolicyStrict': 'Stricte',
+    'psdPolicyVisual': 'Compatibilité visuelle',
+    'psdPolicyAutomatic': 'Automatique',
     'importLayerFailed': 'Impossible d\'importer {name}',
     'footerRustCore': 'Interface alimentée par le cœur Rust.',
     'footerLocalSession': 'Interface alimentée par une session locale.',
@@ -210,6 +223,8 @@ class AppStrings {
     'exportExperimentalBadge': 'Exp.',
     'exportExperimentalWarning':
         '{name} : format expérimental non pris en charge dans cette version.',
+    'exportPsdCompatibilityHint':
+        'PSD : copie de compatibilité Adobe. Les calques texte, vecteur, remplissage, réglages, styles et effets sont aplatis en proxies raster ; le fichier .pixelity reste le maître sans perte.',
     'exportExperimentalError':
         'Format {name} non pris en charge dans cette version.',
     'exportNoDocument': 'Aucun document ouvert.',
@@ -291,6 +306,19 @@ class AppStrings {
     'imported': '{name} imported',
     'importedLayer': '{name} imported into the document',
     'importFailed': 'Unable to open {name}',
+    'psdImportConfirmTitle': 'Import PSD?',
+    'psdImportConfirmMessage':
+        'This PSD contains elements that will be converted destructively. The source PSD file will not be modified; the resulting document will be a native .pixelity file.',
+    'psdImportReportTitle': 'PSD import report',
+    'psdImportReportSummary':
+        '{name} · {width} × {height} px · {layers} layer(s), {groups} group(s) · {policy} policy',
+    'psdImportReportNative': 'No destructive conversion: layers imported natively.',
+    'psdImportReportSourceIntact': 'The source PSD remained intact; the resulting document is a native .pixelity file.',
+    'psdImportConfirmConvert': 'Convert and open',
+    'psdImportCloseReport': 'Close',
+    'psdPolicyStrict': 'Strict',
+    'psdPolicyVisual': 'Visual compatibility',
+    'psdPolicyAutomatic': 'Automatic',
     'importLayerFailed': 'Unable to import {name}',
     'footerRustCore': 'Interface powered by the Rust core.',
     'footerLocalSession': 'Interface powered by a local session.',
@@ -394,6 +422,8 @@ class AppStrings {
     'exportExperimentalBadge': 'Exp.',
     'exportExperimentalWarning':
         '{name}: experimental format not supported in this version.',
+    'exportPsdCompatibilityHint':
+        'PSD: Adobe compatibility copy. Text, vector, fill, adjustment, style and effect layers are flattened into raster proxies; the .pixelity file remains the lossless master.',
     'exportExperimentalError':
         'Format {name} is not supported in this version.',
     'exportNoDocument': 'No document open.',

@@ -8,8 +8,8 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `autosave_wal_path`, `create_session_with_renderer`, `dispatch`, `export_document_bytes_impl`, `latest_generation`, `legacy_autosave_wal_path`, `no_document`, `persist_recents`, `prepare_viewport_frame`, `registered_surface_size`, `renderer_dto`, `restore_persisted_recents`, `session_closed`, `viewport_surface_target`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `RenderCpuGeometryKernel`, `ViewportCache`
+// These functions are ignored because they are not marked as `pub`: `autosave_wal_path`, `build_psd_export_nodes`, `create_session_with_renderer`, `dispatch`, `emit_psd_export_leaf`, `emit_psd_export_nodes`, `export_document_bytes_impl`, `export_psd_document_impl`, `extract_mask_pixels`, `extract_tile_pixels`, `invalid_import_policy`, `latest_generation`, `layer_has_enabled_effects`, `layer_needs_proxy`, `layer_proxy_reason`, `legacy_autosave_wal_path`, `no_document`, `normalize_psd_blend`, `persist_recents`, `prepare_viewport_frame`, `psd_import_report_dto`, `psd_kind_label`, `registered_surface_size`, `render_layer_proxy`, `renderer_dto`, `restore_persisted_recents`, `session_closed`, `viewport_surface_target`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `PsdExportContext`, `PsdExportNode`, `RenderCpuGeometryKernel`, `ViewportCache`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `boolean_paths`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `merge_subpaths`, `rasterize_vector`, `render_model`, `text_to_path`
 
 /// Crée une session Rust à l'état de démonstration de M1.
@@ -270,8 +270,9 @@ abstract class SessionHandle implements RustOpaqueInterface {
   ///
   /// Compose le document à l'échelle 1:1 via l'acteur, rééchantillonne à
   /// l'échelle demandée, convertit le profil colorimétrique puis encode avec
-  /// `pixelity-io`. Les formats non pris en charge (`pdf`, `psd`, `svg`,
-  /// `heic`…) et les profils inconnus renvoient une erreur typée.
+  /// `pixelity-io`. Le format `psd` produit une copie de compatibilité PSD
+  /// (calques raster, RLE, image fusionnée). Les formats non pris en charge
+  /// (`pdf`, `heic`…) et les profils inconnus renvoient une erreur typée.
   Future<ExportFileDto> exportDocumentBytes({
     required ExportSettingsDto settings,
   });
@@ -331,6 +332,16 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required String fileName,
   });
 
+  /// Importe explicitement un PSD avec la politique choisie et retourne le
+  /// rapport structuré. En cas de refus (`psd_conversion_required`), aucune
+  /// session n'est mutée.
+  Future<PsdImportReportDto> importPsdDocument({
+    required List<int> bytes,
+    required String fileName,
+    required String policy,
+    required bool allowDestructive,
+  });
+
   /// Insère un nœud au milieu du segment qui suit `node`.
   Future<void> insertNode({
     required String layerId,
@@ -338,11 +349,22 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required int node,
   });
 
+  /// Analyse un PSD sans muter la session et retourne son rapport d'import
+  /// (pour afficher les conversions avant confirmation).
+  Future<PsdImportReportDto> inspectPsdDocument({
+    required List<int> bytes,
+    required String fileName,
+    required String policy,
+  });
+
   /// Inverse la sélection active.
   Future<void> invertSelection();
 
   /// Saute à un état d'historique.
   Future<void> jumpHistory({required PlatformInt64 index});
+
+  /// Dernier rapport d'import PSD produit dans cette session, s'il existe.
+  PsdImportReportDto? lastImportReport();
 
   /// Rend une vignette PNG d'un calque isolé, à la taille demandée.
   ///
@@ -390,12 +412,24 @@ abstract class SessionHandle implements RustOpaqueInterface {
 
   /// Ouvre des octets bruts : archive native `.pixelity` (ZIP), ancienne
   /// archive `.imgn` convertie par le composant de compatibilité factice
-  /// `.imgn` → `.pixelity`, SVG vectoriel ou image décodable. Les formats
-  /// non archives passent par le même moteur d'import que l'import de calque
-  /// (SVG avec dégradés/styles multiples, images).
+  /// `.imgn` → `.pixelity`, PSD (parseur/convertisseur P3.1/P3.3), SVG
+  /// vectoriel ou image décodable. Un PSD est ouvert avec la politique
+  /// `Automatic` et son rapport est conservé dans `last_import_report` ;
+  /// `open_document_bytes_with_import_policy` permet de choisir la politique
+  /// et d'exiger une confirmation destructive.
   Future<void> openDocumentBytes({
     required List<int> bytes,
     required String fileName,
+  });
+
+  /// Ouvre un document en choisissant la politique d'import PSD
+  /// (`strict`, `visual`, `automatic`) et, en compatibilité visuelle, si
+  /// l'utilisateur autorise les conversions destructives.
+  Future<void> openDocumentBytesWithImportPolicy({
+    required List<int> bytes,
+    required String fileName,
+    required String policy,
+    required bool allowDestructive,
   });
 
   /// Ouvre un document récent.

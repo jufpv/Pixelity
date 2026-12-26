@@ -105,6 +105,7 @@ class FfiSession extends PixelitySessionBase {
   int _viewportRequestsDispatched = 0;
   int _viewportRequestsCoalesced = 0;
   Object? _lastError;
+  PsdImportReport? _lastImportReport;
   bool _disposed = false;
 
   /// Diagnostics de coalescing : requêtes réellement envoyées au cœur et
@@ -1620,6 +1621,7 @@ class FfiSession extends PixelitySessionBase {
             message: file.message,
             width: file.width,
             height: file.height,
+            warnings: file.warnings,
           );
         },
         fallback: null,
@@ -1645,16 +1647,98 @@ class FfiSession extends PixelitySessionBase {
   }
 
   @override
-  Future<bool> openDocumentBytes(Uint8List bytes, {String name = 'document'}) =>
-      _enqueueResult<bool>(
-        () async {
-          await _handle.openDocumentBytes(bytes: bytes, fileName: name);
-          _syncSnapshot();
-          return true;
-        },
-        fallback: false,
-        actionLabel: 'Ouverture',
+  PsdImportReport? get lastImportReport => _lastImportReport;
+
+  PsdImportReport _mapPsdImportReport(ffi.PsdImportReportDto dto) =>
+      PsdImportReport(
+        fileName: dto.fileName,
+        version: dto.version,
+        width: dto.width,
+        height: dto.height,
+        bitDepth: dto.bitDepth,
+        colorMode: dto.colorMode,
+        layersRead: dto.layersRead,
+        groupsRead: dto.groupsRead,
+        compositeUsed: dto.compositeUsed,
+        issues: [
+          for (final issue in dto.issues)
+            PsdImportIssue(
+              feature: issue.feature,
+              layerName: issue.layerName,
+              action: issue.action,
+              message: issue.message,
+              severity: issue.severity,
+            ),
+        ],
+        policy: dto.policy,
+        destructiveAllowed: dto.destructiveAllowed,
+        sourceIntact: dto.sourceIntact,
       );
+
+  @override
+  Future<bool> openDocumentBytes(
+    Uint8List bytes, {
+    String name = 'document',
+    bool allowPsdDestructive = true,
+  }) => _enqueueResult<bool>(
+    () async {
+      await _handle.openDocumentBytesWithImportPolicy(
+        bytes: bytes,
+        fileName: name,
+        policy: 'visual',
+        allowDestructive: allowPsdDestructive,
+      );
+      _syncSnapshot();
+      final report = _handle.lastImportReport();
+      _lastImportReport = report == null
+          ? null
+          : _mapPsdImportReport(report);
+      return true;
+    },
+    fallback: false,
+    actionLabel: 'Ouverture',
+  );
+
+  @override
+  Future<PsdImportReport?> inspectPsdImport(
+    Uint8List bytes, {
+    required String name,
+    String policy = 'visual',
+  }) => _enqueueResult<PsdImportReport?>(
+    () async {
+      final dto = await _handle.inspectPsdDocument(
+        bytes: bytes,
+        fileName: name,
+        policy: policy,
+      );
+      return _mapPsdImportReport(dto);
+    },
+    fallback: null,
+    actionLabel: 'Inspection PSD',
+  );
+
+  @override
+  Future<PsdImportReport?> importPsdDocumentBytes(
+    Uint8List bytes, {
+    String name = 'document',
+    String policy = 'visual',
+    bool allowDestructive = false,
+  }) => _enqueueResult<PsdImportReport?>(
+    () async {
+      final dto = await _handle.importPsdDocument(
+        bytes: bytes,
+        fileName: name,
+        policy: policy,
+        allowDestructive: allowDestructive,
+      );
+      _syncSnapshot();
+      final report = _mapPsdImportReport(dto);
+      _lastImportReport = report;
+      return report;
+    },
+    fallback: null,
+    actionLabel: 'Import PSD',
+  );
 
   @override
   Future<bool> importLayerBytes(Uint8List bytes, {required String name}) =>
