@@ -45,10 +45,9 @@ class ToolRailSidebar extends StatelessWidget {
 /// même masque progressif haut/bas et même marge de défilement que la zone
 /// des outils, avec une largeur suffisante pour afficher les calques.
 class LayersSidebar extends StatelessWidget {
-  const LayersSidebar({super.key, required this.session, this.onAddLayer});
+  const LayersSidebar({super.key, required this.session});
 
   final PixelitySession session;
-  final VoidCallback? onAddLayer;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +74,6 @@ class LayersSidebar extends StatelessWidget {
               builder: (context, _) => LayersPanel(
                 session: session,
                 shrinkWrap: true,
-                onAddLayer: onAddLayer,
               ),
             ),
           ),

@@ -560,7 +560,9 @@ void main() {
     tester,
   ) async {
     await _pumpShapeEditor(tester, size: const Size(1200, 900));
-    expect(find.byKey(const ValueKey('editor-layers-panel')), findsNothing);
+    // L'en-tête Calques reste visible en bas à gauche, replié.
+    expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+    expect(find.byKey(const ValueKey('layers-bottom-body')), findsNothing);
 
     final zone = tester.getRect(
       find.byKey(const ValueKey('bottom-tool-pill-scroll')),

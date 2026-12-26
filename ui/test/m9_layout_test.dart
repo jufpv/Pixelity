@@ -74,12 +74,15 @@ void main() {
       expect(primaryPill.right, closeTo(rail.right, 0.5));
       expect(primaryPill.top, greaterThan(rail.top));
       expect(primaryPill.bottom, lessThanOrEqualTo(rail.bottom));
-      expect(layersPanel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
-      expect(layersPanel.left, lessThan(44 + 8 + 160));
-      expect(layersPanel.top, closeTo(24 + 8 + 48 + 6, 0.5));
+      // Panneau Calques ancré en bas, en-tête replié visible en permanence,
+      // sans recouvrir la colonne d'outils de droite.
+      expect(layersPanel.left, closeTo(44 + 8, 0.5));
+      expect(layersPanel.width, closeTo(300, 0.5));
+      expect(layersPanel.bottom, closeTo(390 - 20 - 8, 0.5));
+      expect(layersPanel.top, closeTo(layersPanel.bottom - 54, 0.5));
 
-      // Réglages est une option de l'outil Photo : la sélection de Photo
-      // masque les calques et libère la gauche pour le panneau.
+      // Réglages est une option de l'outil Photo : son panneau s'ouvre dans
+      // la fenêtre flottante commune, au-dessus du canevas.
       await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-photo')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
@@ -106,14 +109,13 @@ void main() {
       await tester.pumpAndSettle();
 
       // La rangée d'options (Recadrage) est ancrée en bas de l'écran, dans
-      // les zones sûres. Les calques, réservés à l'outil Sélection de calque,
-      // disparaissent avec le Recadrage.
+      // les zones sûres ; l'en-tête Calques reste visible en bas à gauche.
       await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.byKey(const ValueKey('editor-layers-panel')), findsNothing);
+      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
       final row = tester.getRect(
         find.byKey(const ValueKey('editor-options-row')),
       );
@@ -125,6 +127,7 @@ void main() {
       );
       expect(row.right, closeTo(844 - 44 - 8, 1));
       expect(row.left, closeTo(844 - 44 - 8 - 46, 1));
+      expect(layersPanel.right, lessThanOrEqualTo(row.left + 0.5));
       expect(row.top, closeTo(24 + 8 + 48 + 6, 1));
       expect(row.bottom, closeTo(390 - 20 - 8, 1));
       expect(pill.width, 46);

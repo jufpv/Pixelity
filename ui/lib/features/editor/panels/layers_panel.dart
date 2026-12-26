@@ -1,7 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/l10n.dart';
-import '../../../core/pill.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/catalog.dart' as catalog;
@@ -32,15 +30,11 @@ class LayersPanel extends StatefulWidget {
   const LayersPanel({
     super.key,
     required this.session,
-    this.onAddLayer,
     this.shrinkWrap = false,
     this.thumbnailDebounce = const Duration(milliseconds: 200),
   });
 
   final PixelitySession session;
-
-  /// Ouvre le choix du type de calque depuis le bouton « + » en tête de liste.
-  final VoidCallback? onAddLayer;
   final bool shrinkWrap;
   final Duration thumbnailDebounce;
 
@@ -53,7 +47,6 @@ class _LayersPanelState extends State<LayersPanel> {
     debounce: widget.thumbnailDebounce,
   );
   String _layoutSignature = '';
-  double _layersWidth = 72.0;
   Set<String> _highlightedIds = const {};
 
   @override
@@ -97,7 +90,6 @@ class _LayersPanelState extends State<LayersPanel> {
     final signature = buffer.toString();
     if (signature == _layoutSignature) return;
     _layoutSignature = signature;
-    _layersWidth = layersPanelWidth(layers);
     // La surbrillance blanche d'un groupe s'étend à tous ses descendants
     // (calques de profondeur supérieure qui le suivent dans la pile).
     final highlightedIds = <String>{...selectedIds};
@@ -127,16 +119,9 @@ class _LayersPanelState extends State<LayersPanel> {
 
     return ReorderableListView.builder(
       shrinkWrap: widget.shrinkWrap,
-      header: Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: _AddLayerTile(
-          width: _layersWidth - 8.0,
-          onTap: widget.onAddLayer,
-        ),
-      ),
       padding: EdgeInsets.symmetric(
-        vertical: widget.shrinkWrap ? 0 : 28,
-        horizontal: 4,
+        vertical: widget.shrinkWrap ? 0 : 10,
+        horizontal: 8,
       ),
       physics: widget.shrinkWrap
           ? const NeverScrollableScrollPhysics()
@@ -189,79 +174,6 @@ class _LayersPanelState extends State<LayersPanel> {
           ),
         );
       },
-    );
-  }
-}
-
-/// Grande tuile vide « + » en tête de la liste des calques.
-///
-/// Même style qu'un calque non sélectionné : fond gris de pilule, fine
-/// bordure blanchâtre et grand signe plus blanc, sans texte visible.
-class _AddLayerTile extends StatelessWidget {
-  const _AddLayerTile({required this.width, this.onTap});
-
-  /// Largeur des lignes de calques : le bouton d'ajout a exactement la même
-  /// largeur que la ligne la plus large du panneau.
-  final double width;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = AppStrings.of(context).t('newLayer');
-    final enabled = onTap != null;
-    return Padding(
-      key: const ValueKey('layer-add-item'),
-      padding: const EdgeInsets.only(bottom: 2),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final resolvedWidth =
-              constraints.hasBoundedWidth && constraints.maxWidth < width
-              ? constraints.maxWidth
-              : width;
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: SizedBox(
-              width: resolvedWidth,
-              child: Semantics(
-                button: true,
-                enabled: enabled,
-                label: label,
-                excludeSemantics: true,
-                child: Tooltip(
-                  message: label,
-                  child: GlassPanel(
-                    key: const ValueKey('layer-add-button-surface'),
-                    radius: 12,
-                    blur: Pal.pillBlur,
-                    tint: Pal.pillTint,
-                    grouped: true,
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        key: const ValueKey('layer-add-button'),
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: onTap,
-                        child: SizedBox(
-                          height: 52,
-                          child: Center(
-                            child: Icon(
-                              Icons.add_rounded,
-                              size: 34,
-                              color: enabled
-                                  ? Colors.white
-                                  : Colors.white.withValues(alpha: 0.45),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
     );
   }
 }
@@ -566,117 +478,171 @@ class _LayerTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: Colors.transparent,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Padding(
-          padding: EdgeInsets.only(left: layer.depth * 12.0, top: 2, bottom: 2),
-          child: GlassPanel(
-            key: ValueKey('layer-tile-${layer.id}'),
-            radius: 12,
-            blur: Pal.pillBlur,
-            grouped: true,
-            tint: selected
-                ? Colors.white.withValues(alpha: 0.35)
-                : Pal.pillTint,
-            child: Builder(
-              builder: (tileContext) => InkWell(
-                onTap: () => _handleTileTap(tileContext),
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  key: ValueKey('layer-content-${layer.id}'),
-                  padding: Pill.defaultPadding,
-                  child: Stack(
+    final kindLabel = _LayerTypeBadge._specFor(layer.kind).$2;
+    final customSubtitle = layer.subtitle?.trim();
+    final subtitle = (customSubtitle != null && customSubtitle.isNotEmpty)
+        ? customSubtitle
+        : kindLabel;
+    return Padding(
+      padding: EdgeInsets.only(left: layer.depth * 12.0, top: 3, bottom: 3),
+      child: GlassPanel(
+        key: ValueKey('layer-tile-${layer.id}'),
+        radius: 14,
+        // Seul le panneau de calques porte le flou d'arrière-plan ; les lignes
+        // sont de simples surfaces teintées pour éviter un double blur.
+        blurFactor: 0.0,
+        grouped: true,
+        tint: selected ? Colors.white.withValues(alpha: 0.35) : Pal.pillTint,
+        child: Builder(
+          builder: (tileContext) => InkWell(
+            onTap: () => _handleTileTap(tileContext),
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              key: ValueKey('layer-content-${layer.id}'),
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Opacity(
-                            opacity: layer.visible ? 1 : 0.4,
-                            child: _Thumbnail(
-                              layer: layer,
-                              cache: thumbnailCache,
-                            ),
-                          ),
-                          if (layer.hasMask) ...[
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.masks,
-                              size: 12,
-                              color: Pal.textDim,
-                            ),
-                          ],
-                          if (layer.styles != null) ...[
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.auto_awesome,
-                              size: 12,
-                              color: Pal.accent,
-                            ),
-                          ],
-                          if (layer.effects.isNotEmpty) ...[
-                            const SizedBox(width: 4),
-                            Tooltip(
-                              message:
-                                  '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
-                              child: Row(
-                                key: ValueKey('layer-effects-${layer.id}'),
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.auto_awesome_outlined,
-                                    size: 11,
-                                    color: Pal.accent,
-                                  ),
-                                  const SizedBox(width: 1),
-                                  Text(
-                                    '${layer.effects.length}',
-                                    style: const TextStyle(
-                                      fontSize: 9.5,
-                                      color: Pal.accent,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                          if (layer.locked) ...[
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.lock_outline,
-                              size: 12,
-                              color: Pal.warn,
-                            ),
-                          ],
-                          if (layer.isGroup)
-                            InkWell(
-                              onTap: () =>
-                                  session.toggleLayerExpanded(layer.id),
-                              borderRadius: BorderRadius.circular(12),
-                              child: SizedBox(
-                                width: 20,
-                                height: 34,
-                                child: Icon(
-                                  layer.expanded
-                                      ? Icons.expand_more
-                                      : Icons.chevron_right,
-                                  size: 15,
-                                  color: Pal.textDim,
-                                ),
-                              ),
-                            ),
-                        ],
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: Pal.surface.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Pal.glassBorder),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Opacity(
+                          opacity: layer.visible ? 1 : 0.4,
+                          child: _Thumbnail(layer: layer, cache: thumbnailCache),
+                        ),
                       ),
                       Positioned(
-                        left: 0,
-                        top: 0,
+                        left: -3,
+                        top: -3,
                         child: _LayerTypeBadge(layer: layer),
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                layer.name,
+                                key: ValueKey('layer-name-${layer.id}'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: layer.visible
+                                      ? Pal.text
+                                      : Pal.textDim,
+                                ),
+                              ),
+                            ),
+                            if (layer.isGroup)
+                              InkWell(
+                                key: ValueKey('layer-group-toggle-${layer.id}'),
+                                onTap: () =>
+                                    session.toggleLayerExpanded(layer.id),
+                                borderRadius: BorderRadius.circular(10),
+                                child: SizedBox(
+                                  width: 20,
+                                  height: 24,
+                                  child: Icon(
+                                    layer.expanded
+                                        ? Icons.expand_more
+                                        : Icons.chevron_right,
+                                    size: 16,
+                                    color: Pal.textDim,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            if (layer.hasMask) ...[
+                              const Icon(
+                                Icons.masks,
+                                size: 11,
+                                color: Pal.textDim,
+                              ),
+                              const SizedBox(width: 3),
+                            ],
+                            if (layer.styles != null) ...[
+                              const Icon(
+                                Icons.auto_awesome,
+                                size: 11,
+                                color: Pal.accent,
+                              ),
+                              const SizedBox(width: 3),
+                            ],
+                            if (layer.effects.isNotEmpty) ...[
+                              Tooltip(
+                                message:
+                                    '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
+                                child: Row(
+                                  key: ValueKey('layer-effects-${layer.id}'),
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.auto_awesome_outlined,
+                                      size: 10,
+                                      color: Pal.accent,
+                                    ),
+                                    const SizedBox(width: 1),
+                                    Text(
+                                      '${layer.effects.length}',
+                                      style: const TextStyle(
+                                        fontSize: 9.5,
+                                        color: Pal.accent,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Expanded(
+                              child: Text(
+                                subtitle,
+                                key: ValueKey('layer-subtitle-${layer.id}'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  color: Pal.textFaint,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (layer.locked) ...[
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.lock_outline,
+                      size: 13,
+                      color: Pal.warn,
+                    ),
+                  ],
+                  const SizedBox(width: 6),
+                  _LayerVisibilityToggle(layer: layer, session: session),
+                ],
               ),
             ),
           ),
@@ -686,7 +652,7 @@ class _LayerTile extends StatelessWidget {
   }
 }
 
-/// Petit repère de type de calque affiché en haut à gauche de chaque ligne.
+/// Petit repère de type de calque affiché en haut à gauche de la vignette.
 class _LayerTypeBadge extends StatelessWidget {
   const _LayerTypeBadge({required this.layer});
 
@@ -710,15 +676,15 @@ class _LayerTypeBadge extends StatelessWidget {
         excludeSemantics: true,
         child: Container(
           key: ValueKey('layer-type-icon-${layer.id}'),
-          width: 18,
-          height: 18,
+          width: 16,
+          height: 16,
           decoration: BoxDecoration(
-            color: Pal.bg.withValues(alpha: 0.78),
-            borderRadius: BorderRadius.circular(6),
+            color: Pal.bg.withValues(alpha: 0.86),
+            borderRadius: BorderRadius.circular(5),
             border: Border.all(color: Pal.glassBorder),
           ),
           alignment: Alignment.center,
-          child: Icon(icon, size: 11, color: Colors.white),
+          child: Icon(icon, size: 10, color: Colors.white),
         ),
       ),
     );
@@ -733,13 +699,10 @@ class _Thumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Le contenu de la vignette est affiché directement dans la pilule du
-    // calque : celle-ci porte déjà le flou, la bordure et le rayon. Pas de
-    // cadre intérieur imbriqué qui créerait une double bordure.
     return SizedBox(
       key: ValueKey('layer-thumbnail-${layer.id}'),
-      width: 68,
-      height: 68,
+      width: 44,
+      height: 44,
       child: ListenableBuilder(
         listenable: cache,
         builder: (context, _) {
@@ -754,10 +717,60 @@ class _Thumbnail extends StatelessWidget {
             );
           }
           // Tant qu'aucune vignette n'est disponible (calque vide, réglage
-          // sans pixels ou chargement en cours), la case reste transparente :
-          // pas de carré coloré factice.
+          // sans pixels ou chargement en cours), la case reste transparente.
           return const SizedBox.expand();
         },
+      ),
+    );
+  }
+}
+
+/// Interrupteur compact de visibilité d'un calque, façon panneau de calques.
+class _LayerVisibilityToggle extends StatelessWidget {
+  const _LayerVisibilityToggle({required this.layer, required this.session});
+
+  final PixelityLayer layer;
+  final PixelitySession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = layer.visible;
+    final label = visible ? 'Masquer' : 'Afficher';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        toggled: visible,
+        label: '$label ${layer.name}',
+        excludeSemantics: true,
+        child: GestureDetector(
+          key: ValueKey('layer-visibility-${layer.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => session.toggleLayerVisibility(layer.id),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            width: 38,
+            height: 22,
+            padding: const EdgeInsets.all(2),
+            alignment: visible ? Alignment.centerRight : Alignment.centerLeft,
+            decoration: BoxDecoration(
+              color: visible ? Pal.accent : Pal.surfaceHigh,
+              borderRadius: BorderRadius.circular(Radii.pill),
+              border: Border.all(
+                color: visible ? Pal.accent : Pal.border,
+              ),
+            ),
+            child: Container(
+              width: 16,
+              height: 16,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: visible ? Colors.white : Pal.textDim,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

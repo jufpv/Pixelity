@@ -451,7 +451,7 @@ void main() {
 
   group('Éditeur — import de fichier dans le document', () {
     Future<void> openAddLayerMenu(WidgetTester tester) async {
-      await tester.tap(find.byKey(const ValueKey('layer-add-button')));
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-add')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('add-layer-type-dialog')),
@@ -493,6 +493,9 @@ void main() {
         expect(session.layers.first.kind, LayerKind.raster);
         expect(session.layers.first.name, 'photo');
         expect(find.textContaining('photo.png importé'), findsOneWidget);
+        // Laisse le toast d'import se retirer avant le second appui sur « + ».
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
 
         fake.picked = PickedDocument(
           name: 'logo.svg',

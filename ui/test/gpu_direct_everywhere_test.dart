@@ -1022,10 +1022,9 @@ void main() {
         findsNothing,
       );
 
-      // Les calques ne s'affichent que lorsque l'outil Sélection de calque
-      // est actif.
-      session.selectTool('layerSelect');
-      await _pumpDirect(tester);
+      // Le panneau Calques s'ouvre depuis son en-tête permanent en bas.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await _pumpDirect(tester, frames: 20);
       expect(find.byType(LayersPanel), findsOneWidget);
       final beforeVisibility = session.presented.length;
       final titleTile = find.byKey(const ValueKey('layer-tile-l-title'));

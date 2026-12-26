@@ -28,14 +28,12 @@ void main() {
 
     expect(find.byType(EditorScreen), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
-    expect(find.byKey(const ValueKey('editor-layers-panel')), findsNothing);
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('rail-tool-layerSelect')),
-    );
+    // L'en-tête du panneau Calques est toujours visible en bas de l'écran.
+    expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+    expect(find.byKey(const ValueKey('layers-bottom-body')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('editor-layers-panel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('layers-bottom-body')), findsOneWidget);
   });
 
   testWidgets('le dialogue de nouveau document expose les presets', (

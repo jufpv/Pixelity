@@ -43,6 +43,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.pumpAndSettle();
 
       expect(find.byType(BackdropGroup), findsOneWidget);
       final pillScopes = [
@@ -61,27 +63,54 @@ void main() {
         expect(identical(key, keys.first), isTrue);
       }
 
-      // Les lignes de calques (sélectionnée ou non) participent aussi au
-      // groupe partagé des pilules.
+      // Les lignes de calques ne portent aucun flou individuel : seul le
+      // panneau de calques applique le blur, avec le groupe partagé des
+      // pilules de l'UI.
       final layerTile = find.byKey(const ValueKey('layer-tile-l-bg'));
       expect(layerTile, findsOneWidget);
       final selectedTileGlass = tester.widget<GlassPanel>(layerTile);
       expect(selectedTileGlass.grouped, isTrue);
       expect(selectedTileGlass.tint, isNot(Pal.pillTint));
-      expect(selectedTileGlass.blur, Pal.pillBlur);
-      final layerRender = _backdropOf(tester, layerTile);
-      expect(layerRender.backdropKey, isNotNull);
-      expect(identical(layerRender.backdropKey, keys.first), isTrue);
+      expect(selectedTileGlass.blurFactor, 0.0);
+      expect(
+        find.descendant(of: layerTile, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
 
       final unselectedTile = find.byKey(const ValueKey('layer-tile-l-title'));
       expect(unselectedTile, findsOneWidget);
       final unselectedTileGlass = tester.widget<GlassPanel>(unselectedTile);
       expect(unselectedTileGlass.grouped, isTrue);
       expect(unselectedTileGlass.tint, Pal.pillTint);
-      expect(unselectedTileGlass.blur, Pal.pillBlur);
-      final unselectedLayerRender = _backdropOf(tester, unselectedTile);
-      expect(unselectedLayerRender.backdropKey, isNotNull);
-      expect(identical(unselectedLayerRender.backdropKey, keys.first), isTrue);
+      expect(unselectedTileGlass.blurFactor, 0.0);
+      expect(
+        find.descendant(
+          of: unselectedTile,
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+
+      final layersPanel = find.byKey(const ValueKey('layers-bottom-panel'));
+      final panelGlass = tester.widget<GlassPanel>(layersPanel);
+      expect(panelGlass.grouped, isTrue);
+      expect(panelGlass.blur, Pal.pillBlur);
+      expect(panelGlass.tint, Pal.pillTint);
+      expect(panelGlass.blurFactor, 1.0);
+      final panelBackdrops = find.descendant(
+        of: layersPanel,
+        matching: find.byType(BackdropFilter),
+      );
+      expect(
+        panelBackdrops,
+        findsOneWidget,
+        reason: 'un seul BackdropFilter, porté par le panneau',
+      );
+      final panelRender = tester.renderObject<RenderBackdropFilter>(
+        panelBackdrops,
+      );
+      expect(panelRender.backdropKey, isNotNull);
+      expect(identical(panelRender.backdropKey, keys.first), isTrue);
 
       // Les panneaux Photo (Effets, Styles, Automatique, Réglages) sont des
       // fenêtres flottantes opaques comme la couleur et le type de pinceau ;

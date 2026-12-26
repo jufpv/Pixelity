@@ -19,7 +19,7 @@ import 'canvas_view.dart';
 import 'canvas_zoom.dart';
 import 'export_sheet.dart';
 import 'editor_panel_window.dart';
-import 'panels/layers_panel.dart';
+import 'layers_bottom_panel.dart';
 import 'sidebar_groups.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_tool_pill.dart';
@@ -90,7 +90,6 @@ class _EditorScreenState extends State<EditorScreen> {
   /// du bas). Les réglages de panneau et les valeurs de contrôles n'en font
   /// pas partie : seuls les sous-arbres concernés écoutent la session.
   late final SessionValueNotifier<_EditorShellState> _shellState;
-  double _layersWidth = 72.0;
 
   /// Clé partagée par toutes les surfaces en verre de l'éditeur (y compris
   /// les popups des pilules du bas rendues via `OverlayPortal`).
@@ -103,7 +102,6 @@ class _EditorScreenState extends State<EditorScreen> {
       session: widget.session,
       select: _computeShellState,
     )..addListener(_onShellStateChanged);
-    _layersWidth = layersPanelWidth(widget.session.layers);
     _lastActiveToolId = widget.session.activeToolId;
     _canvasReady.addListener(_onCanvasReadyChanged);
     final loadCanvas =
@@ -145,7 +143,6 @@ class _EditorScreenState extends State<EditorScreen> {
       _shellState.updateSession(widget.session);
       _optionsExpanded = false;
       _lastActiveToolId = widget.session.activeToolId;
-      _layersWidth = layersPanelWidth(widget.session.layers);
     }
   }
 
@@ -222,7 +219,6 @@ class _EditorScreenState extends State<EditorScreen> {
       _lastActiveToolId = activeToolId;
       _optionsExpanded = _toolShowsOptions(activeToolId);
     }
-    _layersWidth = layersPanelWidth(session.layers);
     setState(() {});
   }
 
@@ -419,19 +415,20 @@ class _EditorScreenState extends State<EditorScreen> {
       undoPillLeft - 6.0 - filePillLeft,
     );
     final showFileDetails = filePillAvailableWidth >= _filePillMinExpandedWidth;
-    // Zone de calques à gauche : sa largeur s'adapte aux lignes de calques,
-    // sans dépasser l'espace utile de l'écran.
+    // Panneau Calques ancré en bas : pleine largeur utile sur téléphone en
+    // portrait, colonne dédiée moins large à gauche dès que l'écran est large
+    // (paysage, tablette, desktop).
+    final wideLayersPanel = screenSize.width >= 700;
+    final layersPanelRightGap = wideLayersPanel
+        ? 8.0 + safeRight
+        : 8.0 + safeRight + _railColumnWidth + 6.0;
     final availableLayersWidth = math.max(
-      72.0,
-      screenSize.width -
-          safeLeft -
-          safeRight -
-          8.0 -
-          8.0 -
-          _railColumnWidth -
-          8.0,
+      240.0,
+      screenSize.width - safeLeft - layersPanelRightGap - 8.0,
     );
-    final layersSidebarWidth = math.min(_layersWidth, availableLayersWidth);
+    final layersBottomPanelWidth = wideLayersPanel
+        ? math.min(300.0, availableLayersWidth)
+        : availableLayersWidth;
     final hasBottomPill =
         usesBottomToolPill(
           session.activeToolId,
@@ -466,7 +463,6 @@ class _EditorScreenState extends State<EditorScreen> {
                   (hasBottomPill || !_toolHasOptions(session.activeToolId))
               ? null
               : _panel);
-    final showLayersPanel = session.activeToolId == catalog.layerSelectToolId;
     final bottomInset = 8.0 + navBottom;
     final toolRight = 8.0 + safeRight;
 
@@ -644,41 +640,14 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
           ),
           Positioned(
+            key: const ValueKey('editor-layers-panel'),
             left: 8.0 + safeLeft,
-            top: panelTop,
+            right: wideLayersPanel ? null : layersPanelRightGap,
             bottom: bottomInset,
-            width: layersSidebarWidth,
-            child: AnimatedSwitcher(
-              duration: _dockAnimationDuration,
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              transitionBuilder: (child, animation) {
-                final isLayers =
-                    child.key == const ValueKey('editor-layers-panel');
-                final begin = isLayers ? const Offset(-1, 0) : Offset.zero;
-                return FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: begin,
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
-                  ),
-                );
-              },
-              child: showLayersPanel
-                  ? KeyedSubtree(
-                      key: const ValueKey('editor-layers-panel'),
-                      child: LayersSidebar(
-                        session: session,
-                        onAddLayer: _addLayerWithTypeChoice,
-                      ),
-                    )
-                  : const KeyedSubtree(
-                      key: ValueKey('editor-layers-panel-hidden'),
-                      child: SizedBox.shrink(),
-                    ),
+            width: wideLayersPanel ? layersBottomPanelWidth : null,
+            child: LayersBottomPanel(
+              session: session,
+              onAddLayer: _addLayerWithTypeChoice,
             ),
           ),
           Positioned(

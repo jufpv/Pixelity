@@ -40,8 +40,8 @@ void main() {
     expect(find.byTooltip('Descendre'), findsNothing);
     expect(find.byIcon(Icons.arrow_upward), findsNothing);
     expect(find.byIcon(Icons.arrow_downward), findsNothing);
-    // Masque et verrouillage restent dans le menu contextuel ; l'ajout de
-    // calque vit dans la grande tuile « + » en tête de liste.
+    // Masque et verrouillage restent dans le menu contextuel ; le « + »
+    // d'ajout vit dans l'en-tête du panneau bas, plus dans la liste.
     expect(find.byTooltip('Ajouter un masque'), findsNothing);
     expect(find.byTooltip('Verrouiller'), findsNothing);
     expect(
@@ -49,14 +49,14 @@ void main() {
         of: find.byType(LayersPanel),
         matching: find.byTooltip('Nouveau calque'),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.descendant(
         of: find.byType(LayersPanel),
         matching: find.byKey(const ValueKey('layer-add-button')),
       ),
-      findsOneWidget,
+      findsNothing,
     );
 
     // La barre du haut du panneau Calques a été supprimée.
@@ -154,189 +154,154 @@ void main() {
     },
   );
 
-  testWidgets('les calques vivent dans une zone scrollable large à gauche', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 900);
-    addTearDown(tester.view.reset);
+  testWidgets(
+    'les calques sont déployés dans le panneau bas dédié sur grand écran',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
 
-    final session = MockSession();
-    addTearDown(session.dispose);
-    session.selectTool('layerSelect');
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectTool('layerSelect');
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: EditorScreen(session: session),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byType(LayersPanel), findsOneWidget);
-
-    final layersZone = find.byKey(const ValueKey('editor-layers-panel'));
-    final rect = tester.getRect(layersZone);
-    expect(rect.left, closeTo(8, 0.5));
-    // La zone s'adapte à la largeur des lignes compactes.
-    expect(rect.width, greaterThan(46));
-    expect(rect.width, lessThan(160));
-    // Les calques commencent sous le header ; le dock d'outils est à droite.
-    expect(rect.top, 62);
-    expect(rect.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
-    // Défilement borné et aucun ShaderMask ancêtre qui casserait le
-    // BackdropFilter des lignes.
-    expect(
-      find.ancestor(
-        of: find.descendant(
-          of: layersZone,
-          matching: find.byType(BackdropFilter),
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
         ),
-        matching: find.byType(ShaderMask),
-      ),
-      findsNothing,
-    );
-    // Aucun fond de zone : seules les lignes de calques sont des pilules.
-    final rowGlass = tester.widgetList<GlassPanel>(
-      find.descendant(of: layersZone, matching: find.byType(GlassPanel)),
-    );
-    expect(rowGlass, isNotEmpty);
-    for (final glass in rowGlass) {
-      expect(glass.radius, 12);
-      expect(glass.blur, Pal.pillBlur);
-    }
-    final scroll = tester.widget<SingleChildScrollView>(
-      find.descendant(
-        of: layersZone,
-        matching: find.byType(SingleChildScrollView),
-      ),
-    );
-    expect(scroll.physics, isA<ClampingScrollPhysics>());
+      );
+      await tester.pumpAndSettle();
 
-    // La pilule d'en-tête Calques a disparu : l'ajout se fait par la grande
-    // tuile « + » en tête de la liste des calques.
-    expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
-    final addLayerButton = find.byKey(const ValueKey('layer-add-button'));
-    expect(addLayerButton, findsOneWidget);
-    expect(
-      find.descendant(of: layersZone, matching: addLayerButton),
-      findsOneWidget,
-    );
-    final addLayerRect = tester.getRect(
-      find.byKey(const ValueKey('layer-add-item')),
-    );
-    final firstLayerRect = tester.getRect(
-      find.byKey(const ValueKey('layer-tile-l-title')),
-    );
-    expect(addLayerRect.top, lessThan(firstLayerRect.top));
-    expect(
-      tester.getRect(addLayerButton).left,
-      closeTo(firstLayerRect.left, 1),
-    );
+      // L'en-tête est visible en bas à gauche ; le corps se déploie au clic.
+      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+      expect(find.byType(LayersPanel), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LayersPanel), findsOneWidget);
 
-    // La flèche de déroulage d'un groupe est à droite de sa vignette.
-    final groupTile = find.byKey(const ValueKey('layer-tile-l-group'));
-    final groupArrow = find.descendant(
-      of: groupTile,
-      matching: find.byIcon(Icons.expand_more),
-    );
-    expect(groupArrow, findsOneWidget);
-    expect(
-      tester.getCenter(groupArrow).dx,
-      greaterThan(
-        tester
-            .getCenter(find.byKey(const ValueKey('layer-thumbnail-l-group')))
-            .dx,
-      ),
-    );
+      final layersZone = find.byKey(const ValueKey('layers-bottom-panel'));
+      final rect = tester.getRect(layersZone);
+      expect(rect.left, closeTo(8, 0.5));
+      expect(rect.width, closeTo(300, 0.5));
+      expect(rect.bottom, closeTo(900 - 8, 0.5));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('layers-bottom-body')),
+          matching: find.byType(LayersPanel),
+        ),
+        findsOneWidget,
+      );
+      // Aucun ShaderMask ancêtre ne casse le BackdropFilter des lignes.
+      expect(
+        find.ancestor(
+          of: find.descendant(
+            of: layersZone,
+            matching: find.byType(BackdropFilter),
+          ),
+          matching: find.byType(ShaderMask),
+        ),
+        findsNothing,
+      );
+      final rowGlass = tester.widgetList<GlassPanel>(
+        find.descendant(of: layersZone, matching: find.byType(GlassPanel)),
+      );
+      expect(rowGlass, isNotEmpty);
+      for (final glass in rowGlass) {
+        if (glass.radius == 12) {
+          expect(glass.blur, Pal.pillBlur);
+        }
+      }
 
-    // Les lignes sont compactes, sans nom ni sous-titre, et en style pilule.
-    final titleTile = find.byKey(const ValueKey('layer-tile-l-title'));
-    final bgTile = find.byKey(const ValueKey('layer-tile-l-bg'));
-    expect(tester.getSize(titleTile).width, lessThan(200));
-    expect(
-      tester.getSize(find.byKey(const ValueKey('layer-thumbnail-l-title'))),
-      const Size(68, 68),
-    );
-    expect(
-      find.descendant(of: layersZone, matching: find.text('Titre')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: layersZone, matching: find.text('Archivo · 96 px')),
-      findsNothing,
-    );
-    final selectedGlass = tester.widget<GlassPanel>(titleTile);
-    final normalGlass = tester.widget<GlassPanel>(bgTile);
-    expect(selectedGlass.tint, isNotNull);
-    expect(selectedGlass.tint!.a, closeTo(0.35, 0.01));
-    expect(selectedGlass.tint!.r, 1);
-    expect(selectedGlass.tint!.g, 1);
-    expect(selectedGlass.tint!.b, 1);
-    expect(selectedGlass.borderColor, isNull);
-    // Les calques non sélectionnés reprennent la teinte grise des pilules.
-    expect(normalGlass.tint, Pal.pillTint);
-    expect(normalGlass.borderColor, isNull);
-    // Le fond explicitement teinté est bien peint (sans gradient qui
-    // l'écraserait) pour la ligne sélectionnée.
-    final selectedBackground = find.descendant(
-      of: titleTile,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is DecoratedBox &&
-            widget.decoration is BoxDecoration &&
-            (widget.decoration as BoxDecoration).gradient == null &&
-            (widget.decoration as BoxDecoration).color ==
-                Colors.white.withValues(alpha: 0.35),
-      ),
-    );
-    expect(selectedBackground, findsOneWidget);
-    final content = tester.widget<Padding>(
-      find.byKey(const ValueKey('layer-content-l-title')),
-    );
-    final padding = content.padding as EdgeInsets;
-    expect(padding.left, padding.right);
+      expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
+      expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
+      final addLayerButton = find.byKey(const ValueKey('layers-bottom-add'));
+      expect(addLayerButton, findsOneWidget);
+      expect(
+        find.descendant(of: layersZone, matching: addLayerButton),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(LayersPanel),
+          matching: find.byKey(const ValueKey('layer-add-button')),
+        ),
+        findsNothing,
+      );
 
-    // Avec peu de calques, le bloc (tuile d'ajout comprise) est centré
-    // verticalement dans la zone.
-    final lastRow = tester.getRect(
-      find.byKey(const ValueKey('layer-tile-l-cutout')),
-    );
-    expect((addLayerRect.top + lastRow.bottom) / 2, closeTo(rect.center.dy, 2));
+      // La flèche de déroulage d'un groupe est à droite de sa vignette.
+      final groupTile = find.byKey(const ValueKey('layer-tile-l-group'));
+      final groupArrow = find.descendant(
+        of: groupTile,
+        matching: find.byIcon(Icons.expand_more),
+      );
+      expect(groupArrow, findsOneWidget);
+      expect(
+        tester.getCenter(groupArrow).dx,
+        greaterThan(
+          tester
+              .getCenter(find.byKey(const ValueKey('layer-thumbnail-l-group')))
+              .dx,
+        ),
+      );
 
-    final layerCount = session.layers.length;
-    await tester.tap(addLayerButton);
-    await tester.pumpAndSettle();
-    // Le « + » demande d'abord le type parmi Pixel, Vecteur et Texte.
-    expect(find.byKey(const ValueKey('add-layer-type-dialog')), findsOneWidget);
-    for (final key in const [
-      'add-layer-type-pixel',
-      'add-layer-type-vector',
-      'add-layer-type-text',
-      'add-layer-type-divider',
-      'add-layer-type-import',
-    ]) {
-      expect(find.byKey(ValueKey(key)), findsOneWidget);
-    }
-    expect(find.text('Importer'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('add-layer-type-pixel')));
-    await tester.pumpAndSettle();
-    expect(session.layers.length, layerCount + 1);
-    expect(session.layers.first.kind, LayerKind.raster);
+      // Les lignes suivent la structure du panneau de calques : vignette,
+      // nom + sous-titre et interrupteur de visibilité, sur toute la largeur.
+      final titleTile = find.byKey(const ValueKey('layer-tile-l-title'));
+      final bgTile = find.byKey(const ValueKey('layer-tile-l-bg'));
+      expect(tester.getSize(titleTile).width, closeTo(284, 1));
+      expect(
+        tester.getSize(find.byKey(const ValueKey('layer-thumbnail-l-title'))),
+        const Size(44, 44),
+      );
+      expect(
+        find.descendant(of: layersZone, matching: find.text('Titre')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('layer-visibility-l-title')),
+        findsOneWidget,
+      );
+      final selectedGlass = tester.widget<GlassPanel>(titleTile);
+      final normalGlass = tester.widget<GlassPanel>(bgTile);
+      expect(selectedGlass.tint!.a, closeTo(0.35, 0.01));
+      expect(normalGlass.tint, Pal.pillTint);
 
-    await tester.tap(addLayerButton);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('add-layer-type-vector')));
-    await tester.pumpAndSettle();
-    expect(session.layers.first.kind, LayerKind.vector);
+      final layerCount = session.layers.length;
+      await tester.tap(addLayerButton);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('add-layer-type-dialog')),
+        findsOneWidget,
+      );
+      for (final key in const [
+        'add-layer-type-pixel',
+        'add-layer-type-vector',
+        'add-layer-type-text',
+        'add-layer-type-divider',
+        'add-layer-type-import',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget);
+      }
+      expect(find.text('Importer'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('add-layer-type-pixel')));
+      await tester.pumpAndSettle();
+      expect(session.layers.length, layerCount + 1);
+      expect(session.layers.first.kind, LayerKind.raster);
 
-    await tester.tap(addLayerButton);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('add-layer-type-text')));
-    await tester.pumpAndSettle();
-    expect(session.layers.first.kind, LayerKind.text);
-  });
+      await tester.tap(addLayerButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('add-layer-type-vector')));
+      await tester.pumpAndSettle();
+      expect(session.layers.first.kind, LayerKind.vector);
+
+      await tester.tap(addLayerButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('add-layer-type-text')));
+      await tester.pumpAndSettle();
+      expect(session.layers.first.kind, LayerKind.text);
+    },
+  );
   test(
     'glisser un calque dans un groupe et déplacer un groupe reste cohérent',
     () {
@@ -612,7 +577,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byTooltip('Masquer'), findsNothing);
+      expect(find.byTooltip('Masquer'), findsWidgets);
       await tester.tap(
         find.byKey(const ValueKey('layer-menu-action-visibility')),
       );

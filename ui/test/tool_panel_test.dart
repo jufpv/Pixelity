@@ -4,7 +4,6 @@ import 'package:pixelity/core/blender_select_icons.dart';
 import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/layer_select_icon.dart';
 import 'package:pixelity/core/theme.dart';
-import 'package:pixelity/core/widgets.dart';
 
 import 'support/mock_session.dart';
 
@@ -44,7 +43,7 @@ void main() {
     penShapeMode.value = false;
   });
 
-  testWidgets('les outils sont à droite en vertical et les calques à gauche', (
+  testWidgets('les outils sont à droite en vertical et les calques en bas à gauche', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -73,9 +72,12 @@ void main() {
     expect(rail.width, closeTo(46, 0.5));
     expect(rail.top, closeTo(62, 0.5));
     expect(rail.bottom, closeTo(900 - 8, 0.5));
+    // Sur grand écran, le panneau Calques est une colonne ancrée en bas à
+    // gauche, en-tête replié visible en permanence.
     expect(layers.left, closeTo(8, 0.5));
-    expect(layers.top, closeTo(62, 0.5));
-    expect(layers.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
+    expect(layers.width, closeTo(300, 0.5));
+    expect(layers.bottom, closeTo(900 - 8, 0.5));
+    expect(layers.top, closeTo(layers.bottom - 54, 0.5));
     // La pilule d'en-tête Calques et son ajout ont été retirés.
     expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
     expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
@@ -167,7 +169,8 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
-    expect(find.byKey(const ValueKey('editor-layers-panel')), findsNothing);
+    expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+    expect(find.byKey(const ValueKey('layers-bottom-body')), findsNothing);
     expect(find.byKey(const ValueKey('rail-pill-colors')), findsNothing);
     // Toutes les pilules ont la même largeur (celle du rail).
     final drawingSize = tester.getSize(
@@ -1813,7 +1816,7 @@ void main() {
     },
   );
   testWidgets(
-    'les calques ne s\'affichent que pour l\'outil Sélection de calque',
+    'le panneau Calques se déploie depuis son en-tête permanent en bas',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -1831,42 +1834,29 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Aucun toggle Calques ni pilule d'ajout dans le header.
+      // L'en-tête du panneau Calques est visible en permanence ; le corps est
+      // replié par défaut.
       expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
       expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
+      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
       expect(find.byType(LayersPanel), findsNothing);
 
-      // La Sélection de calque affiche la liste à gauche et ses contrôles.
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('rail-tool-layerSelect')),
-      );
+      // Un appui sur l'en-tête déroule la liste des calques.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      final appearingRect = tester.getRect(
-        find.byKey(const ValueKey('editor-layers-panel')),
-      );
-      await tester.pumpAndSettle();
-      expect(session.activeToolId, catalog.layerSelectToolId);
       expect(find.byType(LayersPanel), findsOneWidget);
-      expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      final layersPanelRect = tester.getRect(
-        find.byKey(const ValueKey('editor-layers-panel')),
-      );
-      // Transition latérale depuis la gauche, comme les outils à droite.
-      expect(appearingRect.left, lessThan(layersPanelRect.left - 1));
 
-      // Le grand bouton « + » distinctif est en tête de la liste.
-      final addButton = find.byKey(const ValueKey('layer-add-button'));
+      // Le « + » d'ajout est dans l'en-tête permanent en bas ; la liste n'a
+      // plus de tuile d'ajout.
+      final addButton = find.byKey(const ValueKey('layers-bottom-add'));
       expect(addButton, findsOneWidget);
       expect(
         find.descendant(
           of: find.byType(LayersPanel),
-          matching: find.byTooltip('Nouveau calque'),
+          matching: find.byKey(const ValueKey('layer-add-button')),
         ),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(
@@ -1875,32 +1865,6 @@ void main() {
         ),
         findsOneWidget,
       );
-      final addRect = tester.getRect(addButton);
-      final firstLayerRect = tester.getRect(
-        find.byKey(const ValueKey('layer-tile-l-title')),
-      );
-      expect(addRect.top, lessThan(firstLayerRect.top));
-      expect(
-        addRect.width,
-        closeTo(layersPanelWidth(session.layers) - 8.0, 0.5),
-      );
-      expect(addRect.width, greaterThan(firstLayerRect.width));
-      expect(addRect.height, greaterThan(firstLayerRect.height * 0.6));
-      final addGlass = tester.widget<GlassPanel>(
-        find.byKey(const ValueKey('layer-add-button-surface')),
-      );
-      // Le « + » reprend le style standard d'un calque non sélectionné :
-      // fond gris de pilule, bordure fine par défaut, grand plus blanc.
-      expect(addGlass.tint, Pal.pillTint);
-      expect(addGlass.borderColor, isNull);
-      expect(addGlass.grouped, isTrue);
-      final addIcon = tester.widget<Icon>(
-        find.descendant(
-          of: addButton,
-          matching: find.byIcon(Icons.add_rounded),
-        ),
-      );
-      expect(addIcon.color, Colors.white);
 
       // Le « + » ouvre le choix du type et ajoute le calque.
       final layerCount = session.layers.length;
@@ -1915,34 +1879,19 @@ void main() {
       expect(session.layers.length, layerCount + 1);
       expect(session.layers.first.kind, LayerKind.vector);
 
-      // Quitter l'outil referme les calques ; le sélectionner les rouvre.
-      session.selectLayer('l-bg');
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      final disappearingRect = tester.getRect(
-        find.byKey(const ValueKey('editor-layers-panel')),
-      );
-      expect(disappearingRect.left, lessThan(layersPanelRect.left - 1));
+      // Un second appui sur l'en-tête replie le corps, sans faire disparaître
+      // l'en-tête.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsNothing);
+      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+
+      // L'en-tête reste présent quel que soit l'outil actif.
       await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'draw');
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(ToolSettingsPanel), findsNothing);
-
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
-      await tester.pumpAndSettle();
-      expect(session.activeToolId, catalog.layerSelectToolId);
-      expect(find.byType(LayersPanel), findsOneWidget);
+      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+      expect(find.byType(LayersPanel), findsNothing);
     },
   );
   testWidgets(

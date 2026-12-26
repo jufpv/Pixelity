@@ -261,22 +261,22 @@ void main() {
       // la déformation du quadrilatère.
       session.calls.clear();
       final cornerGesture = await tester.startGesture(
-        _docToScreen(const Offset(0, 900)),
+        _docToScreen(const Offset(900, 900)),
       );
-      await cornerGesture.moveBy(const Offset(45, -45));
+      await cornerGesture.moveBy(const Offset(-45, -45));
       await tester.pump();
       await cornerGesture.up();
       await tester.pumpAndSettle();
       expect(session.calls.first, 'begin:l-1');
       final cornerPoints = session.lastPoints!;
-      expect(cornerPoints[6].dx, greaterThan(20));
-      expect(cornerPoints[6].dy, lessThan(880));
+      expect(cornerPoints[8].dx, lessThan(880));
+      expect(cornerPoints[8].dy, lessThan(880));
       expect(cornerPoints[0], const Offset(0, 0));
       expect(cornerPoints[2], const Offset(900, 0));
-      expect(cornerPoints[8], const Offset(900, 900));
+      expect(cornerPoints[6], const Offset(0, 900));
       expect(
         cornerPoints[4].dx,
-        greaterThan(450),
+        lessThan(450),
         reason: 'le centre suit partiellement le coin déplacé',
       );
 
