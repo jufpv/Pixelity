@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pixelity — Layered image editing, on Android and macOS</title>
+  <meta name="description" content="Pixelity is a layered image editor for Android and macOS: non-destructive layers, real-time GPU rendering, advanced retouching and the native .pixelity format. Rust core, Flutter interface.">
+  <meta name="theme-color" content="#0b0d12">
+  <meta property="og:title" content="Pixelity — Layered image editor">
+  <meta property="og:description" content="Non-destructive layers, real-time GPU rendering and advanced retouching in an interface built for touch and stylus.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:image" content="assets/02-editeur-large.png">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237C5CFF'/%3E%3Cstop offset='1' stop-color='%233B8CFF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M16 7l8 4.5-8 4.5-8-4.5L16 7z' fill='%23fff'/%3E%3Cpath d='M8 16l8 4.5 8-4.5M8 20.5l8 4.5 8-4.5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="site-header" id="header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Pixelity — back to top">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <defs>
+            <linearGradient id="logo-grad-a" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#7C5CFF"/>
+              <stop offset="1" stop-color="#3B8CFF"/>
+            </linearGradient>
+          </defs>
+          <rect width="32" height="32" rx="9" fill="url(#logo-grad-a)"/>
+          <path d="M16 7l8 4.5-8 4.5-8-4.5L16 7z" fill="#fff"/>
+          <path d="M8 16l8 4.5 8-4.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+          <path d="M8 20.5l8 4.5 8-4.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>
+        </svg>
+        <span class="brand-name">Pixelity</span>
+      </a>
+
+      <nav class="nav" id="nav" aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#preview">Preview</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#roadmap">Roadmap</a>
+        <a class="btn btn-ghost btn-sm nav-github" href="https://github.com/jufpv/Pixelity" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.78 1.05.78 2.12 0 1.53-.01 2.76-.01 3.14 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+          GitHub
+        </a>
+      </nav>
+
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="nav" aria-label="Open menu">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <main id="content">
+    <!-- ============================== HERO ============================== -->
+    <section class="hero" id="top">
+      <div class="hero-bg" aria-hidden="true">
+        <div class="orb orb-a"></div>
+        <div class="orb orb-b"></div>
+        <div class="grid-overlay"></div>
+      </div>
+
+      <div class="container hero-inner">
+        <p class="eyebrow reveal">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          Layered image editor · Android &amp; macOS
+        </p>
+        <h1 class="reveal">
+          A complete image studio,<br>
+          <span class="grad-text">in your pocket.</span>
+        </h1>
+        <p class="lead reveal">
+          Pixelity brings together non-destructive layers, real-time GPU rendering and
+          advanced retouching tools in an interface built for touch and stylus.
+        </p>
+        <div class="hero-actions reveal">
+          <a class="btn btn-primary" href="#features">
+            Explore features
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </a>
+          <a class="btn btn-secondary" href="#preview">See the preview</a>
+        </div>
+        <ul class="hero-meta reveal" aria-label="Highlights">
+          <li>100% local</li>
+          <li>Rust core</li>
+          <li>Flutter UI</li>
+          <li>FR / EN</li>
+        </ul>
+
+        <div class="hero-visual reveal">
+          <div class="hero-glow" aria-hidden="true"></div>
+          <figure class="shot-frame">
+            <div class="shot-bar" aria-hidden="true">
+              <span></span><span></span><span></span>
+              <em>Painted Hills — 5472 × 2736 px · sRGB</em>
+            </div>
+            <img src="assets/02-editeur-large.png" width="1360" height="860" fetchpriority="high"
+                 alt="Pixelity editor on a large screen: full-bleed canvas with a painted landscape, floating glass layers panel and right-hand toolbar.">
+          </figure>
+
+          <div class="float-chip chip-a" aria-hidden="true">
+            <span class="chip-ico ico-violet">
+              <svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/></svg>
+            </span>
+            <span><strong>27</strong> blend modes</span>
+          </div>
+          <div class="float-chip chip-b" aria-hidden="true">
+            <span class="chip-ico ico-blue">
+              <svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+            </span>
+            <span><strong>wgpu</strong> real-time GPU</span>
+          </div>
+          <div class="float-chip chip-c" aria-hidden="true">
+            <span class="chip-ico ico-teal">
+              <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+            </span>
+            <span><strong>31</strong> non-destructive effects</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== STATS ============================== -->
+    <section class="stats" aria-label="Key figures">
+      <div class="container">
+        <dl class="stats-grid">
+          <div class="stat reveal">
+            <dt class="stat-label">Non-destructive effects</dt>
+            <dd class="stat-value"><span class="stat-num" data-count="31">31</span></dd>
+          </div>
+          <div class="stat reveal">
+            <dt class="stat-label">Blend modes</dt>
+            <dd class="stat-value"><span class="stat-num" data-count="27">27</span></dd>
+          </div>
+          <div class="stat reveal">
+            <dt class="stat-label">Color adjustments</dt>
+            <dd class="stat-value"><span class="stat-num" data-count="18">18</span></dd>
+          </div>
+          <div class="stat reveal">
+            <dt class="stat-label">Bundled OFL fonts</dt>
+            <dd class="stat-value"><span class="stat-num" data-count="20">20</span></dd>
+          </div>
+          <div class="stat reveal">
+            <dt class="stat-label">12 MP export (host measurement)</dt>
+            <dd class="stat-value"><span class="stat-num" data-count="186">186</span><span class="stat-unit">ms</span></dd>
+          </div>
+          <div class="stat reveal">
+            <dt class="stat-label">Local, no account</dt>
+            <dd class="stat-value"><span class="stat-num" data-count="100">100</span><span class="stat-unit">%</span></dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- ============================== FEATURES ============================== -->
+    <section class="section" id="features">
+      <div class="container">
+        <header class="section-head reveal">
+          <p class="section-eyebrow">Features</p>
+          <h2>Everything you need to create,<br>with no compromises.</h2>
+          <p class="section-lead">
+            Desktop-class tools, rethought for mobile. Every adjustment and every effect
+            stays editable — your original image is never overwritten.
+          </p>
+        </header>
+
+        <div class="features-grid">
+          <article class="feature-card reveal">
+            <span class="feature-ico ico-violet" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/></svg>
+            </span>
+            <h3>Non-destructive layers</h3>
+            <p>Raster layers, groups, bitmap and vector masks, clipping, layer styles
+              (strokes, shadows, glows, bevel) and 27 blend modes.</p>
+            <ul class="feature-tags">
+              <li>Masks</li><li>Clipping</li><li>Styles</li>
+            </ul>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-ico ico-blue" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+            </span>
+            <h3>Color under control</h3>
+            <p>Linear working space, ICC profiles (sRGB, Display P3, Adobe RGB), 18 adjustments,
+              curves, levels, adjustment layers, before/after and histogram.</p>
+            <ul class="feature-tags">
+              <li>ICC</li><li>Curves</li><li>Grading</li>
+            </ul>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-ico ico-teal" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.6 7.6"/><circle cx="11" cy="11" r="2"/></svg>
+            </span>
+            <h3>Vector &amp; text</h3>
+            <p>Pen tool, node editing, boolean operations, rich text, text on path and
+              20 bundled OFL fonts, ready to use.</p>
+            <ul class="feature-tags">
+              <li>Pen</li><li>Rich text</li><li>Booleans</li>
+            </ul>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-ico ico-amber" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+            </span>
+            <h3>Effects &amp; retouching</h3>
+            <p>31 stackable effects (blurs, distortions, stylization…), PatchMatch repair,
+              clone stamp, smudge, ×1.5 to ×4 super-resolution and background removal.</p>
+            <ul class="feature-tags">
+              <li>Effect stack</li><li>Repair</li><li>Auto</li>
+            </ul>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-ico ico-pink" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+            </span>
+            <h3>Real-time GPU rendering</h3>
+            <p><code>wgpu</code> engine enabled by default, zero-copy surface on Android and
+              automatic CPU fallback. The canvas follows your finger and stylus at 60 frames per second.</p>
+            <ul class="feature-tags">
+              <li>wgpu</li><li>Zero-copy</li><li>60 fps</li>
+            </ul>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-ico ico-green" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>
+            </span>
+            <h3>Formats &amp; interoperability</h3>
+            <p>Import JPEG, PNG, WebP, TIFF, HEIC, SVG and PSD; export PNG, JPEG, WebP, TIFF, SVG
+              and PSD; lossless native <code>.pixelity</code> format with autosave and recovery.</p>
+            <ul class="feature-tags">
+              <li>.pixelity</li><li>HEIC</li><li>PSD</li><li>SVG</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="extras reveal">
+          <span class="extras-label">Also included</span>
+          <ul class="extras-list">
+            <li>Automatic enhancement</li>
+            <li>Auto crop &amp; straighten</li>
+            <li>Stylus: pressure &amp; tilt</li>
+            <li>Floating glass panels</li>
+            <li>AA accessibility</li>
+            <li>Dark &amp; light theme</li>
+            <li>Unlimited history</li>
+            <li>Android sharing</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== SHOWCASE ============================== -->
+    <section class="section section-alt" id="preview">
+      <div class="container">
+        <header class="section-head reveal">
+          <p class="section-eyebrow">Preview</p>
+          <h2>An interface that fades<br>into the image.</h2>
+          <p class="section-lead">
+            A full-bleed canvas, a floating glass panel and a contextual toolbar.
+            Pick a view to explore it.
+          </p>
+        </header>
+
+        <div class="showcase reveal">
+          <div class="showcase-tabs" role="tablist" aria-label="Application views" aria-orientation="vertical">
+            <button class="tab is-active" type="button" role="tab" id="tab-home" aria-selected="true" aria-controls="panel-home" data-panel="panel-home">
+              <span class="tab-num">01</span>
+              <span class="tab-text"><strong>Home</strong><small>Recent documents, templates and import.</small></span>
+            </button>
+            <button class="tab" type="button" role="tab" id="tab-editor" aria-selected="false" aria-controls="panel-editor" data-panel="panel-editor" tabindex="-1">
+              <span class="tab-num">02</span>
+              <span class="tab-text"><strong>Full editor</strong><small>Full-bleed canvas and glass panel.</small></span>
+            </button>
+            <button class="tab" type="button" role="tab" id="tab-mobile" aria-selected="false" aria-controls="panel-mobile" data-panel="panel-mobile" tabindex="-1">
+              <span class="tab-num">03</span>
+              <span class="tab-text"><strong>Mobile editor</strong><small>Full power, with your finger or stylus.</small></span>
+            </button>
+            <button class="tab" type="button" role="tab" id="tab-adjustments" aria-selected="false" aria-controls="panel-adjustments" data-panel="panel-adjustments" tabindex="-1">
+              <span class="tab-num">04</span>
+              <span class="tab-text"><strong>Adjustments</strong><small>18 non-destructive adjustments.</small></span>
+            </button>
+            <button class="tab" type="button" role="tab" id="tab-effects" aria-selected="false" aria-controls="panel-effects" data-panel="panel-effects" tabindex="-1">
+              <span class="tab-num">05</span>
+              <span class="tab-text"><strong>Effects</strong><small>31 stackable effects, 9 categories.</small></span>
+            </button>
+            <button class="tab" type="button" role="tab" id="tab-color" aria-selected="false" aria-controls="panel-color" data-panel="panel-color" tabindex="-1">
+              <span class="tab-num">06</span>
+              <span class="tab-text"><strong>Color</strong><small>Color wheel, swatches and harmonies.</small></span>
+            </button>
+          </div>
+
+          <div class="showcase-stage">
+            <div class="panel is-active" id="panel-home" role="tabpanel" aria-labelledby="tab-home">
+              <img src="assets/01-accueil.png" width="430" height="900" loading="lazy"
+                   alt="Pixelity home screen on a phone: new document, recent documents and templates.">
+            </div>
+            <div class="panel" id="panel-editor" role="tabpanel" aria-labelledby="tab-editor" hidden>
+              <img src="assets/02-editeur-large.png" width="1360" height="860" loading="lazy"
+                   alt="Pixelity full editor: painted landscape on the canvas, floating layers panel and vertical toolbar.">
+            </div>
+            <div class="panel" id="panel-mobile" role="tabpanel" aria-labelledby="tab-mobile" hidden>
+              <img src="assets/03-editeur-phone.png" width="430" height="900" loading="lazy"
+                   alt="Pixelity editor on a phone with the Brush panel open: size, hardness, opacity, flow and blend modes.">
+            </div>
+            <div class="panel" id="panel-adjustments" role="tabpanel" aria-labelledby="tab-adjustments" hidden>
+              <img src="assets/04-reglages.png" width="430" height="900" loading="lazy"
+                   alt="Pixelity Adjustments panel: exposure, white balance, levels, curves, color grading and black & white.">
+            </div>
+            <div class="panel" id="panel-effects" role="tabpanel" aria-labelledby="tab-effects" hidden>
+              <img src="assets/05-effets.png" width="430" height="900" loading="lazy"
+                   alt="Pixelity effects browser: gaussian blur, motion blur, bokeh, twirl, ripple and many more.">
+            </div>
+            <div class="panel" id="panel-color" role="tabpanel" aria-labelledby="tab-color" hidden>
+              <img src="assets/06-couleur.png" width="430" height="900" loading="lazy"
+                   alt="Pixelity color picker: color wheel, RGB values, swatches and complementary harmonies.">
+            </div>
+            <p class="stage-hint" aria-hidden="true">Click the image to enlarge</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== ARCHITECTURE ============================== -->
+    <section class="section" id="architecture">
+      <div class="container">
+        <div class="arch-grid">
+          <div class="arch-copy reveal">
+            <p class="section-eyebrow">Under the hood</p>
+            <h2>A Rust core,<br>a Flutter interface.</h2>
+            <p class="section-lead">
+              Pixelity is built on a hexagonal architecture: the domain and rendering live
+              in Rust, while the Flutter interface computes no pixels. A single source of
+              truth, from phone to desktop.
+            </p>
+            <ul class="check-list">
+              <li>Pure domain, with no dependency on the OS, GPU or disk</li>
+              <li>Deterministic CPU rendering and <code>wgpu</code> GPU rendering share the same rules</li>
+              <li>Zero-copy surface on Android, automatic CPU fallback on host</li>
+              <li>Native <code>.pixelity</code> format: versioned ZIP, raw tiles, atomic writes</li>
+              <li>Typed FFI bridge, contract 0.7.0, tested on both Rust and Dart sides</li>
+            </ul>
+          </div>
+
+          <div class="pipeline reveal" aria-label="Pixelity rendering pipeline">
+            <div class="pipe-step">
+              <span class="pipe-ico ico-violet" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+              </span>
+              <div class="pipe-body">
+                <strong>Flutter interface</strong>
+                <span>No business logic, no pixels computed.</span>
+              </div>
+              <span class="pipe-tag">UI</span>
+            </div>
+            <div class="pipe-step">
+              <span class="pipe-ico ico-blue" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13 4l-2 16"/></svg>
+              </span>
+              <div class="pipe-body">
+                <strong>FFI bridge</strong>
+                <span>Typed commands and frames, contract 0.7.0.</span>
+              </div>
+              <span class="pipe-tag">FFI</span>
+            </div>
+            <div class="pipe-step">
+              <span class="pipe-ico ico-teal" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/></svg>
+              </span>
+              <div class="pipe-body">
+                <strong>Rust session &amp; domain</strong>
+                <span>Use cases, history, layers, adjustments, effects.</span>
+              </div>
+              <span class="pipe-tag">CORE</span>
+            </div>
+            <div class="pipe-step">
+              <span class="pipe-ico ico-amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+              </span>
+              <div class="pipe-body">
+                <strong>Adapters</strong>
+                <span>CPU / GPU rendering, codecs, ICC color, WAL journal.</span>
+              </div>
+              <span class="pipe-tag">IO · GPU</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="perf-grid">
+          <div class="perf-card reveal">
+            <p class="perf-value">29<span>ms</span></p>
+            <p class="perf-label">12 MP JPEG decode</p>
+          </div>
+          <div class="perf-card reveal">
+            <p class="perf-value">41<span>ms</span></p>
+            <p class="perf-label">Decode + tiles</p>
+          </div>
+          <div class="perf-card reveal">
+            <p class="perf-value">186<span>ms</span></p>
+            <p class="perf-label">12 MP export as JPEG q0.9</p>
+          </div>
+          <div class="perf-card reveal">
+            <p class="perf-value">191<span>ms</span></p>
+            <p class="perf-label">12 MP <code>.pixelity</code> write</p>
+          </div>
+        </div>
+        <p class="perf-note reveal">Host measurements on Apple M4, <code>--release</code> build — medians published in the repository's benchmark reports.</p>
+      </div>
+    </section>
+
+    <!-- ============================== ROADMAP ============================== -->
+    <section class="section section-alt" id="roadmap">
+      <div class="container">
+        <header class="section-head reveal">
+          <p class="section-eyebrow">Roadmap</p>
+          <h2>Built milestone after milestone.</h2>
+          <p class="section-lead">
+            The core, tools and formats are delivered and tested. GPU rendering and
+            Android polish are in progress; the macOS port comes next.
+          </p>
+        </header>
+
+        <ol class="roadmap">
+          <li class="milestone is-done reveal">
+            <span class="ms-num">M1</span>
+            <span class="ms-title">Complete interface <small>Flutter, local session</small></span>
+            <span class="ms-status">Done</span>
+          </li>
+          <li class="milestone is-done reveal">
+            <span class="ms-num">M2</span>
+            <span class="ms-title">Rust skeleton + FFI bridge</span>
+            <span class="ms-status">Done</span>
+          </li>
+          <li class="milestone is-done reveal">
+            <span class="ms-num">M3</span>
+            <span class="ms-title">Document, tiles, compositing, undo</span>
+            <span class="ms-status">Done</span>
+          </li>
+          <li class="milestone is-done reveal">
+            <span class="ms-num">M4</span>
+            <span class="ms-title">Core tools <small>selection, brush, crop</small></span>
+            <span class="ms-status">Done</span>
+          </li>
+          <li class="milestone is-done reveal">
+            <span class="ms-num">M5</span>
+            <span class="ms-title">Color and adjustments</span>
+            <span class="ms-status">Done</span>
+          </li>
+          <li class="milestone is-done reveal">
+            <span class="ms-num">M6</span>
+            <span class="ms-title">I/O and persistence <small>codecs, .pixelity, WAL</small></span>
+            <span class="ms-status">Done</span>
+          </li>
+          <li class="milestone is-done reveal">
+            <span class="ms-num">M7</span>
+            <span class="ms-title">Vector and text</span>
+            <span class="ms-status">Done</span>
+          </li>
+          <li class="milestone is-done reveal">
+            <span class="ms-num">M8</span>
+            <span class="ms-title">Effects, retouching and automation</span>
+            <span class="ms-status">Done</span>
+          </li>
+          <li class="milestone is-progress reveal">
+            <span class="ms-num">M9</span>
+            <span class="ms-title">GPU rendering, performance, accessibility <small>in progress</small></span>
+            <span class="ms-status">In progress</span>
+          </li>
+          <li class="milestone is-next reveal">
+            <span class="ms-num">M10</span>
+            <span class="ms-title">macOS port</span>
+            <span class="ms-status">Upcoming</span>
+          </li>
+          <li class="milestone is-later reveal">
+            <span class="ms-num">M11</span>
+            <span class="ms-title">Local AI <small>optional</small></span>
+            <span class="ms-status">Later</span>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ============================== CTA ============================== -->
+    <section class="section cta-section">
+      <div class="container">
+        <div class="cta-card reveal">
+          <div class="cta-glow" aria-hidden="true"></div>
+          <p class="section-eyebrow">Go further</p>
+          <h2>Want to see Pixelity in action?</h2>
+          <p>
+            Explore the source code, the hexagonal architecture, the benchmark reports
+            and the technical documentation on GitHub.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/jufpv/Pixelity" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.78 1.05.78 2.12 0 1.53-.01 2.76-.01 3.14 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+              View GitHub repository
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/jufpv/Pixelity/tree/main/docs" target="_blank" rel="noopener">
+              Read the documentation
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="Pixelity — back to top">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <defs>
+              <linearGradient id="logo-grad-b" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#7C5CFF"/>
+                <stop offset="1" stop-color="#3B8CFF"/>
+              </linearGradient>
+            </defs>
+            <rect width="32" height="32" rx="9" fill="url(#logo-grad-b)"/>
+            <path d="M16 7l8 4.5-8 4.5-8-4.5L16 7z" fill="#fff"/>
+            <path d="M8 16l8 4.5 8-4.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+            <path d="M8 20.5l8 4.5 8-4.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>
+          </svg>
+          <span class="brand-name">Pixelity</span>
+        </a>
+        <p>Layered image editor for Android and macOS.<br>Rust core, Flutter interface.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Footer links">
+        <a href="#features">Features</a>
+        <a href="#preview">Preview</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#roadmap">Roadmap</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/jufpv/Pixelity" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+    <div class="container footer-bottom">
+      <p>© 2026 Pixelity — Independent project.</p>
+      <p>Screenshots generated by the application's code.</p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox" aria-label="Enlarged preview">
+    <button class="lightbox-close" type="button" aria-label="Close preview">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <img src="" alt="">
+  </dialog>
+
+  <script src="script.js" defer></script>
+</body>
+</html>
