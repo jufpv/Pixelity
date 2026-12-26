@@ -43,7 +43,7 @@ fn assert_bounded(buffer: &[LinRgba]) {
 
 #[test]
 fn descripteurs_et_defauts_du_catalogue() {
-    assert_eq!(DESCRIPTORS.len(), 18);
+    assert_eq!(DESCRIPTORS.len(), 20);
     let sharpen = descriptor("sharpen").unwrap();
     let amount = sharpen.controls.iter().find(|c| c.id == "amount").unwrap();
     assert_eq!(amount.kind, ControlKind::Slider);
@@ -97,6 +97,8 @@ fn defauts_neutres_et_non_neutres() {
         "deband",
         "monochrome",
         "invert",
+        "posterize",
+        "threshold",
         "superResolution",
     ] {
         let op = resolve(id, &store);
@@ -530,6 +532,42 @@ fn inversion_alpha_et_modes() {
 }
 
 #[test]
+fn posterisation_et_seuil_psd() {
+    let mut store = ControlStore::new();
+    store.set_number("adj:test", "levels", 4.0);
+    let posterize = resolve("posterize", &store);
+    assert!(!posterize.is_neutral());
+    let source = LinRgba::from_straight(
+        srgb_to_linear(100.0 / 255.0),
+        srgb_to_linear(150.0 / 255.0),
+        srgb_to_linear(200.0 / 255.0),
+        1.0,
+    );
+    let out = posterize.apply_pixel(source);
+    let encoded = [
+        linear_to_srgb(out.r) * 255.0,
+        linear_to_srgb(out.g) * 255.0,
+        linear_to_srgb(out.b) * 255.0,
+    ];
+    assert!((encoded[0] - 85.0).abs() <= 1.0, "{encoded:?}");
+    assert!((encoded[1] - 170.0).abs() <= 1.0, "{encoded:?}");
+    assert!((encoded[2] - 255.0).abs() <= 1.0, "{encoded:?}");
+    store.set_number("adj:test", "levels", 255.0);
+    assert!(resolve("posterize", &store).is_neutral());
+
+    store = ControlStore::new();
+    store.set_number("adj:test", "threshold", 128.0);
+    let threshold = resolve("threshold", &store);
+    assert!(!threshold.is_neutral());
+    let white = threshold.apply_pixel(source);
+    assert!(white.r > 0.999 && white.g > 0.999 && white.b > 0.999);
+    assert!((white.a - 1.0).abs() < 1e-6);
+    store.set_number("adj:test", "threshold", 200.0);
+    let black = resolve("threshold", &store).apply_pixel(source);
+    assert!(black.r < 1e-6 && black.g < 1e-6 && black.b < 1e-6);
+}
+
+#[test]
 fn lut_correspondance_et_super_resolution() {
     let mut store = ControlStore::new();
     store.set_number("adj:test", "intensity", 0.3);
@@ -663,6 +701,8 @@ fn tampon_vide_et_un_pixel_tous_operateurs() {
         "monochrome",
         "colorReplace",
         "invert",
+        "posterize",
+        "threshold",
         "lut",
         "sharpen",
         "denoise",

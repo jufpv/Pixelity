@@ -60,7 +60,7 @@ void main() {
   setUp(AdjustmentClipboard.clear);
 
   testWidgets(
-    'le panneau Réglages expose l\'histogramme, les presets et les 18 réglages',
+    'le panneau Réglages expose l\'histogramme, les presets et les 20 réglages',
     (tester) async {
       final session = MockSession();
       addTearDown(session.dispose);
@@ -71,9 +71,9 @@ void main() {
         size: const Size(440, 1900),
       );
 
-      expect(catalog.adjustments, hasLength(18));
+      expect(catalog.adjustments, hasLength(20));
       expect(catalog.effects, hasLength(31));
-      expect(find.textContaining('18 disponibles'), findsOneWidget);
+      expect(find.textContaining('20 disponibles'), findsOneWidget);
       expect(find.byKey(const ValueKey('histogram-chart')), findsOneWidget);
       expect(find.byKey(const ValueKey('preset-chaud')), findsOneWidget);
       expect(find.byKey(const ValueKey('preset-cinema')), findsOneWidget);

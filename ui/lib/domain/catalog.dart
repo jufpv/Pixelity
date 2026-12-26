@@ -1394,6 +1394,40 @@ const List<AdjustmentSpec> adjustments = [
     ],
   ),
   AdjustmentSpec(
+    id: 'posterize',
+    name: 'Postérisation',
+    category: 'Couleur',
+    summary: 'Réduction du nombre de niveaux par canal',
+    controls: [
+      ControlSpec(
+        id: 'levels',
+        label: 'Niveaux',
+        kind: ControlKind.slider,
+        min: 2,
+        max: 255,
+        defaultValue: 4,
+        step: 1,
+      ),
+    ],
+  ),
+  AdjustmentSpec(
+    id: 'threshold',
+    name: 'Seuil',
+    category: 'Lumière et couleur',
+    summary: 'Binarisation selon la luminance',
+    controls: [
+      ControlSpec(
+        id: 'threshold',
+        label: 'Seuil',
+        kind: ControlKind.slider,
+        min: 1,
+        max: 255,
+        defaultValue: 128,
+        step: 1,
+      ),
+    ],
+  ),
+  AdjustmentSpec(
     id: 'lut',
     name: 'LUT',
     category: 'Couleur',

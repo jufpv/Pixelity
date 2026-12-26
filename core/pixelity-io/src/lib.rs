@@ -36,9 +36,10 @@ pub use pixelity::{
 };
 pub use psd::{
     blend_key_from_label, blend_label_from_key, has_psd_extension, import_psd, inspect_psd,
-    is_psd_bytes, psd_to_pixelity, read_psd, write_psd, PsdDocument, PsdFile, PsdImportIssue,
-    PsdImportOptions, PsdImportPolicy, PsdImportReport, PsdImportResult, PsdLayer, PsdLayerMask,
-    PsdResource, PsdSectionDivider, PSD_EXTENSION, PSD_MIME_TYPE, PSD_SIGNATURE,
+    is_psd_bytes, psd_to_pixelity, read_psd, write_psd, PsdDocument, PsdFile, PsdGradientColorStop,
+    PsdGradientFillData, PsdGradientInterpolation, PsdGradientKind, PsdGradientOpacityStop,
+    PsdImportIssue, PsdImportOptions, PsdImportPolicy, PsdImportReport, PsdImportResult, PsdLayer,
+    PsdLayerMask, PsdResource, PsdSectionDivider, PSD_EXTENSION, PSD_MIME_TYPE, PSD_SIGNATURE,
 };
 pub use recents::{load_recent_projects, save_recent_projects, MAX_RECENT_PROJECTS};
 pub use svg::{parse_svg, SvgImport, SvgLayer};

@@ -1,4 +1,4 @@
-//! Corpus couleur M5 : les 18 réglages du catalogue, références analytiques,
+//! Corpus couleur M5 : les 20 réglages du catalogue, références analytiques,
 //! cohérence multi-tuiles, profils et scénario canonique masqué.
 //!
 //! # Nature des validations (honnêteté méthodologique)
@@ -229,7 +229,7 @@ fn assert_linear_bounded(buffer: &[pixelity_core::LinRgba], context: &str) {
     }
 }
 
-// --- recettes des 18 réglages ----------------------------------------------
+// --- recettes des 20 réglages ----------------------------------------------
 
 const IDENTITY_DEFAULT_IDS: [&str; 3] = ["lut", "colorMatch", "superResolution"];
 const NEUTRAL_DEFAULT_IDS: [&str; 12] = [
@@ -323,6 +323,12 @@ fn configure_recipe(id: &str, controls: &mut ControlStore) {
         "invert" => {
             // Défauts : canal RVB, Normal, opacité 1.
         }
+        "posterize" => {
+            controls.set_number("adj:test", "levels", 6.0);
+        }
+        "threshold" => {
+            controls.set_number("adj:test", "threshold", 128.0);
+        }
         "lut" => {
             controls.set_number("adj:test", "intensity", 0.40);
             controls.set_choice("adj:test", "interpolation", "Tétraédrique");
@@ -362,11 +368,11 @@ fn recipe_op(id: &str) -> AdjustmentOp {
     })
 }
 
-// --- 1. couverture des 18 réglages -----------------------------------------
+// --- 1. couverture des 20 réglages -----------------------------------------
 
 #[test]
-fn les_18_reglages_sur_le_corpus() {
-    assert_eq!(DESCRIPTORS.len(), 18);
+fn les_20_reglages_sur_le_corpus() {
+    assert_eq!(DESCRIPTORS.len(), 20);
     let base_frame = compose_document(&base_doc(ColorProfile::Srgb));
     let mut covered = Vec::new();
     for descriptor in DESCRIPTORS {
@@ -439,12 +445,12 @@ fn les_18_reglages_sur_le_corpus() {
             assert_eq!(buffer, original, "{id} : identité exacte sur le tampon");
         }
     }
-    assert_eq!(covered.len(), 18);
+    assert_eq!(covered.len(), 20);
     assert!(
         DESCRIPTORS
             .iter()
             .all(|descriptor| covered.contains(&descriptor.id)),
-        "les 18 identifiants du catalogue doivent être couverts"
+        "les 20 identifiants du catalogue doivent être couverts"
     );
 }
 

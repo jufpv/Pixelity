@@ -5091,6 +5091,351 @@ mod tests {
     }
 
     #[test]
+    fn importe_psd_hsl_natif_et_rend_le_bon_pixel() {
+        let bytes =
+            include_bytes!("../../../pixelity-io/tests/fixtures/psd/hsl_adjustment.psd").to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "hsl.psd".to_string())
+            .expect("ouverture PSD HSL");
+        assert!(handle
+            .snapshot()
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        let pixel = &decoded.pixels[offset..offset + 4];
+        assert_ne!(&pixel[..3], &[100, 150, 200], "effet HSL non nul attendu");
+        assert_eq!(pixel[3], 255);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_courbes_natives_et_rend_le_bon_pixel() {
+        let bytes = include_bytes!("../../../pixelity-io/tests/fixtures/psd/curves_adjustment.psd")
+            .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "courbes.psd".to_string())
+            .expect("ouverture PSD courbes");
+        assert!(handle
+            .snapshot()
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        let pixel = &decoded.pixels[offset..offset + 4];
+        assert_ne!(
+            &pixel[..3],
+            &[100, 150, 200],
+            "effet Courbes non nul attendu"
+        );
+        assert_eq!(pixel[3], 255);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_vibrance_native_et_rend_le_bon_pixel() {
+        let bytes =
+            include_bytes!("../../../pixelity-io/tests/fixtures/psd/vibrance_adjustment.psd")
+                .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "vibrance.psd".to_string())
+            .expect("ouverture PSD Vibrance");
+        assert!(handle
+            .snapshot()
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        let pixel = &decoded.pixels[offset..offset + 4];
+        assert_ne!(
+            &pixel[..3],
+            &[100, 150, 200],
+            "effet Vibrance non nul attendu"
+        );
+        assert_eq!(pixel[3], 255);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_noir_et_blanc_natif_et_rend_un_gris() {
+        let bytes =
+            include_bytes!("../../../pixelity-io/tests/fixtures/psd/black_white_adjustment.psd")
+                .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "nb.psd".to_string())
+            .expect("ouverture PSD N&B");
+        assert!(handle
+            .snapshot()
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        let pixel = &decoded.pixels[offset..offset + 4];
+        assert!(
+            (pixel[0] as i32 - pixel[1] as i32).abs() <= 1
+                && (pixel[1] as i32 - pixel[2] as i32).abs() <= 1,
+            "le rendu N&B doit être gris : {pixel:?}"
+        );
+        assert_ne!(&pixel[..3], &[100, 150, 200]);
+        assert_eq!(pixel[3], 255);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_melangeur_de_canaux_natif_et_rend() {
+        let bytes =
+            include_bytes!("../../../pixelity-io/tests/fixtures/psd/channel_mixer_adjustment.psd")
+                .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "mixer.psd".to_string())
+            .expect("ouverture PSD mélangeur");
+        assert!(handle
+            .snapshot()
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        let pixel = &decoded.pixels[offset..offset + 4];
+        assert_ne!(
+            &pixel[..3],
+            &[100, 150, 200],
+            "effet mélangeur non nul attendu"
+        );
+        assert_eq!(pixel[3], 255);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_exposition_native_et_rend_le_bon_pixel() {
+        let bytes =
+            include_bytes!("../../../pixelity-io/tests/fixtures/psd/exposure_adjustment.psd")
+                .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "expo.psd".to_string())
+            .expect("ouverture PSD exposition");
+        assert!(handle
+            .snapshot()
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        let pixel = &decoded.pixels[offset..offset + 4];
+        assert_ne!(
+            &pixel[..3],
+            &[100, 150, 200],
+            "effet exposition non nul attendu"
+        );
+        assert_eq!(pixel[3], 255);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_degrade_lineaire_gdfl_natif_et_rend_le_degrade() {
+        let bytes =
+            include_bytes!("../../../pixelity-io/tests/fixtures/psd/gradient_fill_linear.psd")
+                .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "degrade.psd".to_string())
+            .expect("ouverture PSD dégradé linéaire");
+        assert!(handle
+            .snapshot()
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Fill));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        assert_eq!((decoded.width, decoded.height), (8, 8));
+        let row_offset = (4 * decoded.width as usize) * 4;
+        let left = &decoded.pixels[row_offset..row_offset + 4];
+        let right_offset = row_offset + 7 * 4;
+        let right = &decoded.pixels[right_offset..right_offset + 4];
+        assert!(
+            left[0] > 200 && left[2] < 80,
+            "début du dégradé rouge attendu : {left:?}"
+        );
+        assert!(
+            right[2] > 200 && right[0] < 80,
+            "fin du dégradé bleu attendu : {right:?}"
+        );
+        assert_eq!(left[3], 255);
+        assert_eq!(right[3], 255);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_degrade_radial_gdfl_natif_et_rend_la_transparence() {
+        let bytes =
+            include_bytes!("../../../pixelity-io/tests/fixtures/psd/gradient_fill_radial.psd")
+                .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "radial.psd".to_string())
+            .expect("ouverture PSD dégradé radial");
+        assert!(handle
+            .snapshot()
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Fill));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let center_offset = (4 * decoded.width as usize + 4) * 4;
+        let center = &decoded.pixels[center_offset..center_offset + 4];
+        let corner = &decoded.pixels[0..4];
+        assert_ne!(&center[..3], &[255, 255, 255], "centre du dégradé visible");
+        assert!(center[1] > center[0], "teinte verte au centre : {center:?}");
+        assert_eq!(center[3], 255);
+        assert_eq!(
+            &corner[..3],
+            &[255, 255, 255],
+            "bord transparent laissant voir le fond blanc : {corner:?}"
+        );
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_posterisation_post_native_et_rend_les_niveaux() {
+        let bytes =
+            include_bytes!("../../../pixelity-io/tests/fixtures/psd/posterize_adjustment.psd")
+                .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "post.psd".to_string())
+            .expect("ouverture PSD postérisation");
+        assert!(handle
+            .snapshot()
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        let pixel = &decoded.pixels[offset..offset + 4];
+        assert!(
+            (pixel[0] as i32 - 85).abs() <= 2
+                && (pixel[1] as i32 - 170).abs() <= 2
+                && (pixel[2] as i32 - 255).abs() <= 2,
+            "postérisation 4 niveaux attendue [85,170,255] : {pixel:?}"
+        );
+        assert_eq!(pixel[3], 255);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn importe_psd_seuil_thrs_natif_et_rend_noir_blanc() {
+        let bytes =
+            include_bytes!("../../../pixelity-io/tests/fixtures/psd/threshold_adjustment.psd")
+                .to_vec();
+        let handle = create_session().expect("session");
+        handle
+            .open_document_bytes(bytes, "seuil.psd".to_string())
+            .expect("ouverture PSD seuil");
+        assert!(handle
+            .snapshot()
+            .layers
+            .iter()
+            .any(|layer| layer.kind == LayerKindDto::Adjustment));
+        assert_eq!(
+            handle.last_import_report().expect("rapport").issues.len(),
+            0
+        );
+        let png = handle
+            .export_document_bytes(export_settings("png", 1.0, "sRGB"))
+            .expect("export PNG")
+            .bytes;
+        let decoded = pixelity_io::decode_image(&png).expect("décodage PNG");
+        let offset = (4 * decoded.width as usize + 4) * 4;
+        let pixel = &decoded.pixels[offset..offset + 4];
+        assert_eq!(
+            &pixel[..4],
+            &[255, 255, 255, 255],
+            "seuil 128 : luminance 141 doit produire du blanc"
+        );
+        handle.shutdown();
+    }
+
+    #[test]
     fn export_formats_experimentaux_rejetes() {
         let handle = create_session().expect("session");
         small_document(&handle, "Petit", 8, 8);

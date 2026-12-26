@@ -4,7 +4,8 @@
 use pixelity_core::{Fill, LayerKind, Rgba8};
 use pixelity_io::{
     has_psd_extension, import_psd, is_psd_bytes, psd_to_pixelity, read_psd, write_psd, PsdDocument,
-    PsdImportOptions, PsdImportPolicy, PsdLayer, PsdLayerMask, PsdSectionDivider, PSD_SIGNATURE,
+    PsdGradientInterpolation, PsdGradientKind, PsdImportOptions, PsdImportPolicy, PsdLayer,
+    PsdLayerMask, PsdSectionDivider, PSD_SIGNATURE,
 };
 
 fn sample_document() -> PsdDocument {
@@ -656,6 +657,16 @@ fn fuzzing_deterministe_mutations_psd_sans_panique() {
         include_bytes!("fixtures/psd/invert_adjustment.psd").to_vec(),
         include_bytes!("fixtures/psd/levels_adjustment.psd").to_vec(),
         include_bytes!("fixtures/psd/color_balance_adjustment.psd").to_vec(),
+        include_bytes!("fixtures/psd/hsl_adjustment.psd").to_vec(),
+        include_bytes!("fixtures/psd/curves_adjustment.psd").to_vec(),
+        include_bytes!("fixtures/psd/vibrance_adjustment.psd").to_vec(),
+        include_bytes!("fixtures/psd/black_white_adjustment.psd").to_vec(),
+        include_bytes!("fixtures/psd/channel_mixer_adjustment.psd").to_vec(),
+        include_bytes!("fixtures/psd/exposure_adjustment.psd").to_vec(),
+        include_bytes!("fixtures/psd/gradient_fill_linear.psd").to_vec(),
+        include_bytes!("fixtures/psd/gradient_fill_radial.psd").to_vec(),
+        include_bytes!("fixtures/psd/posterize_adjustment.psd").to_vec(),
+        include_bytes!("fixtures/psd/threshold_adjustment.psd").to_vec(),
         flat_psd(2, 1, 1, 8, 1, &[], &[vec![80, 200]]),
         flat_psd(2, 1, 1, 8, 2, &palette, &[vec![0, 1]]),
         flat_psd(
@@ -1032,5 +1043,440 @@ fn importe_balance_couleur_blnc_en_adjustment_et_controles_psd() {
             .controls
             .number(&owner, "psd.colorBalance.preserveLuminosity"),
         Some(1.0)
+    );
+}
+
+#[test]
+fn importe_teinte_saturation_hue2_en_adjustment_et_controles_psd() {
+    let bytes = include_bytes!("fixtures/psd/hsl_adjustment.psd");
+    let parsed = read_psd(bytes).unwrap();
+    let hsl = parsed
+        .layers
+        .iter()
+        .find_map(|layer| layer.psd_hsl.as_ref())
+        .expect("HSL");
+    assert!(!hsl.colorize);
+    assert!((hsl.master[0] - 10.0).abs() < 1e-4);
+    assert!((hsl.master[1] - 0.2).abs() < 1e-4);
+    assert!((hsl.master[2] + 0.1).abs() < 1e-4);
+    assert!((hsl.ranges[0][1] - 0.3).abs() < 1e-4);
+
+    let result = import_psd(bytes, "hsl.psd", PsdImportOptions::default()).unwrap();
+    assert!(result.report.issues.is_empty());
+    let adjustment = result
+        .archive
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Adjustment)
+        .expect("jamais");
+    let instance = adjustment.adjustment_instance.as_ref().unwrap();
+    let owner = format!("adj:{instance}");
+    let applied = result
+        .archive
+        .applied_adjustments
+        .iter()
+        .find(|item| &item.instance_id == instance)
+        .unwrap();
+    assert_eq!(applied.info.id, "hsl");
+    assert!(
+        (result
+            .archive
+            .controls
+            .number(&owner, "psd.hsl.master.hue")
+            .unwrap()
+            - 10.0)
+            .abs()
+            < 1e-4
+    );
+    assert!(
+        (result
+            .archive
+            .controls
+            .number(&owner, "psd.hsl.reds.saturation")
+            .unwrap()
+            - 0.3)
+            .abs()
+            < 1e-4
+    );
+}
+
+#[test]
+fn importe_courbes_curv_en_adjustment_et_controles_psd() {
+    let bytes = include_bytes!("fixtures/psd/curves_adjustment.psd");
+    let parsed = read_psd(bytes).unwrap();
+    let curves = parsed
+        .layers
+        .iter()
+        .find_map(|layer| layer.psd_curves.as_ref())
+        .expect("Courbes");
+    assert_eq!(curves.channels[0].len(), 3);
+    assert!((curves.channels[0][1].0 - 128.0 / 255.0).abs() < 1e-4);
+    assert!((curves.channels[0][1].1 - 160.0 / 255.0).abs() < 1e-4);
+    assert_eq!(curves.channels[1].len(), 2);
+
+    let result = import_psd(bytes, "courbes.psd", PsdImportOptions::default()).unwrap();
+    assert!(result.report.issues.is_empty());
+    let adjustment = result
+        .archive
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Adjustment)
+        .expect("calque courbes");
+    let instance = adjustment.adjustment_instance.as_ref().unwrap();
+    let owner = format!("adj:{instance}");
+    let applied = result
+        .archive
+        .applied_adjustments
+        .iter()
+        .find(|item| &item.instance_id == instance)
+        .unwrap();
+    assert_eq!(applied.info.id, "curves");
+    let x = result
+        .archive
+        .controls
+        .number(&owner, "psd.curves.rgb.1.x")
+        .unwrap();
+    let y = result
+        .archive
+        .controls
+        .number(&owner, "psd.curves.rgb.1.y")
+        .unwrap();
+    assert!((x - 128.0 / 255.0).abs() < 1e-4);
+    assert!((y - 160.0 / 255.0).abs() < 1e-4);
+}
+
+#[test]
+fn importe_vibrance_viba_en_adjustment_et_controles() {
+    let bytes = include_bytes!("fixtures/psd/vibrance_adjustment.psd");
+    let parsed = read_psd(bytes).unwrap();
+    let vibrance = parsed
+        .layers
+        .iter()
+        .find_map(|layer| layer.psd_vibrance)
+        .expect("vibrance");
+    assert!((vibrance.vibrance - 0.4).abs() < 1e-4);
+    assert!((vibrance.saturation + 0.2).abs() < 1e-4);
+
+    let result = import_psd(bytes, "vibrance.psd", PsdImportOptions::default()).unwrap();
+    assert!(result.report.issues.is_empty());
+    let adjustment = result
+        .archive
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Adjustment)
+        .expect("calque vibrance");
+    let instance = adjustment.adjustment_instance.as_ref().unwrap();
+    let owner = format!("adj:{instance}");
+    let applied = result
+        .archive
+        .applied_adjustments
+        .iter()
+        .find(|item| &item.instance_id == instance)
+        .unwrap();
+    assert_eq!(applied.info.id, "vibrance");
+    assert!((result.archive.controls.number(&owner, "vibrance").unwrap() - 0.4).abs() < 1e-4);
+    assert!(
+        (result
+            .archive
+            .controls
+            .number(&owner, "saturation")
+            .unwrap()
+            + 0.2)
+            .abs()
+            < 1e-4
+    );
+}
+
+#[test]
+fn importe_noir_et_blanc_blwh_en_adjustment_et_controles() {
+    let bytes = include_bytes!("fixtures/psd/black_white_adjustment.psd");
+    let parsed = read_psd(bytes).unwrap();
+    let bw = parsed
+        .layers
+        .iter()
+        .find_map(|layer| layer.psd_black_white)
+        .expect("noir et blanc");
+    assert!(!bw.use_tint);
+    assert!((bw.ranges[0] - 0.2).abs() < 1e-4);
+    assert!((bw.ranges[2] + 0.2).abs() < 1e-4);
+
+    let result = import_psd(bytes, "nb.psd", PsdImportOptions::default()).unwrap();
+    assert!(result.report.issues.is_empty());
+    let adjustment = result
+        .archive
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Adjustment)
+        .expect("calque monochrome");
+    let instance = adjustment.adjustment_instance.as_ref().unwrap();
+    let owner = format!("adj:{instance}");
+    let applied = result
+        .archive
+        .applied_adjustments
+        .iter()
+        .find(|item| &item.instance_id == instance)
+        .unwrap();
+    assert_eq!(applied.info.id, "monochrome");
+    assert!(
+        (result
+            .archive
+            .controls
+            .number(&owner, "psd.bw.red")
+            .unwrap()
+            - 0.2)
+            .abs()
+            < 1e-4
+    );
+    assert!(
+        (result
+            .archive
+            .controls
+            .number(&owner, "psd.bw.green")
+            .unwrap()
+            + 0.2)
+            .abs()
+            < 1e-4
+    );
+}
+
+#[test]
+fn importe_melangeur_de_canaux_mixr_en_adjustment_et_controles() {
+    let bytes = include_bytes!("fixtures/psd/channel_mixer_adjustment.psd");
+    let parsed = read_psd(bytes).unwrap();
+    let mixer = parsed
+        .layers
+        .iter()
+        .find_map(|layer| layer.psd_channel_mixer)
+        .expect("mélangeur");
+    assert!(!mixer.monochrome);
+    assert!((mixer.rows[0][1] - 0.2).abs() < 1e-4);
+
+    let result = import_psd(bytes, "mixer.psd", PsdImportOptions::default()).unwrap();
+    assert!(result.report.issues.is_empty());
+    let adjustment = result
+        .archive
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Adjustment)
+        .expect("calque mélangeur");
+    let instance = adjustment.adjustment_instance.as_ref().unwrap();
+    let owner = format!("adj:{instance}");
+    let applied = result
+        .archive
+        .applied_adjustments
+        .iter()
+        .find(|item| &item.instance_id == instance)
+        .unwrap();
+    assert_eq!(applied.info.id, "channelMixer");
+    assert!(
+        (result
+            .archive
+            .controls
+            .number(&owner, "psd.mixer.red.green")
+            .unwrap()
+            - 0.2)
+            .abs()
+            < 1e-4
+    );
+    assert_eq!(
+        result
+            .archive
+            .controls
+            .number(&owner, "psd.mixer.monochrome"),
+        Some(0.0)
+    );
+}
+
+#[test]
+fn importe_remplissage_degrade_lineaire_gdfl_en_fill_natif() {
+    let bytes = include_bytes!("fixtures/psd/gradient_fill_linear.psd");
+    let parsed = read_psd(bytes).unwrap();
+    let gradient = parsed
+        .layers
+        .iter()
+        .find_map(|layer| layer.psd_gradient_fill.clone())
+        .expect("dégradé linéaire");
+    assert_eq!(gradient.kind, PsdGradientKind::Linear);
+    assert!((gradient.angle).abs() < 1e-4);
+    assert!((gradient.scale - 1.0).abs() < 1e-4);
+    assert!(!gradient.reverse);
+    assert_eq!(gradient.interpolation, PsdGradientInterpolation::Classic);
+    assert!((gradient.smoothness - 1.0).abs() < 1e-4);
+    assert!(gradient.custom_stops);
+    assert_eq!(gradient.color_stops.len(), 2);
+    assert_eq!(gradient.color_stops[0].color, [255, 0, 0, 255]);
+    assert_eq!(gradient.color_stops[1].color, [0, 0, 255, 255]);
+    assert_eq!(gradient.opacity_stops.len(), 2);
+    assert!((gradient.opacity_stops[0].opacity - 1.0).abs() < 1e-4);
+
+    let result = import_psd(bytes, "degrade.psd", PsdImportOptions::default()).unwrap();
+    assert!(result.report.issues.is_empty());
+    let layer = result
+        .archive
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Fill)
+        .expect("calque Fill dégradé");
+    let Some(Fill::LinearGradient { start, end, stops }) = layer.fill.as_ref() else {
+        panic!("dégradé linéaire natif attendu");
+    };
+    assert!((start.x - 0.0).abs() < 1e-3 && (start.y - 4.0).abs() < 1e-3);
+    assert!((end.x - 8.0).abs() < 1e-3 && (end.y - 4.0).abs() < 1e-3);
+    assert!(stops.len() > 2, "lissage échantillonné en arrêts");
+    assert_eq!(stops.first().unwrap().color, Rgba8::new(255, 0, 0, 255));
+    assert_eq!(stops.last().unwrap().color, Rgba8::new(0, 0, 255, 255));
+}
+
+#[test]
+fn importe_remplissage_degrade_radial_gdfl_en_fill_natif() {
+    let bytes = include_bytes!("fixtures/psd/gradient_fill_radial.psd");
+    let parsed = read_psd(bytes).unwrap();
+    let gradient = parsed
+        .layers
+        .iter()
+        .find_map(|layer| layer.psd_gradient_fill.clone())
+        .expect("dégradé radial");
+    assert_eq!(gradient.kind, PsdGradientKind::Radial);
+    assert!((gradient.scale - 0.5).abs() < 1e-4);
+    assert_eq!(gradient.color_stops[0].color, [0, 255, 0, 255]);
+    assert_eq!(gradient.color_stops[1].color, [0, 0, 255, 255]);
+    assert!((gradient.opacity_stops[0].opacity - 1.0).abs() < 1e-4);
+    assert!(gradient.opacity_stops[1].opacity.abs() < 1e-4);
+
+    let result = import_psd(bytes, "radial.psd", PsdImportOptions::default()).unwrap();
+    assert!(result.report.issues.is_empty());
+    let layer = result
+        .archive
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Fill)
+        .expect("calque Fill radial");
+    let Some(Fill::RadialGradient {
+        center,
+        radius,
+        stops,
+    }) = layer.fill.as_ref()
+    else {
+        panic!("dégradé radial natif attendu");
+    };
+    assert!((center.x - 4.0).abs() < 1e-3 && (center.y - 4.0).abs() < 1e-3);
+    assert!((radius - 2.0).abs() < 1e-3);
+    assert!(stops.len() > 2);
+    assert_eq!(stops.first().unwrap().color, Rgba8::new(0, 255, 0, 255));
+    assert_eq!(stops.last().unwrap().color.r, 0);
+    assert_eq!(stops.last().unwrap().color.g, 0);
+    assert_eq!(stops.last().unwrap().color.b, 255);
+    assert_eq!(stops.last().unwrap().color.a, 0);
+}
+
+#[test]
+fn importe_posterisation_post_en_adjustment_natif() {
+    let bytes = include_bytes!("fixtures/psd/posterize_adjustment.psd");
+    let parsed = read_psd(bytes).unwrap();
+    let levels = parsed
+        .layers
+        .iter()
+        .find_map(|layer| layer.psd_posterize)
+        .expect("postérisation");
+    assert_eq!(levels, 4);
+
+    let result = import_psd(bytes, "post.psd", PsdImportOptions::default()).unwrap();
+    assert!(result.report.issues.is_empty());
+    let adjustment = result
+        .archive
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Adjustment)
+        .expect("calque postérisation");
+    let instance = adjustment.adjustment_instance.as_ref().unwrap();
+    let owner = format!("adj:{instance}");
+    let applied = result
+        .archive
+        .applied_adjustments
+        .iter()
+        .find(|item| &item.instance_id == instance)
+        .unwrap();
+    assert_eq!(applied.info.id, "posterize");
+    assert_eq!(result.archive.controls.number(&owner, "levels"), Some(4.0));
+}
+
+#[test]
+fn importe_seuil_thrs_en_adjustment_natif() {
+    let bytes = include_bytes!("fixtures/psd/threshold_adjustment.psd");
+    let parsed = read_psd(bytes).unwrap();
+    let threshold = parsed
+        .layers
+        .iter()
+        .find_map(|layer| layer.psd_threshold)
+        .expect("seuil");
+    assert_eq!(threshold, 128);
+
+    let result = import_psd(bytes, "seuil.psd", PsdImportOptions::default()).unwrap();
+    assert!(result.report.issues.is_empty());
+    let adjustment = result
+        .archive
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Adjustment)
+        .expect("calque seuil");
+    let instance = adjustment.adjustment_instance.as_ref().unwrap();
+    let owner = format!("adj:{instance}");
+    let applied = result
+        .archive
+        .applied_adjustments
+        .iter()
+        .find(|item| &item.instance_id == instance)
+        .unwrap();
+    assert_eq!(applied.info.id, "threshold");
+    assert_eq!(
+        result.archive.controls.number(&owner, "threshold"),
+        Some(128.0)
+    );
+}
+
+#[test]
+fn importe_exposition_expa_en_adjustment_et_controles() {
+    let bytes = include_bytes!("fixtures/psd/exposure_adjustment.psd");
+    let parsed = read_psd(bytes).unwrap();
+    let exposure = parsed
+        .layers
+        .iter()
+        .find_map(|layer| layer.psd_exposure)
+        .expect("exposition");
+    assert!((exposure.exposure - 1.0).abs() < 1e-4);
+    assert!((exposure.offset + 0.1).abs() < 1e-4);
+    assert!((exposure.gamma - 1.0).abs() < 1e-4);
+
+    let result = import_psd(bytes, "expo.psd", PsdImportOptions::default()).unwrap();
+    assert!(result.report.issues.is_empty());
+    let adjustment = result
+        .archive
+        .layers
+        .iter()
+        .find(|layer| layer.kind == LayerKind::Adjustment)
+        .expect("calque exposition");
+    let instance = adjustment.adjustment_instance.as_ref().unwrap();
+    let owner = format!("adj:{instance}");
+    let applied = result
+        .archive
+        .applied_adjustments
+        .iter()
+        .find(|item| &item.instance_id == instance)
+        .unwrap();
+    assert_eq!(applied.info.id, "exposure");
+    assert!((result.archive.controls.number(&owner, "exposure").unwrap() - 1.0).abs() < 1e-4);
+    assert!(
+        (result
+            .archive
+            .controls
+            .number(&owner, "blackPoint")
+            .unwrap()
+            - 0.1)
+            .abs()
+            < 1e-4
+    );
+    assert_eq!(
+        result.archive.controls.number(&owner, "preserveLuminance"),
+        Some(0.0)
     );
 }

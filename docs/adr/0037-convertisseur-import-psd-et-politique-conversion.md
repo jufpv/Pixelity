@@ -1,6 +1,6 @@
 # ADR-0037 — Convertisseur d'import PSD → `.pixelity` et politique de conversion destructive
 
-- **Statut** : accepté — **Phase 3 avancée (2026-12-26)** : parseur PSD v1 8/16 bits RVB, niveaux de gris, indexé et CMJN (conversions destructives tracées), mapping raster/groupe/masque, remplissages couleur `SoCo` et réglages `nvrt`/`levl`/`blnc`, fallback image fusionnée, rapport d'import structuré, politiques Stricte/Compatibilité/Automatique + confirmation/rapport UI, mutations/fuzzing déterministe et benchmark hôte 12 MP (P3.1–P3.5 partiels) ; bake natif texte/vecteur/réglages/effets, PSB/32 bits/Lab et corpus Photoshop/GIMP restent à faire
+- **Statut** : accepté — **Phase 3 avancée (2026-12-26)** : parseur PSD v1 8/16 bits RVB, niveaux de gris, indexé et CMJN (conversions destructives tracées), mapping raster/groupe/masque, remplissages couleur `SoCo` et réglages `nvrt`/`levl`/`blnc`/`hue2`/`curv`/`vibA`/`blwh`/`mixr`/`expA`/`post`/`thrs`, fallback image fusionnée, rapport d'import structuré, politiques Stricte/Compatibilité/Automatique + confirmation/rapport UI, mutations/fuzzing déterministe et benchmark hôte 12 MP (P3.1–P3.5 partiels) ; bake natif texte/vecteur/réglages/effets, PSB/32 bits/Lab et corpus Photoshop/GIMP restent à faire
 - **Date** : 2026-12-25
 - **Décideurs** : architecture cœur, entrées/sorties, UI, sécurité
 - **Jalon** : Phase 1.5 (prérequis) puis Phase 3 (import PSD/PSB et conversions)
@@ -235,8 +235,15 @@ Le parseur PSD/PSB (Phase 3) suit les règles de robustesse de `pixelity-io` :
   PSD 8/16 bits RVB, niveaux de gris, indexé (palette) et CMJN (formule
   approximative) convertis en tuiles RVB8 avec entrées de rapport ; fallback
   sur l'image fusionnée quand les calques ne contiennent aucun pixel
-  exploitable ; le bake natif des réglages/effets/texte/vecteur (descripteurs
-  `ActionDescriptor`/`EngineData`) et les profils ICC CMJN restent à faire.
+  exploitable ; les remplissages couleur `SoCo` et les dégradés `GdFl`
+  linéaire/radial (arrêts couleur/opacité fusionnés, lissage Classique
+  échantillonné en arrêts linéaires, angle/échelle/inversion/décalage) sont
+  mappés en `LayerKind::Fill` natif, les autres géométries/modes de dégradé
+  restant signalés ; les réglages natifs `nvrt`, `levl`, `blnc`, `hue2`,
+  `curv`, `vibA`, `blwh`, `mixr`, `expA` produisent des calques `Adjustment`
+  avec contrôles `psd.*`/natifs ; le bake natif des réglages/effets/texte/
+  vecteur (descripteurs `ActionDescriptor`/`EngineData`) et les profils ICC
+  CMJN restent à faire.
 - **Partiel (P3.5)** : fixture de référence `psd-tools` (groupe + masques),
   mutations/fuzzing déterministe sans panique et avec erreurs typées, benchmark
   hôte PSD 12 MP (`docs/benchmarks/PSD.md` : `write_psd` 67,79 ms,

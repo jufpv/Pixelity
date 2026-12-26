@@ -122,6 +122,169 @@ pub struct PsdLayer {
     /// hautes lumières × cyan‑rouge, magenta‑vert, jaune‑bleu dans `[-1, 1]`,
     /// et préservation de la luminosité).
     pub psd_color_balance: Option<PsdColorBalanceData>,
+    /// Teinte/Saturation PSD décodée depuis `hue2` : maître + 6 plages
+    /// (rouges, jaunes, verts, cyans, bleus, magentas) en
+    /// `[teinte en degrés, saturation normalisée, luminance normalisée]`.
+    pub psd_hsl: Option<PsdHslData>,
+    /// Courbes PSD décodées depuis `curv` : 4 canaux (`rgb`, `red`, `green`,
+    /// `blue`) de points `(x, y)` normalisés.
+    pub psd_curves: Option<PsdCurvesData>,
+    /// Vibrance PSD décodée depuis `vibA` (valeurs normalisées `[-1, 1]`).
+    pub psd_vibrance: Option<PsdVibranceData>,
+    /// Noir & blanc PSD décodé depuis `blwh`.
+    pub psd_black_white: Option<PsdBlackWhiteData>,
+    /// Mélangeur de canaux PSD décodé depuis `mixr`.
+    pub psd_channel_mixer: Option<PsdChannelMixerData>,
+    /// Exposition PSD décodée depuis `expA`.
+    pub psd_exposure: Option<PsdExposureData>,
+    /// Remplissage dégradé PSD décodé depuis `GdFl`.
+    pub psd_gradient_fill: Option<PsdGradientFillData>,
+    /// Nombre de niveaux du réglage Postérisation (`post`, 2..255).
+    pub psd_posterize: Option<u16>,
+    /// Seuil du réglage Seuil (`thrs`, 1..255).
+    pub psd_threshold: Option<u16>,
+}
+
+/// Type géométrique d'un dégradé PSD (`GdFl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PsdGradientKind {
+    /// Linéaire (`Lnr `), mappé nativement.
+    Linear,
+    /// Radial (`Rdl `), mappé nativement.
+    Radial,
+    /// Angulaire (`Angl`), non mappé.
+    Angle,
+    /// Réfléchi (`Rflc`), non mappé.
+    Reflected,
+    /// Losange (`Dmnd`), non mappé.
+    Diamond,
+    /// Type inconnu ou absent.
+    Unknown,
+}
+
+/// Mode d'interpolation des arrêts d'un dégradé PSD (`GdFl`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PsdGradientInterpolation {
+    /// Classique (`Gcls`, comportement par défaut).
+    Classic,
+    /// Perceptif (`Perc`), non mappé tel quel.
+    Perceptual,
+    /// Linéaire (`Lnr `), non mappé tel quel.
+    Linear,
+    /// Lissage (`Smoo`), non mappé tel quel.
+    Smooth,
+    /// Mode inconnu.
+    Unknown,
+}
+
+/// Arrêt couleur d'un dégradé PSD (`Clrs`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PsdGradientColorStop {
+    /// Position normalisée `[0, 1]`.
+    pub location: f32,
+    /// Couleur RVBA8 (alpha toujours 255, l'opacité vient de `Trns`).
+    pub color: [u8; 4],
+    /// Point médian normalisé `[0, 1]` (`Mdpn`).
+    pub midpoint: f32,
+    /// Arrêt couleur utilisateur (`UsrS`) ; faux pour les arrêts
+    /// premier-plan/arrière-plan non représentables sans contexte.
+    pub user_stop: bool,
+}
+
+/// Arrêt d'opacité d'un dégradé PSD (`Trns`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PsdGradientOpacityStop {
+    /// Position normalisée `[0, 1]`.
+    pub location: f32,
+    /// Opacité normalisée `[0, 1]`.
+    pub opacity: f32,
+    /// Point médian normalisé `[0, 1]` (`Mdpn`).
+    pub midpoint: f32,
+}
+
+/// Paramètres PSD d'un remplissage dégradé (`GdFl`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PsdGradientFillData {
+    /// Géométrie du dégradé.
+    pub kind: PsdGradientKind,
+    /// Angle en degrés (convention Photoshop : 90° du bas vers le haut).
+    pub angle: f32,
+    /// Échelle normalisée (`1.0` = 100 %).
+    pub scale: f32,
+    /// Inversion du dégradé (`Rvrs`).
+    pub reverse: bool,
+    /// Décalage horizontal normalisé par rapport à la largeur (`Ofst`/`Hrzn`).
+    pub offset_x: f32,
+    /// Décalage vertical normalisé par rapport à la hauteur (`Ofst`/`Vrtc`).
+    pub offset_y: f32,
+    /// Mode d'interpolation (`gradientsInterpolationMethod`).
+    pub interpolation: PsdGradientInterpolation,
+    /// Lissage normalisé `[0, 1]` (`Intr / 4096`).
+    pub smoothness: f32,
+    /// Dégradé à arrêts personnalisés (`GradF = CstS`) plutôt que bruit.
+    pub custom_stops: bool,
+    /// Arrêts couleur.
+    pub color_stops: Vec<PsdGradientColorStop>,
+    /// Arrêts d'opacité (vides = opaque).
+    pub opacity_stops: Vec<PsdGradientOpacityStop>,
+}
+
+/// Paramètres PSD d'Exposition (`expA`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PsdExposureData {
+    /// Exposition en EV.
+    pub exposure: f32,
+    /// Décalage linéaire (`[-0.5, 0.5]`).
+    pub offset: f32,
+    /// Correction gamma (`1.0` pour un mapping natif).
+    pub gamma: f32,
+}
+
+/// Paramètres PSD du mélangeur de canaux (`mixr`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PsdChannelMixerData {
+    /// Mode monochrome (utilise la première rangée comme coefficients gris).
+    pub monochrome: bool,
+    /// Trois rangées (rouge, vert, bleu) × trois coefficients d'entrée
+    /// normalisés (`[-4, 4]`, PSD `[-200, 200] %`).
+    pub rows: [[f32; 3]; 3],
+}
+
+/// Paramètres PSD de Noir & blanc (`blwh`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PsdBlackWhiteData {
+    /// Six plages (`red`, `yellow`, `green`, `cyan`, `blue`, `magenta`)
+    /// normalisées autour du neutre : `(valeur PSD − 50) / 100`.
+    pub ranges: [f32; 6],
+    /// Virage (`useTint`) activé, non mappé nativement.
+    pub use_tint: bool,
+}
+
+/// Paramètres PSD de Vibrance (`vibA`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PsdVibranceData {
+    /// Vibrance normalisée `[-1, 1]`.
+    pub vibrance: f32,
+    /// Saturation normalisée `[-1, 1]`.
+    pub saturation: f32,
+}
+
+/// Paramètres PSD de Teinte/Saturation (`hue2`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PsdHslData {
+    /// Maître `[hue°, saturation, luminance]`.
+    pub master: [f32; 3],
+    /// Six plages dans l'ordre PSD : rouges, jaunes, verts, cyans, bleus, magentas.
+    pub ranges: [[f32; 3]; 6],
+    /// Coloration activée (non mappée nativement).
+    pub colorize: bool,
+}
+
+/// Paramètres PSD de Courbes (`curv`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PsdCurvesData {
+    /// Quatre canaux (`rgb`, `red`, `green`, `blue`) de points `(x, y)` dans `[0, 1]`.
+    pub channels: [Vec<(f32, f32)>; 4],
 }
 
 /// Paramètres PSD de balance couleur (`blnc`).
@@ -154,6 +317,15 @@ impl PsdLayer {
             solid_fill: None,
             psd_levels: None,
             psd_color_balance: None,
+            psd_hsl: None,
+            psd_curves: None,
+            psd_vibrance: None,
+            psd_black_white: None,
+            psd_channel_mixer: None,
+            psd_exposure: None,
+            psd_gradient_fill: None,
+            psd_posterize: None,
+            psd_threshold: None,
         }
     }
 }

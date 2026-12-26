@@ -10,17 +10,20 @@ use std::sync::Arc;
 
 use pixelity_app::SessionArchive;
 use pixelity_core::{
-    AdjustmentInfo, AppliedAdjustment, ContentMap, ControlStore, Document, Fill, Layer, LayerKind,
-    Rect, Rgba8, TileGrid,
+    AdjustmentInfo, AppliedAdjustment, ContentMap, ControlStore, Document, Fill, GradientStop,
+    Layer, LayerKind, Rect, Rgba8, TileGrid, Vec2,
 };
 
 use crate::IoResult;
 
 use super::reader::read_psd;
 use super::{
-    PsdFile, PsdImportIssue, PsdImportOptions, PsdImportPolicy, PsdImportReport, PsdImportResult,
-    PsdLayer, PsdSectionDivider,
+    PsdFile, PsdGradientColorStop, PsdGradientFillData, PsdGradientInterpolation, PsdGradientKind,
+    PsdGradientOpacityStop, PsdImportIssue, PsdImportOptions, PsdImportPolicy, PsdImportReport,
+    PsdImportResult, PsdLayer, PsdSectionDivider,
 };
+
+const MAX_NATIVE_GRADIENT_STOPS: usize = 512;
 
 fn stem_from_name(file_name: &str) -> String {
     Path::new(file_name)
@@ -37,9 +40,18 @@ fn layers_have_content(psd: &PsdFile) -> bool {
         layer.section_divider != Some(PsdSectionDivider::BoundingDivider)
             && (layer_has_pixels(layer)
                 || layer.solid_fill.is_some()
+                || is_gradient_fill(layer)
                 || is_invert_adjustment(layer)
                 || is_levels_adjustment(layer)
-                || is_color_balance_adjustment(layer))
+                || is_color_balance_adjustment(layer)
+                || is_hsl_adjustment(layer)
+                || is_curves_adjustment(layer)
+                || is_vibrance_adjustment(layer)
+                || is_black_white_adjustment(layer)
+                || is_mixer_adjustment(layer)
+                || is_exposure_adjustment(layer)
+                || layer.psd_posterize.is_some()
+                || layer.psd_threshold.is_some())
     })
 }
 
@@ -66,6 +78,321 @@ fn is_color_balance_adjustment(layer: &PsdLayer) -> bool {
     layer.psd_color_balance.is_some()
 }
 
+fn is_hsl_adjustment(layer: &PsdLayer) -> bool {
+    layer.psd_hsl.as_ref().is_some_and(|hsl| !hsl.colorize)
+}
+
+fn is_curves_adjustment(layer: &PsdLayer) -> bool {
+    layer.psd_curves.is_some()
+}
+
+fn is_vibrance_adjustment(layer: &PsdLayer) -> bool {
+    layer.psd_vibrance.is_some()
+}
+
+fn is_black_white_adjustment(layer: &PsdLayer) -> bool {
+    layer
+        .psd_black_white
+        .as_ref()
+        .is_some_and(|bw| !bw.use_tint)
+}
+
+fn is_mixer_adjustment(layer: &PsdLayer) -> bool {
+    layer.psd_channel_mixer.is_some()
+}
+
+fn is_exposure_adjustment(layer: &PsdLayer) -> bool {
+    layer
+        .psd_exposure
+        .as_ref()
+        .is_some_and(|exposure| (exposure.gamma - 1.0).abs() < 0.01)
+}
+
+fn is_native_gradient(gradient: &PsdGradientFillData) -> bool {
+    if !gradient.custom_stops
+        || !matches!(
+            gradient.kind,
+            PsdGradientKind::Linear | PsdGradientKind::Radial
+        )
+        || gradient.interpolation != PsdGradientInterpolation::Classic
+        || !gradient.angle.is_finite()
+        || !gradient.scale.is_finite()
+        || gradient.scale <= 0.0
+        || !gradient.offset_x.is_finite()
+        || !gradient.offset_y.is_finite()
+        || gradient.color_stops.is_empty()
+        || gradient.color_stops.len() > MAX_NATIVE_GRADIENT_STOPS
+        || gradient.opacity_stops.len() > MAX_NATIVE_GRADIENT_STOPS
+    {
+        return false;
+    }
+    let simple_midpoints = gradient
+        .color_stops
+        .iter()
+        .all(|stop| stop.user_stop && (stop.midpoint - 0.5).abs() < 1e-4)
+        && gradient
+            .opacity_stops
+            .iter()
+            .all(|stop| (stop.midpoint - 0.5).abs() < 1e-4);
+    simple_midpoints
+}
+
+fn is_gradient_fill(layer: &PsdLayer) -> bool {
+    layer
+        .psd_gradient_fill
+        .as_ref()
+        .is_some_and(is_native_gradient)
+}
+
+fn gradient_stop_ramp<T: Copy>(stops: &[(f32, T)], default: T, single: bool) -> (Vec<f32>, Vec<T>) {
+    if stops.is_empty() {
+        return (vec![0.0, 1.0], vec![default, default]);
+    }
+    let mut sorted = stops.to_vec();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if sorted.len() == 1 || single {
+        let value = sorted.first().map(|stop| stop.1).unwrap_or(default);
+        return (vec![0.0, 1.0], vec![value, value]);
+    }
+    let xs = sorted.iter().map(|stop| stop.0).collect();
+    let ys = sorted.iter().map(|stop| stop.1).collect();
+    (xs, ys)
+}
+
+fn ramp_segment_index(xs: &[f32], z: f32, left: bool) -> usize {
+    if left {
+        let pos = xs.partition_point(|&x| x < z);
+        if pos == 0 {
+            0
+        } else {
+            (pos - 1).min(xs.len().saturating_sub(2))
+        }
+    } else {
+        let pos = xs.partition_point(|&x| x <= z);
+        pos.saturating_sub(1).min(xs.len().saturating_sub(2))
+    }
+}
+
+fn ramp_local_u(xs: &[f32], index: usize, z: f32, bend: f32) -> f32 {
+    let span = xs[index + 1] - xs[index];
+    let u = if span > 0.0 {
+        ((z - xs[index]) / span).clamp(0.0, 1.0)
+    } else if z >= xs[index] {
+        1.0
+    } else {
+        0.0
+    };
+    (1.0 - bend) * u + bend * u * u * (3.0 - 2.0 * u)
+}
+
+fn color_ramp_value(xs: &[f32], ys: &[[f32; 3]], z: f32, bend: f32, left: bool) -> [u8; 3] {
+    let index = ramp_segment_index(xs, z, left);
+    let u = ramp_local_u(xs, index, z, bend);
+    let from = ys[index];
+    let to = ys[index + 1];
+    let mut out = [0u8; 3];
+    for (channel, value) in out.iter_mut().enumerate() {
+        let mixed = from[channel] + u * (to[channel] - from[channel]);
+        *value = mixed.round().clamp(0.0, 255.0) as u8;
+    }
+    out
+}
+
+fn opacity_ramp_value(xs: &[f32], ys: &[f32], z: f32, bend: f32, left: bool) -> f32 {
+    let index = ramp_segment_index(xs, z, left);
+    let u = ramp_local_u(xs, index, z, bend);
+    (ys[index] + u * (ys[index + 1] - ys[index])).clamp(0.0, 1.0)
+}
+
+fn sorted_color_ramp(stops: &[PsdGradientColorStop]) -> (Vec<f32>, Vec<[f32; 3]>) {
+    let values: Vec<(f32, [f32; 3])> = stops
+        .iter()
+        .map(|stop| {
+            (
+                stop.location.clamp(0.0, 1.0),
+                [
+                    stop.color[0] as f32,
+                    stop.color[1] as f32,
+                    stop.color[2] as f32,
+                ],
+            )
+        })
+        .collect();
+    gradient_stop_ramp(&values, [0.0, 0.0, 0.0], false)
+}
+
+fn sorted_opacity_ramp(stops: &[PsdGradientOpacityStop]) -> (Vec<f32>, Vec<f32>) {
+    let values: Vec<(f32, f32)> = stops
+        .iter()
+        .map(|stop| (stop.location.clamp(0.0, 1.0), stop.opacity.clamp(0.0, 1.0)))
+        .collect();
+    gradient_stop_ramp(&values, 1.0, false)
+}
+
+fn gradient_position_duplicated(
+    color_stops: &[PsdGradientColorStop],
+    opacity_stops: &[PsdGradientOpacityStop],
+    position: f32,
+) -> bool {
+    let color_count = color_stops
+        .iter()
+        .filter(|stop| (stop.location - position).abs() < 1e-6)
+        .count();
+    let opacity_count = opacity_stops
+        .iter()
+        .filter(|stop| (stop.location - position).abs() < 1e-6)
+        .count();
+    color_count > 1 || opacity_count > 1
+}
+
+fn psd_gradient_stops(gradient: &PsdGradientFillData) -> Option<Vec<GradientStop>> {
+    if gradient.color_stops.is_empty() || !is_native_gradient(gradient) {
+        return None;
+    }
+    let (color_xs, color_ys) = sorted_color_ramp(&gradient.color_stops);
+    let (opacity_xs, opacity_ys) = sorted_opacity_ramp(&gradient.opacity_stops);
+    let bend = gradient.smoothness.clamp(0.0, 1.0) * 0.5;
+
+    let mut positions: Vec<f32> = vec![0.0, 1.0];
+    positions.extend(
+        gradient
+            .color_stops
+            .iter()
+            .map(|stop| stop.location.clamp(0.0, 1.0)),
+    );
+    positions.extend(
+        gradient
+            .opacity_stops
+            .iter()
+            .map(|stop| stop.location.clamp(0.0, 1.0)),
+    );
+    positions.sort_by(f32::total_cmp);
+    positions.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+
+    let duplicate_count = positions
+        .iter()
+        .filter(|position| {
+            gradient_position_duplicated(&gradient.color_stops, &gradient.opacity_stops, **position)
+        })
+        .count();
+    let base_count = positions.len() + duplicate_count;
+    if base_count > MAX_NATIVE_GRADIENT_STOPS {
+        return None;
+    }
+    let intervals = positions.len().saturating_sub(1);
+    let available = MAX_NATIVE_GRADIENT_STOPS.saturating_sub(base_count);
+    let subdivisions = if bend > 0.001 && intervals > 0 {
+        (available / intervals).min(16)
+    } else {
+        0
+    };
+
+    let make_stop = |z: f32, left: bool| -> GradientStop {
+        let rgb = color_ramp_value(&color_xs, &color_ys, z, bend, left);
+        let alpha = (opacity_ramp_value(&opacity_xs, &opacity_ys, z, bend, left) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        GradientStop {
+            offset: z.clamp(0.0, 1.0),
+            color: Rgba8::new(rgb[0], rgb[1], rgb[2], alpha),
+        }
+    };
+
+    let mut stops = Vec::with_capacity(base_count + subdivisions * intervals);
+    for (index, position) in positions.iter().copied().enumerate() {
+        if gradient_position_duplicated(&gradient.color_stops, &gradient.opacity_stops, position) {
+            stops.push(make_stop(position, true));
+            stops.push(make_stop(position, false));
+        } else {
+            stops.push(make_stop(position, false));
+        }
+        if let Some(next) = positions.get(index + 1).copied() {
+            if subdivisions > 0 && next > position {
+                let span = next - position;
+                for step in 1..=subdivisions {
+                    let z = position + span * step as f32 / (subdivisions + 1) as f32;
+                    if z > position && z < next {
+                        stops.push(make_stop(z, false));
+                    }
+                }
+            }
+        }
+    }
+    (!stops.is_empty()).then_some(stops)
+}
+
+fn reverse_gradient_stops(stops: Vec<GradientStop>) -> Vec<GradientStop> {
+    stops
+        .into_iter()
+        .rev()
+        .map(|stop| GradientStop {
+            offset: 1.0 - stop.offset,
+            color: stop.color,
+        })
+        .collect()
+}
+
+fn psd_gradient_fill_value(
+    gradient: &PsdGradientFillData,
+    psd: &PsdFile,
+    layer: &PsdLayer,
+) -> Option<Fill> {
+    let stops = psd_gradient_stops(gradient)?;
+    let (left, top, width, height) = if layer.width > 0 && layer.height > 0 {
+        (
+            layer.left as f32,
+            layer.top as f32,
+            layer.width as f32,
+            layer.height as f32,
+        )
+    } else {
+        (0.0, 0.0, psd.width as f32, psd.height as f32)
+    };
+    let width = width.max(1.0);
+    let height = height.max(1.0);
+    let center_x = left + width * (0.5 + gradient.offset_x);
+    let center_y = top + height * (0.5 + gradient.offset_y);
+    let angle = gradient.angle.to_radians();
+    let dx = angle.cos();
+    let dy = -angle.sin();
+    let half = 0.5 / (dx.abs() / width).max(dy.abs() / height);
+    let half = half * gradient.scale;
+    if !half.is_finite() || half <= 1e-6 {
+        return None;
+    }
+    let delta_x = dx * half;
+    let delta_y = dy * half;
+    match gradient.kind {
+        PsdGradientKind::Linear => {
+            let (start, end) = if gradient.reverse {
+                (
+                    Vec2::new(center_x + delta_x, center_y + delta_y),
+                    Vec2::new(center_x - delta_x, center_y - delta_y),
+                )
+            } else {
+                (
+                    Vec2::new(center_x - delta_x, center_y - delta_y),
+                    Vec2::new(center_x + delta_x, center_y + delta_y),
+                )
+            };
+            Some(Fill::LinearGradient { start, end, stops })
+        }
+        PsdGradientKind::Radial => {
+            let stops = if gradient.reverse {
+                reverse_gradient_stops(stops)
+            } else {
+                stops
+            };
+            Some(Fill::RadialGradient {
+                center: Vec2::new(center_x, center_y),
+                radius: half,
+                stops,
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Vrai si le calque porte une fonctionnalité PSD non représentable (texte,
 /// vecteur, réglage, effets, smart object…) sans aucun pixel exploitable :
 /// le conserver comme calque vide ferait perdre son rendu, il faut donc se
@@ -77,16 +404,34 @@ fn layer_is_unrepresentable_without_pixels(layer: &PsdLayer) -> bool {
     let has_native_feature = layer.features.iter().any(|feature| {
         feature != "mode Dissolve"
             && !(feature == "remplissage couleur" && layer.solid_fill.is_some())
+            && !(feature == "remplissage dégradé" && is_gradient_fill(layer))
             && !(feature == "réglage Inversion" && is_invert_adjustment(layer))
             && !(feature == "réglage Niveaux" && is_levels_adjustment(layer))
             && !(feature == "réglage Balance couleur" && is_color_balance_adjustment(layer))
+            && !(feature == "réglage Teinte/Saturation" && is_hsl_adjustment(layer))
+            && !(feature == "réglage Courbes" && is_curves_adjustment(layer))
+            && !(feature == "réglage Vibrance" && is_vibrance_adjustment(layer))
+            && !(feature == "réglage Noir et blanc" && is_black_white_adjustment(layer))
+            && !(feature == "réglage Mélangeur de canaux" && is_mixer_adjustment(layer))
+            && !(feature == "réglage Exposition" && is_exposure_adjustment(layer))
+            && !(feature == "réglage Postérisation" && layer.psd_posterize.is_some())
+            && !(feature == "réglage Seuil" && layer.psd_threshold.is_some())
     });
     has_native_feature
         && !layer_has_pixels(layer)
         && layer.solid_fill.is_none()
+        && !is_gradient_fill(layer)
         && !is_invert_adjustment(layer)
         && !is_levels_adjustment(layer)
         && !is_color_balance_adjustment(layer)
+        && !is_hsl_adjustment(layer)
+        && !is_curves_adjustment(layer)
+        && !is_vibrance_adjustment(layer)
+        && !is_black_white_adjustment(layer)
+        && !is_mixer_adjustment(layer)
+        && !is_exposure_adjustment(layer)
+        && layer.psd_posterize.is_none()
+        && layer.psd_threshold.is_none()
 }
 
 fn should_use_composite(psd: &PsdFile) -> bool {
@@ -319,6 +664,9 @@ fn build_report(
             if feature == "remplissage couleur" && layer.solid_fill.is_some() {
                 continue;
             }
+            if feature == "remplissage dégradé" && is_gradient_fill(layer) {
+                continue;
+            }
             if feature == "réglage Inversion" && is_invert_adjustment(layer) {
                 continue;
             }
@@ -326,6 +674,30 @@ fn build_report(
                 continue;
             }
             if feature == "réglage Balance couleur" && is_color_balance_adjustment(layer) {
+                continue;
+            }
+            if feature == "réglage Teinte/Saturation" && is_hsl_adjustment(layer) {
+                continue;
+            }
+            if feature == "réglage Courbes" && is_curves_adjustment(layer) {
+                continue;
+            }
+            if feature == "réglage Vibrance" && is_vibrance_adjustment(layer) {
+                continue;
+            }
+            if feature == "réglage Noir et blanc" && is_black_white_adjustment(layer) {
+                continue;
+            }
+            if feature == "réglage Mélangeur de canaux" && is_mixer_adjustment(layer) {
+                continue;
+            }
+            if feature == "réglage Exposition" && is_exposure_adjustment(layer) {
+                continue;
+            }
+            if feature == "réglage Postérisation" && layer.psd_posterize.is_some() {
+                continue;
+            }
+            if feature == "réglage Seuil" && layer.psd_threshold.is_some() {
                 continue;
             }
             let (action, severity, message) = classify_psd_feature(feature, &layer.name);
@@ -492,6 +864,398 @@ fn build_archive(psd: &PsdFile, file_name: &str) -> SessionArchive {
                 }
                 _ => {}
             }
+            if let Some(levels) = source.psd_posterize {
+                let id = format!("l-{}", next_id);
+                next_id += 1;
+                let instance_id = format!("adj-{}", next_adjustment);
+                next_adjustment += 1;
+                applied_adjustments.push(AppliedAdjustment::new(
+                    instance_id.clone(),
+                    AdjustmentInfo::new(
+                        "posterize",
+                        "Postérisation",
+                        "Couleur",
+                        "Postérisation PSD",
+                    ),
+                ));
+                let owner = format!("adj:{instance_id}");
+                controls.set_number(&owner, "levels", levels.clamp(2, 255) as f64);
+                let mut adjustment =
+                    Layer::new(id.clone(), source.name.clone(), LayerKind::Adjustment)
+                        .with_depth(depth)
+                        .with_adjustment_instance(instance_id);
+                adjustment.visible = source.visible;
+                adjustment.opacity = source.opacity.clamp(0.0, 1.0);
+                adjustment.blend = source.blend.clone();
+                adjustment.clipping = source.clipping;
+                adjustment.lock_transparency = source.lock_transparency;
+                if let Some(mask) = source.mask.as_ref() {
+                    adjustment.has_mask = true;
+                    adjustment.mask_disabled = mask.disabled;
+                    adjustment.mask_inverted = mask.inverted;
+                    let grid = tile_grid_from_mask(
+                        mask.left,
+                        mask.top,
+                        mask.width,
+                        mask.height,
+                        &mask.pixels,
+                    );
+                    content.set_mask(id, Arc::new(grid));
+                }
+                layers.push(adjustment);
+                continue;
+            }
+            if let Some(threshold) = source.psd_threshold {
+                let id = format!("l-{}", next_id);
+                next_id += 1;
+                let instance_id = format!("adj-{}", next_adjustment);
+                next_adjustment += 1;
+                applied_adjustments.push(AppliedAdjustment::new(
+                    instance_id.clone(),
+                    AdjustmentInfo::new("threshold", "Seuil", "Lumière et couleur", "Seuil PSD"),
+                ));
+                let owner = format!("adj:{instance_id}");
+                controls.set_number(&owner, "threshold", threshold.clamp(1, 255) as f64);
+                let mut adjustment =
+                    Layer::new(id.clone(), source.name.clone(), LayerKind::Adjustment)
+                        .with_depth(depth)
+                        .with_adjustment_instance(instance_id);
+                adjustment.visible = source.visible;
+                adjustment.opacity = source.opacity.clamp(0.0, 1.0);
+                adjustment.blend = source.blend.clone();
+                adjustment.clipping = source.clipping;
+                adjustment.lock_transparency = source.lock_transparency;
+                if let Some(mask) = source.mask.as_ref() {
+                    adjustment.has_mask = true;
+                    adjustment.mask_disabled = mask.disabled;
+                    adjustment.mask_inverted = mask.inverted;
+                    let grid = tile_grid_from_mask(
+                        mask.left,
+                        mask.top,
+                        mask.width,
+                        mask.height,
+                        &mask.pixels,
+                    );
+                    content.set_mask(id, Arc::new(grid));
+                }
+                layers.push(adjustment);
+                continue;
+            }
+            if let Some(exposure) = source
+                .psd_exposure
+                .as_ref()
+                .filter(|exposure| (exposure.gamma - 1.0).abs() < 0.01)
+            {
+                let id = format!("l-{}", next_id);
+                next_id += 1;
+                let instance_id = format!("adj-{}", next_adjustment);
+                next_adjustment += 1;
+                applied_adjustments.push(AppliedAdjustment::new(
+                    instance_id.clone(),
+                    AdjustmentInfo::new(
+                        "exposure",
+                        "Exposition",
+                        "Lumière et couleur",
+                        "Exposition PSD",
+                    ),
+                ));
+                let owner = format!("adj:{instance_id}");
+                controls.set_number(
+                    &owner,
+                    "exposure",
+                    exposure.exposure.clamp(-4.0, 4.0) as f64,
+                );
+                controls.set_number(&owner, "brightness", 0.0);
+                controls.set_number(&owner, "contrast", 0.0);
+                controls.set_number(
+                    &owner,
+                    "blackPoint",
+                    (-exposure.offset).clamp(-0.5, 0.5) as f64,
+                );
+                controls.set_number(&owner, "recovery", 0.0);
+                controls.set_number(&owner, "preserveLuminance", 0.0);
+                let mut adjustment =
+                    Layer::new(id.clone(), source.name.clone(), LayerKind::Adjustment)
+                        .with_depth(depth)
+                        .with_adjustment_instance(instance_id);
+                adjustment.visible = source.visible;
+                adjustment.opacity = source.opacity.clamp(0.0, 1.0);
+                adjustment.blend = source.blend.clone();
+                adjustment.clipping = source.clipping;
+                adjustment.lock_transparency = source.lock_transparency;
+                if let Some(mask) = source.mask.as_ref() {
+                    adjustment.has_mask = true;
+                    adjustment.mask_disabled = mask.disabled;
+                    adjustment.mask_inverted = mask.inverted;
+                    let grid = tile_grid_from_mask(
+                        mask.left,
+                        mask.top,
+                        mask.width,
+                        mask.height,
+                        &mask.pixels,
+                    );
+                    content.set_mask(id, Arc::new(grid));
+                }
+                layers.push(adjustment);
+                continue;
+            }
+            if let Some(mixer) = source.psd_channel_mixer.as_ref() {
+                let id = format!("l-{}", next_id);
+                next_id += 1;
+                let instance_id = format!("adj-{}", next_adjustment);
+                next_adjustment += 1;
+                applied_adjustments.push(AppliedAdjustment::new(
+                    instance_id.clone(),
+                    AdjustmentInfo::new(
+                        "channelMixer",
+                        "Mélangeur de canaux",
+                        "Couleur",
+                        "Mélangeur de canaux PSD",
+                    ),
+                ));
+                let owner = format!("adj:{instance_id}");
+                if mixer.monochrome {
+                    controls.set_number(&owner, "psd.mixer.monochrome", 1.0);
+                    let inputs = ["red", "green", "blue"];
+                    for (index, input) in inputs.iter().enumerate() {
+                        controls.set_number(
+                            &owner,
+                            &format!("psd.mixer.gray.{input}"),
+                            mixer.rows[0][index] as f64,
+                        );
+                    }
+                } else {
+                    controls.set_number(&owner, "psd.mixer.monochrome", 0.0);
+                    let outputs = ["red", "green", "blue"];
+                    let inputs = ["red", "green", "blue"];
+                    for (row_index, output) in outputs.iter().enumerate() {
+                        for (column_index, input) in inputs.iter().enumerate() {
+                            controls.set_number(
+                                &owner,
+                                &format!("psd.mixer.{output}.{input}"),
+                                mixer.rows[row_index][column_index] as f64,
+                            );
+                        }
+                    }
+                }
+                let mut adjustment =
+                    Layer::new(id.clone(), source.name.clone(), LayerKind::Adjustment)
+                        .with_depth(depth)
+                        .with_adjustment_instance(instance_id);
+                adjustment.visible = source.visible;
+                adjustment.opacity = source.opacity.clamp(0.0, 1.0);
+                adjustment.blend = source.blend.clone();
+                adjustment.clipping = source.clipping;
+                adjustment.lock_transparency = source.lock_transparency;
+                if let Some(mask) = source.mask.as_ref() {
+                    adjustment.has_mask = true;
+                    adjustment.mask_disabled = mask.disabled;
+                    adjustment.mask_inverted = mask.inverted;
+                    let grid = tile_grid_from_mask(
+                        mask.left,
+                        mask.top,
+                        mask.width,
+                        mask.height,
+                        &mask.pixels,
+                    );
+                    content.set_mask(id, Arc::new(grid));
+                }
+                layers.push(adjustment);
+                continue;
+            }
+            if let Some(bw) = source.psd_black_white.as_ref().filter(|bw| !bw.use_tint) {
+                let id = format!("l-{}", next_id);
+                next_id += 1;
+                let instance_id = format!("adj-{}", next_adjustment);
+                next_adjustment += 1;
+                applied_adjustments.push(AppliedAdjustment::new(
+                    instance_id.clone(),
+                    AdjustmentInfo::new(
+                        "monochrome",
+                        "Noir et blanc",
+                        "Couleur",
+                        "Noir et blanc PSD",
+                    ),
+                ));
+                let owner = format!("adj:{instance_id}");
+                let ranges = ["red", "yellow", "green", "cyan", "blue", "magenta"];
+                for (index, range) in ranges.iter().enumerate() {
+                    controls.set_number(
+                        &owner,
+                        &format!("psd.bw.{range}"),
+                        bw.ranges[index] as f64,
+                    );
+                }
+                let mut adjustment =
+                    Layer::new(id.clone(), source.name.clone(), LayerKind::Adjustment)
+                        .with_depth(depth)
+                        .with_adjustment_instance(instance_id);
+                adjustment.visible = source.visible;
+                adjustment.opacity = source.opacity.clamp(0.0, 1.0);
+                adjustment.blend = source.blend.clone();
+                adjustment.clipping = source.clipping;
+                adjustment.lock_transparency = source.lock_transparency;
+                if let Some(mask) = source.mask.as_ref() {
+                    adjustment.has_mask = true;
+                    adjustment.mask_disabled = mask.disabled;
+                    adjustment.mask_inverted = mask.inverted;
+                    let grid = tile_grid_from_mask(
+                        mask.left,
+                        mask.top,
+                        mask.width,
+                        mask.height,
+                        &mask.pixels,
+                    );
+                    content.set_mask(id, Arc::new(grid));
+                }
+                layers.push(adjustment);
+                continue;
+            }
+            if let Some(vibrance) = source.psd_vibrance {
+                let id = format!("l-{}", next_id);
+                next_id += 1;
+                let instance_id = format!("adj-{}", next_adjustment);
+                next_adjustment += 1;
+                applied_adjustments.push(AppliedAdjustment::new(
+                    instance_id.clone(),
+                    AdjustmentInfo::new("vibrance", "Vibrance", "Couleur", "Vibrance PSD"),
+                ));
+                let owner = format!("adj:{instance_id}");
+                controls.set_number(&owner, "vibrance", vibrance.vibrance as f64);
+                controls.set_number(&owner, "saturation", vibrance.saturation as f64);
+                let mut adjustment =
+                    Layer::new(id.clone(), source.name.clone(), LayerKind::Adjustment)
+                        .with_depth(depth)
+                        .with_adjustment_instance(instance_id);
+                adjustment.visible = source.visible;
+                adjustment.opacity = source.opacity.clamp(0.0, 1.0);
+                adjustment.blend = source.blend.clone();
+                adjustment.clipping = source.clipping;
+                adjustment.lock_transparency = source.lock_transparency;
+                if let Some(mask) = source.mask.as_ref() {
+                    adjustment.has_mask = true;
+                    adjustment.mask_disabled = mask.disabled;
+                    adjustment.mask_inverted = mask.inverted;
+                    let grid = tile_grid_from_mask(
+                        mask.left,
+                        mask.top,
+                        mask.width,
+                        mask.height,
+                        &mask.pixels,
+                    );
+                    content.set_mask(id, Arc::new(grid));
+                }
+                layers.push(adjustment);
+                continue;
+            }
+            if let Some(hsl) = source.psd_hsl.as_ref().filter(|hsl| !hsl.colorize) {
+                let id = format!("l-{}", next_id);
+                next_id += 1;
+                let instance_id = format!("adj-{}", next_adjustment);
+                next_adjustment += 1;
+                applied_adjustments.push(AppliedAdjustment::new(
+                    instance_id.clone(),
+                    AdjustmentInfo::new(
+                        "hsl",
+                        "Teinte, saturation, luminance",
+                        "Couleur",
+                        "Teinte/Saturation PSD",
+                    ),
+                ));
+                let owner = format!("adj:{instance_id}");
+                let components = ["hue", "saturation", "luminance"];
+                for (index, component) in components.iter().enumerate() {
+                    controls.set_number(
+                        &owner,
+                        &format!("psd.hsl.master.{component}"),
+                        hsl.master[index] as f64,
+                    );
+                }
+                let bands = ["reds", "yellows", "greens", "cyans", "blues", "magentas"];
+                for (band_index, band) in bands.iter().enumerate() {
+                    for (index, component) in components.iter().enumerate() {
+                        controls.set_number(
+                            &owner,
+                            &format!("psd.hsl.{band}.{component}"),
+                            hsl.ranges[band_index][index] as f64,
+                        );
+                    }
+                }
+                let mut adjustment =
+                    Layer::new(id.clone(), source.name.clone(), LayerKind::Adjustment)
+                        .with_depth(depth)
+                        .with_adjustment_instance(instance_id);
+                adjustment.visible = source.visible;
+                adjustment.opacity = source.opacity.clamp(0.0, 1.0);
+                adjustment.blend = source.blend.clone();
+                adjustment.clipping = source.clipping;
+                adjustment.lock_transparency = source.lock_transparency;
+                if let Some(mask) = source.mask.as_ref() {
+                    adjustment.has_mask = true;
+                    adjustment.mask_disabled = mask.disabled;
+                    adjustment.mask_inverted = mask.inverted;
+                    let grid = tile_grid_from_mask(
+                        mask.left,
+                        mask.top,
+                        mask.width,
+                        mask.height,
+                        &mask.pixels,
+                    );
+                    content.set_mask(id, Arc::new(grid));
+                }
+                layers.push(adjustment);
+                continue;
+            }
+            if let Some(curves) = source.psd_curves.as_ref() {
+                let id = format!("l-{}", next_id);
+                next_id += 1;
+                let instance_id = format!("adj-{}", next_adjustment);
+                next_adjustment += 1;
+                applied_adjustments.push(AppliedAdjustment::new(
+                    instance_id.clone(),
+                    AdjustmentInfo::new("curves", "Courbes", "Lumière et couleur", "Courbes PSD"),
+                ));
+                let owner = format!("adj:{instance_id}");
+                let channels = ["rgb", "red", "green", "blue"];
+                for (channel_index, channel) in channels.iter().enumerate() {
+                    for (point_index, (x, y)) in curves.channels[channel_index].iter().enumerate() {
+                        controls.set_number(
+                            &owner,
+                            &format!("psd.curves.{channel}.{point_index}.x"),
+                            *x as f64,
+                        );
+                        controls.set_number(
+                            &owner,
+                            &format!("psd.curves.{channel}.{point_index}.y"),
+                            *y as f64,
+                        );
+                    }
+                }
+                let mut adjustment =
+                    Layer::new(id.clone(), source.name.clone(), LayerKind::Adjustment)
+                        .with_depth(depth)
+                        .with_adjustment_instance(instance_id);
+                adjustment.visible = source.visible;
+                adjustment.opacity = source.opacity.clamp(0.0, 1.0);
+                adjustment.blend = source.blend.clone();
+                adjustment.clipping = source.clipping;
+                adjustment.lock_transparency = source.lock_transparency;
+                if let Some(mask) = source.mask.as_ref() {
+                    adjustment.has_mask = true;
+                    adjustment.mask_disabled = mask.disabled;
+                    adjustment.mask_inverted = mask.inverted;
+                    let grid = tile_grid_from_mask(
+                        mask.left,
+                        mask.top,
+                        mask.width,
+                        mask.height,
+                        &mask.pixels,
+                    );
+                    content.set_mask(id, Arc::new(grid));
+                }
+                layers.push(adjustment);
+                continue;
+            }
             if let Some(balance) = source.psd_color_balance.as_ref() {
                 let id = format!("l-{}", next_id);
                 next_id += 1;
@@ -642,6 +1406,37 @@ fn build_archive(psd: &PsdFile, file_name: &str) -> SessionArchive {
                     content.set_mask(id, Arc::new(grid));
                 }
                 layers.push(adjustment);
+                continue;
+            }
+            if let Some(fill) = source
+                .psd_gradient_fill
+                .as_ref()
+                .and_then(|gradient| psd_gradient_fill_value(gradient, psd, source))
+            {
+                let id = format!("l-{}", next_id);
+                next_id += 1;
+                let mut fill_layer = Layer::new(id.clone(), source.name.clone(), LayerKind::Fill)
+                    .with_depth(depth)
+                    .with_fill(fill);
+                fill_layer.visible = source.visible;
+                fill_layer.opacity = source.opacity.clamp(0.0, 1.0);
+                fill_layer.blend = source.blend.clone();
+                fill_layer.clipping = source.clipping;
+                fill_layer.lock_transparency = source.lock_transparency;
+                if let Some(mask) = source.mask.as_ref() {
+                    fill_layer.has_mask = true;
+                    fill_layer.mask_disabled = mask.disabled;
+                    fill_layer.mask_inverted = mask.inverted;
+                    let grid = tile_grid_from_mask(
+                        mask.left,
+                        mask.top,
+                        mask.width,
+                        mask.height,
+                        &mask.pixels,
+                    );
+                    content.set_mask(id, Arc::new(grid));
+                }
+                layers.push(fill_layer);
                 continue;
             }
             if let Some([red, green, blue, alpha]) = source.solid_fill {

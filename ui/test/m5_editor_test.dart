@@ -195,7 +195,7 @@ void main() {
             .first,
       );
       expect(find.byKey(const ValueKey('preset-chaud')), findsOneWidget);
-      expect(find.textContaining('18 disponibles'), findsOneWidget);
+      expect(find.textContaining('20 disponibles'), findsOneWidget);
     },
   );
 }

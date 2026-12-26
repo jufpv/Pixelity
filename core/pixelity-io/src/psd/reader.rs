@@ -5,12 +5,16 @@ use std::io::Read;
 
 use flate2::read::ZlibDecoder;
 
-use super::descriptor::parse_solid_color_descriptor;
+use super::descriptor::{
+    parse_descriptor_scalars, parse_gradient_fill_descriptor, parse_solid_color_descriptor,
+};
 use super::rle::decode_row;
 use super::{
     blend_label_from_key, corrupt_psd, invalid_psd, too_large_psd, unsupported_psd,
-    validate_dimensions, validate_layer_size, PsdColorBalanceData, PsdFile, PsdLayer, PsdLayerMask,
-    PsdResource, PsdSectionDivider, MAX_PSD_DECOMPRESSED_BYTES, MAX_PSD_LAYERS, PSD_SIGNATURE,
+    validate_dimensions, validate_layer_size, PsdBlackWhiteData, PsdChannelMixerData,
+    PsdColorBalanceData, PsdCurvesData, PsdExposureData, PsdFile, PsdGradientFillData, PsdHslData,
+    PsdLayer, PsdLayerMask, PsdResource, PsdSectionDivider, PsdVibranceData,
+    MAX_PSD_DECOMPRESSED_BYTES, MAX_PSD_LAYERS, PSD_SIGNATURE,
 };
 use crate::{IoError, IoResult};
 
@@ -362,6 +366,244 @@ struct RawLayerRecord {
     solid_fill: Option<[u8; 4]>,
     psd_levels: Option<[[f32; 5]; 4]>,
     psd_color_balance: Option<PsdColorBalanceData>,
+    psd_hsl: Option<PsdHslData>,
+    psd_curves: Option<PsdCurvesData>,
+    psd_vibrance: Option<PsdVibranceData>,
+    psd_black_white: Option<PsdBlackWhiteData>,
+    psd_channel_mixer: Option<PsdChannelMixerData>,
+    psd_exposure: Option<PsdExposureData>,
+    psd_gradient_fill: Option<PsdGradientFillData>,
+    psd_posterize: Option<u16>,
+    psd_threshold: Option<u16>,
+}
+
+fn parse_exposure(payload: &[u8]) -> Option<PsdExposureData> {
+    if payload.len() < 14 {
+        return None;
+    }
+    let read_f32 = |offset: usize| -> f32 {
+        f32::from_be_bytes([
+            payload[offset],
+            payload[offset + 1],
+            payload[offset + 2],
+            payload[offset + 3],
+        ])
+    };
+    let exposure = read_f32(2);
+    let offset = read_f32(6);
+    let gamma = read_f32(10);
+    if !exposure.is_finite() || !offset.is_finite() || !gamma.is_finite() {
+        return None;
+    }
+    Some(PsdExposureData {
+        exposure,
+        offset,
+        gamma: if gamma > 0.0 { gamma } else { 1.0 },
+    })
+}
+
+fn parse_channel_mixer(payload: &[u8]) -> Option<PsdChannelMixerData> {
+    if payload.len() < 14 {
+        return None;
+    }
+    let version = u16::from_be_bytes([payload[0], payload[1]]);
+    if version != 1 {
+        return None;
+    }
+    let monochrome = u16::from_be_bytes([payload[2], payload[3]]) != 0;
+    let values_count = (payload.len() - 4) / 2;
+    let read = |index: usize| -> i16 {
+        let offset = 4 + index * 2;
+        i16::from_be_bytes([payload[offset], payload[offset + 1]])
+    };
+    let mut rows = [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    for (row_index, row) in rows.iter_mut().enumerate() {
+        for (col_index, value) in row.iter_mut().enumerate() {
+            let flat = row_index * 5 + col_index;
+            if flat < values_count {
+                *value = (read(flat) as f32 / 100.0).clamp(-4.0, 4.0);
+            }
+        }
+    }
+    Some(PsdChannelMixerData { monochrome, rows })
+}
+
+fn parse_black_white(payload: &[u8]) -> Option<PsdBlackWhiteData> {
+    let scalars = parse_descriptor_scalars(payload)?;
+    let keys: [&[u8]; 6] = [b"Rd  ", b"Yllw", b"Grn ", b"Cyn ", b"Bl  ", b"Mgnt"];
+    let mut ranges = [0.0f32; 6];
+    let mut found = false;
+    let mut use_tint = false;
+    for (key, value) in scalars {
+        if let Some(index) = keys
+            .iter()
+            .position(|candidate| *candidate == key.as_slice())
+        {
+            ranges[index] = ((value as f32 - 50.0) / 100.0).clamp(-1.0, 1.0);
+            found = true;
+        } else if key.as_slice() == b"useTint" {
+            use_tint = value >= 0.5;
+        }
+    }
+    if !found {
+        return None;
+    }
+    Some(PsdBlackWhiteData { ranges, use_tint })
+}
+
+fn parse_vibrance(payload: &[u8]) -> Option<PsdVibranceData> {
+    let scalars = parse_descriptor_scalars(payload)?;
+    let mut vibrance = 0.0f64;
+    let mut saturation = 0.0f64;
+    let mut found = false;
+    for (key, value) in scalars {
+        match key.as_slice() {
+            b"vibrance" => {
+                vibrance = value;
+                found = true;
+            }
+            b"Strt" => {
+                saturation = value;
+                found = true;
+            }
+            _ => {}
+        }
+    }
+    if !found {
+        return None;
+    }
+    Some(PsdVibranceData {
+        vibrance: vibrance as f32 / 100.0,
+        saturation: saturation as f32 / 100.0,
+    })
+}
+
+fn parse_hsl(payload: &[u8]) -> Option<PsdHslData> {
+    if payload.len() < 100 {
+        return None;
+    }
+    let version = u16::from_be_bytes([payload[0], payload[1]]);
+    if version != 2 {
+        return None;
+    }
+    let read_i16 =
+        |offset: usize| -> i16 { i16::from_be_bytes([payload[offset], payload[offset + 1]]) };
+    let colorize = payload[2] != 0;
+    let triple = |base: usize| -> [f32; 3] {
+        let hue = read_i16(base) as f32;
+        let saturation = (read_i16(base + 2) as f32 / 100.0).clamp(-1.0, 1.0);
+        let luminance = (read_i16(base + 4) as f32 / 100.0).clamp(-1.0, 1.0);
+        [hue.clamp(-180.0, 180.0), saturation, luminance]
+    };
+    let master = triple(10);
+    let mut ranges = [[0.0f32; 3]; 6];
+    for (index, range) in ranges.iter_mut().enumerate() {
+        *range = triple(16 + index * 14 + 8);
+    }
+    Some(PsdHslData {
+        master,
+        ranges,
+        colorize,
+    })
+}
+
+fn parse_curves(payload: &[u8]) -> Option<PsdCurvesData> {
+    if payload.len() < 7 || payload[0] != 0 {
+        return None;
+    }
+    let version = u16::from_be_bytes([payload[1], payload[2]]);
+    let count_map = u32::from_be_bytes([payload[3], payload[4], payload[5], payload[6]]);
+    if version != 1 && version != 4 {
+        return None;
+    }
+    let count = if version == 1 {
+        count_map.count_ones() as usize
+    } else {
+        count_map as usize
+    };
+    if count > 32 {
+        return None;
+    }
+    let mut pos = 7usize;
+    let mut data_curves: Vec<Vec<(f32, f32)>> = Vec::with_capacity(count);
+    let read_u16 = |payload: &[u8], offset: usize| -> Option<u16> {
+        let end = offset.checked_add(2)?;
+        if end > payload.len() {
+            return None;
+        }
+        Some(u16::from_be_bytes([payload[offset], payload[end - 1]]))
+    };
+    for _ in 0..count {
+        let point_count = read_u16(payload, pos)? as usize;
+        pos += 2;
+        if point_count > 64 {
+            return None;
+        }
+        let mut points = Vec::with_capacity(point_count);
+        for _ in 0..point_count {
+            let y = read_u16(payload, pos)? as f32 / 255.0;
+            let x = read_u16(payload, pos + 2)? as f32 / 255.0;
+            pos += 4;
+            points.push((x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)));
+        }
+        data_curves.push(points);
+    }
+    let mut channels: [Vec<(f32, f32)>; 4] = Default::default();
+    let mut used_extra = false;
+    if version == 1 && payload.len() >= pos + 10 && &payload[pos..pos + 4] == b"Crv " {
+        let extra_count = u32::from_be_bytes([
+            payload[pos + 6],
+            payload[pos + 7],
+            payload[pos + 8],
+            payload[pos + 9],
+        ]) as usize;
+        pos += 10;
+        if extra_count <= 32 {
+            let mut parsed_extra = 0usize;
+            for _ in 0..extra_count {
+                let channel_id = read_u16(payload, pos)? as usize;
+                let point_count = read_u16(payload, pos + 2)? as usize;
+                pos += 4;
+                if point_count > 64 {
+                    return None;
+                }
+                let mut points = Vec::with_capacity(point_count);
+                for _ in 0..point_count {
+                    let y = read_u16(payload, pos)? as f32 / 255.0;
+                    let x = read_u16(payload, pos + 2)? as f32 / 255.0;
+                    pos += 4;
+                    points.push((x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)));
+                }
+                if channel_id < 4 {
+                    channels[channel_id] = points;
+                    parsed_extra += 1;
+                }
+            }
+            used_extra = parsed_extra > 0;
+        }
+    }
+    if !used_extra {
+        if version == 4 {
+            for (index, points) in data_curves.into_iter().take(4).enumerate() {
+                channels[index] = points;
+            }
+        } else {
+            let bit_channels: Vec<usize> = (0..32usize)
+                .filter(|channel| count_map >> channel & 1 != 0)
+                .collect();
+            for (data_index, channel) in bit_channels.into_iter().enumerate() {
+                if let Some(points) = data_curves.get(data_index) {
+                    if let Some(slot) = channels.get_mut(channel) {
+                        *slot = points.clone();
+                    }
+                }
+            }
+        }
+    }
+    if channels.iter().all(Vec::is_empty) {
+        return None;
+    }
+    Some(PsdCurvesData { channels })
 }
 
 fn parse_color_balance(payload: &[u8]) -> Option<PsdColorBalanceData> {
@@ -503,6 +745,15 @@ fn parse_layer_record(reader: &mut Reader<'_>) -> IoResult<RawLayerRecord> {
     let mut solid_fill = None;
     let mut psd_levels = None;
     let mut psd_color_balance = None;
+    let mut psd_hsl = None;
+    let mut psd_curves = None;
+    let mut psd_vibrance = None;
+    let mut psd_black_white = None;
+    let mut psd_channel_mixer = None;
+    let mut psd_exposure = None;
+    let mut psd_gradient_fill = None;
+    let mut psd_posterize = None;
+    let mut psd_threshold = None;
     if &blend_key == b"diss" {
         push_feature(&mut features, "mode Dissolve");
     }
@@ -563,6 +814,42 @@ fn parse_layer_record(reader: &mut Reader<'_>) -> IoResult<RawLayerRecord> {
                     solid_fill = Some(color);
                 }
             }
+            b"mixr" => {
+                push_feature(&mut features, "réglage Mélangeur de canaux");
+                if let Some(mixer) = parse_channel_mixer(payload) {
+                    psd_channel_mixer = Some(mixer);
+                }
+            }
+            b"expA" => {
+                push_feature(&mut features, "réglage Exposition");
+                if let Some(exposure) = parse_exposure(payload) {
+                    psd_exposure = Some(exposure);
+                }
+            }
+            b"blwh" => {
+                push_feature(&mut features, "réglage Noir et blanc");
+                if let Some(bw) = parse_black_white(payload) {
+                    psd_black_white = Some(bw);
+                }
+            }
+            b"vibA" => {
+                push_feature(&mut features, "réglage Vibrance");
+                if let Some(vibrance) = parse_vibrance(payload) {
+                    psd_vibrance = Some(vibrance);
+                }
+            }
+            b"hue2" | b"hue " => {
+                push_feature(&mut features, "réglage Teinte/Saturation");
+                if let Some(hsl) = parse_hsl(payload) {
+                    psd_hsl = Some(hsl);
+                }
+            }
+            b"curv" => {
+                push_feature(&mut features, "réglage Courbes");
+                if let Some(curves) = parse_curves(payload) {
+                    psd_curves = Some(curves);
+                }
+            }
             b"blnc" => {
                 push_feature(&mut features, "réglage Balance couleur");
                 if let Some(balance) = parse_color_balance(payload) {
@@ -575,7 +862,24 @@ fn parse_layer_record(reader: &mut Reader<'_>) -> IoResult<RawLayerRecord> {
                     psd_levels = Some(levels);
                 }
             }
-            b"GdFl" => push_feature(&mut features, "remplissage dégradé"),
+            b"GdFl" => {
+                push_feature(&mut features, "remplissage dégradé");
+                if let Some(gradient) = parse_gradient_fill_descriptor(payload) {
+                    psd_gradient_fill = Some(gradient);
+                }
+            }
+            b"post" => {
+                push_feature(&mut features, "réglage Postérisation");
+                if payload.len() >= 2 {
+                    psd_posterize = Some(u16::from_be_bytes([payload[0], payload[1]]));
+                }
+            }
+            b"thrs" => {
+                push_feature(&mut features, "réglage Seuil");
+                if payload.len() >= 2 {
+                    psd_threshold = Some(u16::from_be_bytes([payload[0], payload[1]]));
+                }
+            }
             b"PtFl" => push_feature(&mut features, "remplissage motif"),
             b"lfx2" | b"lrFX" => push_feature(&mut features, "effets de calque"),
             b"SoLd" | b"PlLd" | b"lnk2" => push_feature(&mut features, "objet intelligent"),
@@ -604,6 +908,15 @@ fn parse_layer_record(reader: &mut Reader<'_>) -> IoResult<RawLayerRecord> {
         solid_fill,
         psd_levels,
         psd_color_balance,
+        psd_hsl,
+        psd_curves,
+        psd_vibrance,
+        psd_black_white,
+        psd_channel_mixer,
+        psd_exposure,
+        psd_gradient_fill,
+        psd_posterize,
+        psd_threshold,
     })
 }
 
@@ -791,6 +1104,15 @@ fn parse_layers(
             solid_fill: record.solid_fill,
             psd_levels: record.psd_levels,
             psd_color_balance: record.psd_color_balance,
+            psd_hsl: record.psd_hsl,
+            psd_curves: record.psd_curves,
+            psd_vibrance: record.psd_vibrance,
+            psd_black_white: record.psd_black_white,
+            psd_channel_mixer: record.psd_channel_mixer,
+            psd_exposure: record.psd_exposure,
+            psd_gradient_fill: record.psd_gradient_fill,
+            psd_posterize: record.psd_posterize,
+            psd_threshold: record.psd_threshold,
         });
     }
     Ok(layers)

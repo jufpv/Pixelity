@@ -1,4 +1,4 @@
-//! Descripteurs des 18 réglages du catalogue de l'interface (M5).
+//! Descripteurs des 20 réglages du catalogue de l'interface.
 //!
 //! Chaque descripteur reprend l'identifiant, le nom, la catégorie, le résumé
 //! et les contrôles de `ui/lib/domain/catalog.dart`. Le cœur s'en sert pour
@@ -317,6 +317,12 @@ const INVERT_CONTROLS: &[ControlDescriptor] = &[
     slider("opacity", "Opacité", 0.0, 1.0, 1.0, 0.01, Some("%")),
 ];
 
+const POSTERIZE_CONTROLS: &[ControlDescriptor] =
+    &[slider("levels", "Niveaux", 2.0, 255.0, 4.0, 1.0, None)];
+
+const THRESHOLD_CONTROLS: &[ControlDescriptor] =
+    &[slider("threshold", "Seuil", 1.0, 255.0, 128.0, 1.0, None)];
+
 const LUT_CONTROLS: &[ControlDescriptor] = &[
     action("file", "Fichier .cube / .3dl"),
     slider("intensity", "Intensité", 0.0, 1.0, 1.0, 0.01, Some("%")),
@@ -384,7 +390,7 @@ const SUPER_RESOLUTION_CONTROLS: &[ControlDescriptor] = &[
     choice("engine", "Moteur", SUPER_ENGINES, "Local (recommandé)"),
 ];
 
-/// Catalogue des 18 réglages, dans l'ordre du catalogue de l'interface.
+/// Catalogue des 20 réglages, dans l'ordre du catalogue de l'interface.
 pub static DESCRIPTORS: &[AdjustmentDescriptor] = &[
     AdjustmentDescriptor {
         id: "exposure",
@@ -471,6 +477,20 @@ pub static DESCRIPTORS: &[AdjustmentDescriptor] = &[
         controls: INVERT_CONTROLS,
     },
     AdjustmentDescriptor {
+        id: "posterize",
+        name: "Postérisation",
+        category: "Couleur",
+        summary: "Réduction du nombre de niveaux par canal",
+        controls: POSTERIZE_CONTROLS,
+    },
+    AdjustmentDescriptor {
+        id: "threshold",
+        name: "Seuil",
+        category: "Lumière et couleur",
+        summary: "Binarisation selon la luminance",
+        controls: THRESHOLD_CONTROLS,
+    },
+    AdjustmentDescriptor {
         id: "lut",
         name: "LUT",
         category: "Couleur",
@@ -524,8 +544,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalogue_de_dix_huit_reglages() {
-        assert_eq!(DESCRIPTORS.len(), 18);
+    fn catalogue_de_vingt_reglages() {
+        assert_eq!(DESCRIPTORS.len(), 20);
         let ids: Vec<_> = DESCRIPTORS.iter().map(|item| item.id).collect();
         let expected = [
             "exposure",
@@ -540,6 +560,8 @@ mod tests {
             "monochrome",
             "colorReplace",
             "invert",
+            "posterize",
+            "threshold",
             "lut",
             "sharpen",
             "denoise",

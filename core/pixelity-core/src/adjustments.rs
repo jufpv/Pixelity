@@ -511,6 +511,12 @@ enum Op {
         blend: BlendMode,
         opacity: f32,
     },
+    Posterize {
+        levels: f32,
+    },
+    Threshold {
+        threshold: f32,
+    },
     Lut {
         intensity: f32,
         interpolation: LutInterpolation,
@@ -1040,6 +1046,12 @@ impl AdjustmentOp {
                 },
                 opacity: number("opacity") as f32,
             },
+            "posterize" => Op::Posterize {
+                levels: number("levels") as f32,
+            },
+            "threshold" => Op::Threshold {
+                threshold: number("threshold") as f32,
+            },
             "lut" => Op::Lut {
                 intensity: number("intensity") as f32,
                 interpolation: parse_lut_interpolation(choice("interpolation")),
@@ -1178,6 +1190,8 @@ impl AdjustmentOp {
                 ..
             } => target[1..4] == replacement[1..4],
             Op::Invert { opacity, .. } => *opacity == 0.0,
+            Op::Posterize { levels } => *levels >= 255.0,
+            Op::Threshold { .. } => false,
             Op::Lut { .. } => true,
             Op::Sharpen { amount, .. } => *amount == 0.0,
             Op::Denoise {
@@ -1411,7 +1425,9 @@ impl AdjustmentOp {
             | Op::ChannelMixer { .. }
             | Op::Monochrome { .. }
             | Op::ColorReplace { .. }
-            | Op::Invert { .. } => self.apply_point_op(pixel),
+            | Op::Invert { .. }
+            | Op::Posterize { .. }
+            | Op::Threshold { .. } => self.apply_point_op(pixel),
             Op::Neutral
             | Op::Clarity { .. }
             | Op::Lut { .. }
@@ -1582,6 +1598,10 @@ impl AdjustmentOp {
                 blend,
                 opacity,
             } => apply_invert(pixel, *channel, *blend, *opacity),
+            Op::Posterize { levels } => map_straight(pixel, |rgb| apply_posterize(rgb, *levels)),
+            Op::Threshold { threshold } => {
+                map_straight(pixel, |rgb| apply_threshold(rgb, *threshold))
+            }
             _ => pixel,
         }
     }
@@ -2489,6 +2509,47 @@ fn apply_invert(pixel: LinRgba, channel: InvertChannel, blend: BlendMode, opacit
         }
         out
     })
+}
+
+/// Postérisation PSD : quantification des canaux sRGB encodés en `levels`
+/// niveaux (2..255), avec le facteur de correction 8 bits `255/256`.
+fn apply_posterize(rgb: [f32; 3], levels: f32) -> [f32; 3] {
+    let levels = if levels.is_finite() {
+        levels.round().clamp(2.0, 255.0)
+    } else {
+        4.0
+    };
+    if levels >= 255.0 {
+        return rgb;
+    }
+    let correction = 255.0 / 256.0;
+    let quantize = |value: f32| -> f32 {
+        let encoded = linear_to_srgb(value.clamp(0.0, 1.0));
+        let posterized = ((correction * encoded * levels).floor() / (levels - 1.0)).clamp(0.0, 1.0);
+        srgb_to_linear(posterized)
+    };
+    [quantize(rgb[0]), quantize(rgb[1]), quantize(rgb[2])]
+}
+
+/// Seuil PSD : binarisation noir/blanc d'après la luminance pondérée
+/// (`0.3 R + 0.59 V + 0.11 B`) en sRGB encodé, comparée au seuil 1..255.
+fn apply_threshold(rgb: [f32; 3], threshold: f32) -> [f32; 3] {
+    let threshold = if threshold.is_finite() {
+        threshold.round().clamp(1.0, 255.0)
+    } else {
+        128.0
+    };
+    let encoded = [
+        linear_to_srgb(rgb[0].clamp(0.0, 1.0)),
+        linear_to_srgb(rgb[1].clamp(0.0, 1.0)),
+        linear_to_srgb(rgb[2].clamp(0.0, 1.0)),
+    ];
+    let luminance = (0.3 * encoded[0] + 0.59 * encoded[1] + 0.11 * encoded[2]) * 255.0;
+    if luminance.round() >= threshold {
+        [1.0, 1.0, 1.0]
+    } else {
+        [0.0, 0.0, 0.0]
+    }
 }
 
 // ---------------------------------------------------------------------------
