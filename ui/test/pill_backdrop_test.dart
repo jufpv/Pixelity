@@ -73,6 +73,7 @@ void main() {
       expect(selectedTileGlass.grouped, isTrue);
       expect(selectedTileGlass.tint, layerRowSelectedTint);
       expect(selectedTileGlass.blurFactor, 0.0);
+      expect(selectedTileGlass.shadow, isFalse);
       expect(
         find.descendant(of: layerTile, matching: find.byType(BackdropFilter)),
         findsNothing,

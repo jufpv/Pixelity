@@ -603,6 +603,7 @@ class _LayerTile extends StatelessWidget {
         // sont de simples surfaces teintées pour éviter un double blur.
         blurFactor: 0.0,
         grouped: true,
+        shadow: false,
         tint: selected ? layerRowSelectedTint : layerRowTint,
         child: Builder(
           builder: (tileContext) => InkWell(

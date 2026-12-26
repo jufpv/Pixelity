@@ -59,6 +59,7 @@ class GlassPanel extends StatelessWidget {
     this.fadeMask,
     this.blurFactor = 1.0,
     this.grouped = false,
+    this.shadow = true,
   });
 
   final Widget child;
@@ -82,6 +83,10 @@ class GlassPanel extends StatelessWidget {
   /// filtre reste un flou autonome.
   final bool grouped;
 
+  /// Ajoute l'ombre portée standard du verre (désactivable pour les surfaces
+  /// intégrées à un panneau qui porte déjà sa propre ombre).
+  final bool shadow;
+
   @override
   Widget build(BuildContext context) {
     final shape = BorderRadius.circular(radius);
@@ -90,14 +95,16 @@ class GlassPanel extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: shape,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.42),
-            blurRadius: 32,
-            spreadRadius: -4,
-            offset: const Offset(0, 14),
-          ),
-        ],
+        boxShadow: shadow
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.42),
+                  blurRadius: 32,
+                  spreadRadius: -4,
+                  offset: const Offset(0, 14),
+                ),
+              ]
+            : null,
       ),
       child: ClipRRect(
         borderRadius: shape,
