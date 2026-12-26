@@ -1033,8 +1033,10 @@ void main() {
         await tester.tap(titleTile);
         await _pumpDirect(tester);
       }
-      // Second clic sur le calque sélectionné : menu d'actions.
-      await tester.tap(titleTile);
+      // Menu d'actions via le bouton « … » de la ligne.
+      await tester.tap(
+        find.byKey(const ValueKey('layer-menu-button-l-title')),
+      );
       await _pumpDirect(tester, frames: 25);
       await tester.tap(
         find.byKey(const ValueKey('layer-menu-action-visibility')),
@@ -1051,7 +1053,9 @@ void main() {
       );
 
       final beforeOpacity = session.presented.length;
-      await tester.tap(titleTile);
+      await tester.tap(
+        find.byKey(const ValueKey('layer-menu-button-l-title')),
+      );
       await _pumpDirect(tester, frames: 25);
       await tester.tap(find.byKey(const ValueKey('layer-menu-action-opacity')));
       await _pumpDirect(tester, frames: 25);

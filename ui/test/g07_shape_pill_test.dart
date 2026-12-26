@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pixelity/core/boolean_icons.dart';
 import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
@@ -334,73 +333,26 @@ void main() {
   );
 
   testWidgets(
-    'Sélection de calque expose la pilule Booléens avec les 4 opérations',
+    'Sélection de calque n\'expose plus les booléens dans les pilules de droite',
     (tester) async {
       final session = await _pumpShapeEditor(tester);
       session.selectTool('layerSelect');
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'layerSelect');
-      expect(find.byType(BottomPill), findsNWidgets(4));
-
-      final booleansPill = find.byKey(const ValueKey('bottom-pill-booleans'));
-      expect(booleansPill, findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsNothing);
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byKey(const ValueKey('shape-chip-star')), findsNothing);
-
-      double y(String key) => tester.getCenter(find.byKey(ValueKey(key))).dy;
-      // Les 4 opérations booléennes, en icônes 40 × 40.
       for (final action in const [
         'union',
         'subtract',
         'intersect',
         'exclude',
       ]) {
-        final button = find.byKey(ValueKey('vector-boolean-$action'));
-        expect(button, findsOneWidget, reason: action);
-        expect(tester.getSize(button), const Size(40, 40), reason: action);
+        expect(find.byKey(ValueKey('vector-boolean-$action')), findsNothing);
       }
-      final booleanY = [
-        for (final action in const [
-          'union',
-          'subtract',
-          'intersect',
-          'exclude',
-        ])
-          y('vector-boolean-$action'),
-      ];
-      for (var i = 1; i < booleanY.length; i++) {
-        expect(booleanY[i - 1], lessThan(booleanY[i]));
-      }
-      // L'icône Exclusion est un XOR : deux disques pleins, intersection vide.
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('vector-boolean-exclude')),
-          matching: find.byType(BooleanExclusionIcon),
-        ),
+        find.byKey(const ValueKey('bottom-pill-layer-select')),
         findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('vector-boolean-exclude')),
-          matching: find.byIcon(Icons.join_left),
-        ),
-        findsNothing,
-      );
-      // La Soustraction reprend la même géométrie de deux disques (A − B).
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('vector-boolean-subtract')),
-          matching: find.byType(BooleanSubtractIcon),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('vector-boolean-subtract')),
-          matching: find.byIcon(Icons.remove),
-        ),
-        findsNothing,
       );
     },
   );
@@ -436,24 +388,26 @@ void main() {
         expect(shapeY[i - 1], lessThan(shapeY[i]));
       }
 
-      // Changer d'outil passe par le retour aux outils puis la sélection.
+      // Changer d'outil passe par le retour aux outils puis la sélection :
+      // les booléens ne sont plus dans les pilules de droite.
       await tester.tap(
         find.byKey(const ValueKey('bottom-options-close-button')),
       );
       await tester.pumpAndSettle();
       session.selectTool('layerSelect');
       await tester.pumpAndSettle();
-      final bools = [
-        for (final action in const [
-          'union',
-          'subtract',
-          'intersect',
-          'exclude',
-        ])
-          y('vector-boolean-$action'),
-      ];
-      for (var i = 1; i < bools.length; i++) {
-        expect(bools[i - 1], lessThan(bools[i]));
+      expect(
+        find.byKey(const ValueKey('bottom-pill-layer-select')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
+      for (final action in const [
+        'union',
+        'subtract',
+        'intersect',
+        'exclude',
+      ]) {
+        expect(find.byKey(ValueKey('vector-boolean-$action')), findsNothing);
       }
     },
   );

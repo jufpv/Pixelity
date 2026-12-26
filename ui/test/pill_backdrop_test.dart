@@ -11,6 +11,7 @@ import 'support/mock_session.dart';
 
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/panels/layers_panel.dart';
 import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -70,7 +71,7 @@ void main() {
       expect(layerTile, findsOneWidget);
       final selectedTileGlass = tester.widget<GlassPanel>(layerTile);
       expect(selectedTileGlass.grouped, isTrue);
-      expect(selectedTileGlass.tint, isNot(Pal.pillTint));
+      expect(selectedTileGlass.tint, layerRowSelectedTint);
       expect(selectedTileGlass.blurFactor, 0.0);
       expect(
         find.descendant(of: layerTile, matching: find.byType(BackdropFilter)),
@@ -81,7 +82,7 @@ void main() {
       expect(unselectedTile, findsOneWidget);
       final unselectedTileGlass = tester.widget<GlassPanel>(unselectedTile);
       expect(unselectedTileGlass.grouped, isTrue);
-      expect(unselectedTileGlass.tint, Pal.pillTint);
+      expect(unselectedTileGlass.tint, layerRowTint);
       expect(unselectedTileGlass.blurFactor, 0.0);
       expect(
         find.descendant(

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/blender_select_icons.dart';
-import 'package:pixelity/core/pill.dart';
+import 'package:pixelity/core/boolean_icons.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
 
@@ -8,6 +8,7 @@ import 'support/mock_session.dart';
 
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/canvas_zoom.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
@@ -36,6 +37,55 @@ Future<_InteractiveSession> _pumpCanvas(WidgetTester tester) async {
   );
   await tester.pump();
   return session;
+}
+
+Future<MockSession> _pumpLayersPanel(
+  WidgetTester tester, {
+  MockSession? session,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(420, 800);
+  addTearDown(tester.view.reset);
+  final effective = session ?? MockSession();
+  if (session == null) addTearDown(effective.dispose);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildTheme(),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 360,
+            height: 760,
+            child: ListenableBuilder(
+              listenable: effective,
+              builder: (_, _) => LayersPanel(session: effective),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return effective;
+}
+
+Future<void> _openLayerMenu(WidgetTester tester, String layerId) async {
+  await tester.tap(find.byKey(ValueKey('layer-menu-button-$layerId')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapLayerMenuAction(
+  WidgetTester tester,
+  String layerId,
+  String actionKey,
+) async {
+  await _openLayerMenu(tester, layerId);
+  final action = find.byKey(ValueKey(actionKey));
+  await tester.ensureVisible(action);
+  await tester.pumpAndSettle();
+  await tester.tap(action);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -184,7 +234,7 @@ void main() {
       final normal = tester.widget<GlassPanel>(
         find.byKey(const ValueKey('layer-tile-l-title')),
       );
-      expect(normal.tint, Pal.pillTint);
+      expect(normal.tint, layerRowTint);
     },
   );
 
@@ -215,7 +265,7 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('bottom-pill-booleans')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('control-choice-tool:layerSelect-mode')),
@@ -303,7 +353,7 @@ void main() {
   });
 
   testWidgets(
-    'Sélection de calque regroupe Masquer/Grouper/Dupliquer/Supprimer et ajoute la conversion tout en bas',
+    'Sélection de calque ne montre plus actions, conversions ni booléens dans les pilules',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -323,250 +373,156 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
       await tester.pumpAndSettle();
 
-      final modes = find.byKey(const ValueKey('bottom-pill-layer-select'));
-      final actions = find.byKey(
-        const ValueKey('bottom-pill-layer-select-actions'),
-      );
-      final booleans = find.byKey(const ValueKey('bottom-pill-booleans'));
-      final convert = find.byKey(const ValueKey('bottom-pill-layer-convert'));
-      expect(modes, findsOneWidget);
-      expect(actions, findsOneWidget);
-      expect(booleans, findsOneWidget);
-      expect(convert, findsOneWidget);
       expect(
-        find.byKey(const ValueKey('bottom-pill-layer-select-edit')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('bottom-pill-layer-edit')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('bottom-pill-layer-actions')),
+        find.byKey(const ValueKey('bottom-pill-layer-select')),
         findsOneWidget,
       );
-
-      // Ordre vertical des pilules : modes, actions fusionnées, booléens,
-      // conversion tout en bas.
-      final modesY = tester.getCenter(modes).dy;
-      final actionsY = tester.getCenter(actions).dy;
-      final booleansY = tester.getCenter(booleans).dy;
-      final convertY = tester.getCenter(convert).dy;
-      expect(modesY, lessThan(actionsY));
-      expect(actionsY, lessThan(booleansY));
-      expect(booleansY, lessThan(convertY));
-
-      // La pilule fusionnée contient Masquer, Grouper puis Dupliquer,
-      // Supprimer.
-      for (final label in const [
-        'Masquer',
-        'Grouper',
-        'Dupliquer',
-        'Supprimer',
+      for (final key in const [
+        'bottom-pill-layer-select-actions',
+        'bottom-pill-layer-actions',
+        'bottom-pill-booleans',
+        'bottom-pill-layer-convert',
+        'layer-select-hide',
+        'layer-select-group',
+        'layer-select-duplicate',
+        'layer-select-delete',
+        'text-convert-outline',
+        'layer-tramer',
+        'vector-boolean-union',
+        'vector-boolean-subtract',
+        'vector-boolean-intersect',
+        'vector-boolean-exclude',
       ]) {
-        final button = find.descendant(
-          of: actions,
-          matching: find.byTooltip(label),
-        );
-        expect(button, findsOneWidget, reason: label);
-        expect(
-          tester.getSize(
-            find.ancestor(of: button, matching: find.byType(PillButton)),
-          ),
-          const Size(40, 40),
-          reason: '$label doit être un bouton standard 40 × 40',
-        );
-        expect(
-          find.descendant(of: actions, matching: find.text(label)),
-          findsNothing,
-        );
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
       }
-      final actionTops = [
-        for (final label in const [
-          'Masquer',
-          'Grouper',
-          'Dupliquer',
-          'Supprimer',
-        ])
-          tester.getTopLeft(find.byTooltip(label)).dy,
-      ];
-      for (var i = 1; i < actionTops.length; i++) {
-        expect(actionTops[i - 1], lessThan(actionTops[i]));
-      }
-
-      // La dernière pilule expose Convertir en contour puis Tramer dessous.
-      final convertButton = find.byKey(const ValueKey('text-convert-outline'));
-      final tramerButton = find.byKey(const ValueKey('layer-tramer'));
-      expect(
-        find.descendant(of: convert, matching: convertButton),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: convert, matching: tramerButton),
-        findsOneWidget,
-      );
-      expect(find.byTooltip('Convertir en contour'), findsOneWidget);
-      expect(find.byTooltip('Tramer'), findsOneWidget);
-      expect(
-        tester.getTopLeft(convertButton).dy,
-        lessThan(tester.getTopLeft(tramerButton).dy),
-      );
+      expect(find.byType(BottomPill), findsOneWidget);
+      expect(find.byTooltip('Masquer'), findsNothing);
+      expect(find.byTooltip('Grouper'), findsNothing);
+      expect(find.byTooltip('Dupliquer'), findsNothing);
+      expect(find.byTooltip('Supprimer'), findsNothing);
+      expect(find.byTooltip('Convertir en contour'), findsNothing);
+      expect(find.byTooltip('Tramer'), findsNothing);
     },
   );
 
   testWidgets(
-    'Convertir en contour vit dans Sélection de calque et n\'est actif que pour les calques texte',
+    'Convertir en contour est dans le menu d\'actions du calque texte',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1200, 900);
-      addTearDown(tester.view.reset);
-      final session = MockSession();
-      addTearDown(session.dispose);
-      session.selectLayer('l-title');
-      session.selectTool('layerSelect');
+      final session = await _pumpLayersPanel(tester);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: EditorScreen(session: session),
-        ),
+      await _openLayerMenu(tester, 'l-title');
+      expect(
+        find.byKey(const ValueKey('layer-menu-action-convert-outline')),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
-      await tester.pumpAndSettle();
-
-      final convertButton = find.byKey(const ValueKey('text-convert-outline'));
-      expect(tester.widget<PillButton>(convertButton).onTap, isNotNull);
-
-      // Un calque non texte désactive la conversion en contour.
-      session.selectLayer('l-bg');
-      await tester.pump();
-      expect(tester.widget<PillButton>(convertButton).onTap, isNull);
-
-      // Sur un calque texte, la conversion crée bien un contour vectoriel.
-      session.selectLayer('l-title');
-      await tester.pump();
-      expect(tester.widget<PillButton>(convertButton).onTap, isNotNull);
-      await tester.tap(convertButton);
+      expect(find.text('Convertir en contour'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('layer-menu-action-convert-outline')),
+      );
       await tester.pumpAndSettle();
       final converted = session.layers.firstWhere((l) => l.id == 'l-title');
       expect(converted.kind, LayerKind.vector);
       expect(converted.vector, isNotNull);
       expect(find.text('Texte converti en contour vectoriel'), findsOneWidget);
-      expect(tester.widget<PillButton>(convertButton).onTap, isNull);
+
+      // Un calque raster n'expose ni conversion ni tramage.
+      await _openLayerMenu(tester, 'l-bg');
+      expect(
+        find.byKey(const ValueKey('layer-menu-action-convert-outline')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('layer-menu-action-tramer')),
+        findsNothing,
+      );
     },
   );
 
   testWidgets(
-    'Tramer convertit en Pixel tout calque non Pixel et reste inactif pour un Pixel',
+    'Tramer est dans le menu des calques non Pixel',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1200, 900);
-      addTearDown(tester.view.reset);
-      final session = MockSession();
-      addTearDown(session.dispose);
-      session.selectLayer('l-bg');
-      session.selectTool('layerSelect');
+      final session = await _pumpLayersPanel(tester);
+      Future<void> tramer(String id) async {
+        await _tapLayerMenuAction(tester, id, 'layer-menu-action-tramer');
+      }
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: EditorScreen(session: session),
-        ),
+      // Pixel : pas d'action Tramer.
+      await _openLayerMenu(tester, 'l-bg');
+      expect(
+        find.byKey(const ValueKey('layer-menu-action-tramer')),
+        findsNothing,
       );
+      await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
-      await tester.pumpAndSettle();
-
-      final tramerButton = find.byKey(const ValueKey('layer-tramer'));
-      // Pixel : bouton inactif.
-      expect(tester.widget<PillButton>(tramerButton).onTap, isNull);
 
       // Texte -> Pixel.
-      session.selectLayer('l-title');
-      await tester.pump();
-      expect(tester.widget<PillButton>(tramerButton).onTap, isNotNull);
-      await tester.tap(tramerButton);
-      await tester.pumpAndSettle();
+      await tramer('l-title');
       expect(
         session.layers.firstWhere((l) => l.id == 'l-title').kind,
         LayerKind.raster,
       );
-      expect(tester.widget<PillButton>(tramerButton).onTap, isNull);
+      await tester.pump(const Duration(seconds: 4));
 
       // Réglage -> Pixel.
-      session.selectLayer('l-adjust');
-      await tester.pump();
-      expect(tester.widget<PillButton>(tramerButton).onTap, isNotNull);
-      await tester.tap(tramerButton);
-      await tester.pumpAndSettle();
+      await tramer('l-adjust');
       expect(
         session.layers.firstWhere((l) => l.id == 'l-adjust').kind,
         LayerKind.raster,
       );
+      await tester.pump(const Duration(seconds: 4));
 
       // Groupe -> Pixel, ses enfants sont fusionnés dans le calque Pixel.
-      session.selectLayer('l-group');
-      await tester.pump();
-      expect(tester.widget<PillButton>(tramerButton).onTap, isNotNull);
-      await tester.tap(tramerButton);
-      await tester.pumpAndSettle();
+      await tramer('l-group');
       expect(
         session.layers.firstWhere((l) => l.id == 'l-group').kind,
         LayerKind.raster,
       );
       expect(session.layers.any((l) => l.id == 'l-cutout'), isFalse);
+      await tester.pump(const Duration(seconds: 4));
 
       // Vecteur -> Pixel.
       session.addVectorLayer(const VectorData(), name: 'Vecteur');
       final vectorId = session.selectedLayer!.id;
-      await tester.pump();
-      expect(tester.widget<PillButton>(tramerButton).onTap, isNotNull);
-      await tester.tap(tramerButton);
       await tester.pumpAndSettle();
+      await tramer(vectorId);
       expect(
         session.layers.firstWhere((l) => l.id == vectorId).kind,
         LayerKind.raster,
       );
-      expect(tester.widget<PillButton>(tramerButton).onTap, isNull);
+      await tester.pumpAndSettle();
+      await _openLayerMenu(tester, vectorId);
+      expect(
+        find.byKey(const ValueKey('layer-menu-action-tramer')),
+        findsNothing,
+      );
     },
   );
 
-  testWidgets('les actions de calque fonctionnent sur un calque unique', (
+  testWidgets('les actions de calque du menu fonctionnent sur un calque unique', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 900);
-    addTearDown(tester.view.reset);
-    final session = MockSession();
-    addTearDown(session.dispose);
+    final session = await _pumpLayersPanel(tester);
     session.selectLayer('l-bg');
-    session.selectTool('layerSelect');
+    await tester.pumpAndSettle();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: EditorScreen(session: session),
-      ),
+    // Masquer via le menu d'actions.
+    await _tapLayerMenuAction(
+      tester,
+      'l-bg',
+      'layer-menu-action-visibility',
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
-    await tester.pumpAndSettle();
-
-    // Masquer : le calque masqué reste sélectionné.
-    await tester.tap(find.byTooltip('Masquer'));
-    await tester.pumpAndSettle();
     expect(
       session.layers.firstWhere((layer) => layer.id == 'l-bg').visible,
       isFalse,
     );
-    expect(session.selectedLayerIds, {'l-bg'});
-    expect(session.selectedLayer?.id, 'l-bg');
 
     // Dupliquer.
     final beforeDuplicate = session.layers.length;
-    await tester.tap(find.byTooltip('Dupliquer'));
-    await tester.pumpAndSettle();
+    await _tapLayerMenuAction(
+      tester,
+      'l-bg',
+      'layer-menu-action-duplicate',
+    );
     expect(session.layers.length, beforeDuplicate + 1);
     expect(
       session.layers.any(
@@ -575,11 +531,8 @@ void main() {
       isTrue,
     );
 
-    // Grouper le calque sélectionné.
-    session.selectLayer('l-bg');
-    await tester.pump();
-    await tester.tap(find.byTooltip('Grouper'));
-    await tester.pumpAndSettle();
+    // Grouper le calque.
+    await _tapLayerMenuAction(tester, 'l-bg', 'layer-menu-action-group');
     final group = session.layers.firstWhere((layer) => layer.name == 'Groupe');
     expect(group.isGroup, isTrue);
     expect(
@@ -589,100 +542,11 @@ void main() {
       isTrue,
     );
 
-    // Supprimer le calque sélectionné.
-    session.selectLayer('l-cutout');
-    await tester.pump();
+    // Supprimer.
     final beforeDelete = session.layers.length;
-    await tester.tap(find.byTooltip('Supprimer'));
-    await tester.pumpAndSettle();
+    await _tapLayerMenuAction(tester, 'l-cutout', 'layer-menu-action-delete');
     expect(session.layers.length, beforeDelete - 1);
     expect(session.layers.any((layer) => layer.id == 'l-cutout'), isFalse);
-    expect(session.selectedLayerIds, isEmpty);
-    expect(session.selectedLayer, isNull);
-  });
-
-  testWidgets('les actions de calque fonctionnent sur une sélection multiple', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 900);
-    addTearDown(tester.view.reset);
-    final session = MockSession();
-    addTearDown(session.dispose);
-    session.selectLayers({'l-bg', 'l-cutout'});
-    session.selectTool('layerSelect');
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: EditorScreen(session: session),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
-    await tester.pumpAndSettle();
-
-    // Masquer les deux calques sélectionnés : ils restent sélectionnés.
-    await tester.tap(find.byTooltip('Masquer'));
-    await tester.pumpAndSettle();
-    for (final id in const ['l-bg', 'l-cutout']) {
-      expect(
-        session.layers.firstWhere((layer) => layer.id == id).visible,
-        isFalse,
-        reason: id,
-      );
-    }
-    expect(session.selectedLayerIds, {'l-bg', 'l-cutout'});
-
-    // Afficher à nouveau, puis dupliquer les deux calques d'origine.
-    session.setLayersVisibility(const ['l-bg', 'l-cutout'], true);
-    await tester.pump();
-    final beforeDuplicate = session.layers.length;
-    await tester.tap(find.byTooltip('Dupliquer'));
-    await tester.pumpAndSettle();
-    expect(session.layers.length, beforeDuplicate + 2);
-    expect(
-      session.layers.where((l) => l.name == 'Arrière-plan copie').length,
-      1,
-    );
-    expect(session.layers.where((l) => l.name == 'Détourage copie').length, 1);
-
-    // Grouper les deux calques dans un même groupe.
-    session.selectLayers({'l-bg', 'l-cutout'});
-    await tester.pump();
-    await tester.tap(find.byTooltip('Grouper'));
-    await tester.pumpAndSettle();
-    final group = session.layers.firstWhere(
-      (layer) => layer.name == 'Groupe' && layer.kind == LayerKind.group,
-    );
-    expect(group.depth, 0);
-    final groupIndex = session.layers.indexOf(group);
-    final nextGroupIndex = session.layers.indexWhere(
-      (layer) => layer.depth <= group.depth && layer.id != group.id,
-      groupIndex + 1,
-    );
-    final groupChildIds = session.layers
-        .sublist(
-          groupIndex + 1,
-          nextGroupIndex < 0 ? session.layers.length : nextGroupIndex,
-        )
-        .where((layer) => layer.depth == group.depth + 1)
-        .map((layer) => layer.id)
-        .toSet();
-    expect(groupChildIds, containsAll(['l-bg', 'l-cutout']));
-
-    // Supprimer les deux calques sélectionnés.
-    session.selectLayers({'l-bg', 'l-cutout'});
-    await tester.pump();
-    final beforeDelete = session.layers.length;
-    await tester.tap(find.byTooltip('Supprimer'));
-    await tester.pumpAndSettle();
-    expect(session.layers.length, beforeDelete - 2);
-    expect(session.layers.any((layer) => layer.id == 'l-bg'), isFalse);
-    expect(session.layers.any((layer) => layer.id == 'l-cutout'), isFalse);
-    // Aucun calque voisin n'est sélectionné après suppression.
-    expect(session.selectedLayerIds, isEmpty);
-    expect(session.selectedLayer, isNull);
   });
 
   test('ouvrir Sélection de calque réinitialise le mode à « = » (Nouveau)', () {
@@ -710,11 +574,8 @@ void main() {
   });
 
   testWidgets(
-    'Sélection de calque applique une opération booléenne entre deux calques pixel',
+    'le menu d\'actions applique une opération booléenne entre deux calques pixel',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1200, 900);
-      addTearDown(tester.view.reset);
       final session = MockSession();
       addTearDown(session.dispose);
       session.addLayer(kind: LayerKind.raster, name: 'Bas');
@@ -722,18 +583,25 @@ void main() {
       final baseName = session.selectedLayer!.name;
       session.addLayer(kind: LayerKind.raster, name: 'Haut');
       final topId = session.selectedLayer!.id;
+      await _pumpLayersPanel(tester, session: session);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: EditorScreen(session: session),
-        ),
+      await _openLayerMenu(tester, topId);
+      for (final operation in const [
+        'union',
+        'subtract',
+        'intersect',
+        'exclude',
+      ]) {
+        expect(
+          find.byKey(ValueKey('layer-menu-action-boolean-$operation')),
+          findsOneWidget,
+          reason: operation,
+        );
+        expect(find.byType(BooleanExclusionIcon), findsOneWidget);
+      }
+      final union = find.byKey(
+        const ValueKey('layer-menu-action-boolean-union'),
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
-      await tester.pumpAndSettle();
-
-      final union = find.byKey(const ValueKey('vector-boolean-union'));
       await tester.ensureVisible(union);
       await tester.pumpAndSettle();
       await tester.tap(union);

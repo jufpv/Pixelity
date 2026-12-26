@@ -1,12 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/boolean_icons.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets.dart';
 import '../../../domain/catalog.dart' as catalog;
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
+import '../vector_tools.dart';
 import 'fill_layer_editor.dart';
 import 'layer_thumbnail_cache.dart';
+
+/// Teinte légèrement blanche et translucide des lignes de calques non
+/// sélectionnées (le panneau de calques porte déjà le flou d'arrière-plan).
+const Color layerRowTint = Color(0x24FFFFFF);
+
+/// Teinte blanche renforcée de la ligne de calque sélectionnée.
+const Color layerRowSelectedTint = Color(0x40FFFFFF);
 
 /// Largeur nécessaire pour envelopper la ligne de calque la plus large
 /// (icônes, vignette, menu et indentation comprises).
@@ -113,12 +122,15 @@ class _LayersPanelState extends State<LayersPanel> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    final selectedIds = session.selectedLayerIds;
     final highlightedIds = _highlightedIds;
     final layers = session.layers;
 
     return ReorderableListView.builder(
       shrinkWrap: widget.shrinkWrap,
+      // Pendant le glissement, aucun fond/elevation Material sombre n'est
+      // ajouté autour de la ligne : l'aperçu reste exactement la surface du
+      // calque telle qu'elle apparaît dans la liste.
+      proxyDecorator: (child, index, animation) => child,
       padding: EdgeInsets.symmetric(
         vertical: widget.shrinkWrap ? 0 : 10,
         horizontal: 8,
@@ -159,9 +171,6 @@ class _LayersPanelState extends State<LayersPanel> {
           child: _LayerTile(
             layer: layer,
             selected: highlightedIds.contains(layer.id),
-            explicitlySelected: layer.isGroup
-                ? highlightedIds.contains(layer.id)
-                : selectedIds.length == 1 && selectedIds.contains(layer.id),
             onTap: () {
               if (layer.isGroup) {
                 session.selectGroupChildren(layer.id);
@@ -182,7 +191,6 @@ class _LayerTile extends StatelessWidget {
   const _LayerTile({
     required this.layer,
     required this.selected,
-    required this.explicitlySelected,
     required this.onTap,
     required this.session,
     required this.thumbnailCache,
@@ -192,9 +200,6 @@ class _LayerTile extends StatelessWidget {
 
   /// Surbrillance visuelle (inclut les enfants d'un groupe sélectionné).
   final bool selected;
-
-  /// Calque directement sélectionné (contrôle le menu au second clic).
-  final bool explicitlySelected;
   final VoidCallback onTap;
   final PixelitySession session;
   final LayerThumbnailCache thumbnailCache;
@@ -225,6 +230,26 @@ class _LayerTile extends StatelessWidget {
         session.mergeVectorPaths(layer.id);
       case 'delete':
         session.deleteLayer(layer.id);
+      case 'convertOutline':
+        session.convertTextToVector(layer.id);
+        showToast(context, 'Texte converti en contour vectoriel');
+      case 'tramer':
+        session.tramerLayers([layer.id]);
+        showToast(context, 'Calque tramé en pixels');
+      case 'union':
+      case 'subtract':
+      case 'intersect':
+      case 'exclude':
+        if (session.selectedLayer?.id != layer.id) {
+          session.selectLayer(layer.id);
+        }
+        final ok = applyBooleanOperation(session, action);
+        if (!ok) {
+          showVectorToast(
+            context,
+            'Aucun calque vectoriel ou pixel en dessous dans la pile',
+          );
+        }
     }
   }
 
@@ -238,6 +263,10 @@ class _LayerTile extends StatelessWidget {
       box.size.bottomRight(Offset.zero),
       ancestor: overlay,
     );
+    final maxMenuHeight = (MediaQuery.sizeOf(anchorContext).height - 64).clamp(
+      240.0,
+      640.0,
+    );
     final action = await showMenu<String>(
       context: anchorContext,
       position: RelativeRect.fromRect(
@@ -245,19 +274,44 @@ class _LayerTile extends StatelessWidget {
         Offset.zero & overlay.size,
       ),
       color: Pal.surfaceHigh,
-      constraints: const BoxConstraints(maxHeight: 480, maxWidth: 260),
+      constraints: BoxConstraints(maxHeight: maxMenuHeight, maxWidth: 260),
       items: _menuItems(),
     );
     if (action == null || !anchorContext.mounted) return;
     _onMenuAction(anchorContext, action);
   }
 
-  void _handleTileTap(BuildContext anchorContext) {
-    if (explicitlySelected) {
-      _showMenu(anchorContext);
-    } else {
-      onTap();
-    }
+  PopupMenuItem<String> _booleanMenuItem(
+    String value,
+    String label,
+    IconData icon, {
+    Widget? customIcon,
+  }) {
+    return PopupMenuItem<String>(
+      key: ValueKey('layer-menu-action-boolean-$value'),
+      value: value,
+      height: 34,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 15,
+            height: 15,
+            child: Center(
+              child: customIcon ?? Icon(icon, size: 15, color: Pal.textDim),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   List<PopupMenuEntry<String>> _menuItems() {
@@ -330,6 +384,63 @@ class _LayerTile extends StatelessWidget {
             ],
           ),
         ),
+      if (layer.kind == LayerKind.text)
+        const PopupMenuItem(
+          key: ValueKey('layer-menu-action-convert-outline'),
+          value: 'convertOutline',
+          height: 34,
+          child: Row(
+            children: [
+              Icon(Icons.gesture, size: 15, color: Pal.textDim),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Convertir en contour',
+                  style: TextStyle(fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      if (layer.kind != LayerKind.raster)
+        const PopupMenuItem(
+          key: ValueKey('layer-menu-action-tramer'),
+          value: 'tramer',
+          height: 34,
+          child: Row(
+            children: [
+              Icon(Icons.grid_on, size: 15, color: Pal.textDim),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Tramer',
+                  style: TextStyle(fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      if (layer.kind == LayerKind.raster ||
+          (layer.kind == LayerKind.vector && layer.vector != null)) ...[
+        _booleanMenuItem('union', 'Union', Icons.join_full),
+        _booleanMenuItem(
+          'subtract',
+          'Soustraction',
+          Icons.remove_circle_outline,
+          customIcon: const BooleanSubtractIcon(size: 15, color: Pal.textDim),
+        ),
+        _booleanMenuItem('intersect', 'Intersection', Icons.join_inner),
+        _booleanMenuItem(
+          'exclude',
+          'Exclusion',
+          Icons.join_left,
+          customIcon: const BooleanExclusionIcon(size: 15, color: Pal.textDim),
+        ),
+      ],
       const PopupMenuItem(
         key: ValueKey('layer-menu-action-blend'),
         value: 'blend',
@@ -492,10 +603,10 @@ class _LayerTile extends StatelessWidget {
         // sont de simples surfaces teintées pour éviter un double blur.
         blurFactor: 0.0,
         grouped: true,
-        tint: selected ? Colors.white.withValues(alpha: 0.35) : Pal.pillTint,
+        tint: selected ? layerRowSelectedTint : layerRowTint,
         child: Builder(
           builder: (tileContext) => InkWell(
-            onTap: () => _handleTileTap(tileContext),
+            onTap: onTap,
             borderRadius: BorderRadius.circular(14),
             child: Padding(
               key: ValueKey('layer-content-${layer.id}'),
@@ -640,7 +751,34 @@ class _LayerTile extends StatelessWidget {
                       color: Pal.warn,
                     ),
                   ],
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 2),
+                  Builder(
+                    builder: (buttonContext) => Tooltip(
+                      message: 'Options du calque',
+                      child: Semantics(
+                        button: true,
+                        label: 'Options du calque — ${layer.name}',
+                        excludeSemantics: true,
+                        child: InkWell(
+                          key: ValueKey('layer-menu-button-${layer.id}'),
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _showMenu(buttonContext),
+                          child: const SizedBox(
+                            width: 26,
+                            height: 30,
+                            child: Center(
+                              child: Icon(
+                                Icons.more_horiz,
+                                size: 18,
+                                color: Pal.textDim,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
                   _LayerVisibilityToggle(layer: layer, session: session),
                 ],
               ),

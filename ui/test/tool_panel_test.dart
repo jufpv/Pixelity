@@ -77,7 +77,7 @@ void main() {
     expect(layers.left, closeTo(8, 0.5));
     expect(layers.width, closeTo(300, 0.5));
     expect(layers.bottom, closeTo(900 - 8, 0.5));
-    expect(layers.top, closeTo(layers.bottom - 54, 0.5));
+    expect(layers.top, closeTo(layers.bottom - 58, 0.5));
     // La pilule d'en-tête Calques et son ajout ont été retirés.
     expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
     expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
@@ -1536,12 +1536,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'layerSelect');
       expect(
-        find.byKey(const ValueKey('bottom-pill-booleans')),
+        find.byKey(const ValueKey('bottom-pill-layer-select')),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
       expect(
         find.byKey(const ValueKey('vector-boolean-union')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.byKey(const ValueKey('shape-chip-rectangle')), findsNothing);
     },

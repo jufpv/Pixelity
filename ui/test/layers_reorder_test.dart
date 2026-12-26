@@ -82,6 +82,39 @@ void main() {
     expect(session.layers.indexWhere((l) => l.id == 'l-title'), greaterThan(0));
   });
 
+  testWidgets('le glissement ne pose aucun fond Material sombre sur la ligne', (
+    tester,
+  ) async {
+    final session = MockSession();
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: LayersPanel(session: session),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final list = tester.widget<ReorderableListView>(
+      find.byType(ReorderableListView),
+    );
+    const child = SizedBox(key: ValueKey('drag-proxy-test'));
+    final decorated = list.proxyDecorator!(
+      child,
+      0,
+      const AlwaysStoppedAnimation<double>(1.0),
+    );
+    expect(
+      identical(decorated, child),
+      isTrue,
+      reason: 'le proxy de glissement garde exactement la ligne, sans fond',
+    );
+  });
+
   testWidgets(
     'la zone de scroll des calques ne prend que leur hauteur et laisse passer les gestes vides',
     (tester) async {
@@ -264,8 +297,8 @@ void main() {
       );
       final selectedGlass = tester.widget<GlassPanel>(titleTile);
       final normalGlass = tester.widget<GlassPanel>(bgTile);
-      expect(selectedGlass.tint!.a, closeTo(0.35, 0.01));
-      expect(normalGlass.tint, Pal.pillTint);
+      expect(selectedGlass.tint, layerRowSelectedTint);
+      expect(normalGlass.tint, layerRowTint);
 
       final layerCount = session.layers.length;
       await tester.tap(addLayerButton);
@@ -389,14 +422,18 @@ void main() {
         );
         expect(
           glass.tint,
-          Pal.pillTint,
+          layerRowTint,
           reason: '$id ne doit pas être surligné',
         );
       }
 
-      // Un second clic sur l'objet groupe ouvre son menu d'actions.
+      // Un clic sur un calque déjà sélectionné n'ouvre plus le menu : seul le
+      // bouton « … » de la ligne l'ouvre.
       final groupTile = find.byKey(const ValueKey('layer-tile-l-group'));
       await tester.tap(groupTile);
+      await tester.pumpAndSettle();
+      expect(find.text('Grouper'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('layer-menu-button-l-group')));
       await tester.pumpAndSettle();
       expect(find.text('Grouper'), findsOneWidget);
       expect(
@@ -410,7 +447,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Un clic sur un enfant d'un groupe sélectionné réduit la sélection à
-      // cet enfant sans ouvrir de menu ; le second clic ouvre son menu.
+      // cet enfant sans ouvrir de menu ; un second clic non plus, le bouton
+      // « … » ouvre le menu.
       final childTile = find.byKey(const ValueKey('layer-tile-l-cutout'));
       await tester.tap(childTile);
       await tester.pumpAndSettle();
@@ -418,8 +456,13 @@ void main() {
       expect(session.selectedLayer?.id, 'l-cutout');
       expect(find.text('Grouper'), findsNothing);
       final groupGlass = tester.widget<GlassPanel>(groupTile);
-      expect(groupGlass.tint, Pal.pillTint);
+      expect(groupGlass.tint, layerRowTint);
       await tester.tap(childTile);
+      await tester.pumpAndSettle();
+      expect(find.text('Grouper'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('layer-menu-button-l-cutout')),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Grouper'), findsOneWidget);
     },
@@ -495,8 +538,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final tile = find.byKey(ValueKey('layer-tile-$layerId'));
-    await tester.tap(tile);
+    await tester.tap(find.byKey(ValueKey('layer-menu-button-$layerId')));
     await tester.pumpAndSettle();
     expect(find.text('Fusionner les tracés'), findsOneWidget);
     await tester.tap(
@@ -534,36 +576,51 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Plus de bouton « … » : le menu s'ouvre au second clic sur le calque
-      // déjà sélectionné.
-      expect(find.byIcon(Icons.more_horiz), findsNothing);
-      expect(find.byTooltip('Options du calque'), findsNothing);
+      // Chaque ligne expose un bouton « … » avant l'interrupteur, qui seul
+      // ouvre le menu d'actions.
+      expect(find.byIcon(Icons.more_horiz), findsNWidgets(session.layers.length));
+      expect(
+        find.byTooltip('Options du calque'),
+        findsNWidgets(session.layers.length),
+      );
       expect(find.byTooltip('Dupliquer'), findsNothing);
       expect(find.byTooltip('Renommer'), findsNothing);
       expect(find.byTooltip('Supprimer'), findsNothing);
+      for (final layer in session.layers) {
+        final button = find.byKey(ValueKey('layer-menu-button-${layer.id}'));
+        final toggle = find.byKey(ValueKey('layer-visibility-${layer.id}'));
+        expect(button, findsOneWidget);
+        expect(toggle, findsOneWidget);
+        expect(
+          tester.getCenter(button).dx,
+          lessThan(tester.getCenter(toggle).dx),
+          reason: 'le « … » doit être à gauche de l\'interrupteur',
+        );
+      }
 
       final menu = find.byKey(const ValueKey('layer-tile-l-title'));
       Future<void> openMenu() async {
-        if (!session.selectedLayerIds.contains('l-title')) {
-          await tester.tap(menu);
-          await tester.pumpAndSettle();
-          expect(find.text('Grouper'), findsNothing);
-        }
-        await tester.tap(menu);
+        await tester.tap(
+          find.byKey(const ValueKey('layer-menu-button-l-title')),
+        );
         await tester.pumpAndSettle();
       }
 
-      // Un premier clic sur un autre calque le sélectionne sans ouvrir de menu.
+      // Un clic sur un autre calque le sélectionne sans ouvrir de menu.
       await tester.tap(find.byKey(const ValueKey('layer-tile-l-bg')));
       await tester.pumpAndSettle();
       expect(session.selectedLayer?.id, 'l-bg');
       expect(find.text('Grouper'), findsNothing);
-      // Premier clic sur l-title : sélection seule.
+      // Clic sur l-title : sélection seule.
       await tester.tap(menu);
       await tester.pumpAndSettle();
       expect(session.selectedLayer?.id, 'l-title');
       expect(find.text('Grouper'), findsNothing);
-      // Deuxième clic sur le calque sélectionné : menu d'actions.
+      // Un clic sur le calque déjà sélectionné n'ouvre toujours pas le menu.
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      expect(find.text('Grouper'), findsNothing);
+      // Le bouton « … » ouvre le menu d'actions.
       await openMenu();
       expect(find.text('Grouper'), findsOneWidget);
       expect(find.text('Dupliquer'), findsOneWidget);
@@ -671,6 +728,9 @@ void main() {
     expect(session.selectedLayer?.id, 'l-bg');
     expect(find.text('Grouper'), findsNothing);
     await tester.tap(bgTile);
+    await tester.pumpAndSettle();
+    expect(find.text('Grouper'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('layer-menu-button-l-bg')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('layer-menu-action-group')));
     await tester.pumpAndSettle();

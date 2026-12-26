@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pixelity/core/theme.dart';
-import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/layers_bottom_panel.dart';
 import 'package:pixelity/features/editor/panels/layers_panel.dart';
@@ -47,10 +46,7 @@ void main() {
     expect(find.text('Calques'), findsOneWidget);
     expect(find.textContaining('l-bg'), findsNothing);
     expect(find.byType(LayersPanel), findsNothing);
-    expect(
-      find.byKey(const ValueKey('layers-bottom-subtitle')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('layers-bottom-title')), findsOneWidget);
 
     // Clic : le corps se déroule au-dessus de l'en-tête, qui reste en bas.
     final headerBefore = tester.getRect(
@@ -85,26 +81,72 @@ void main() {
     expect(find.byType(LayersPanel), findsOneWidget);
     expect(expandedChanges, [true, false, true]);
 
-    // Le sous-titre suit la session et le « + » de l'en-tête ajoute un
-    // calque sans replier le panneau.
-    session.selectLayer('l-bg');
-    session.addLayer(kind: LayerKind.raster, name: 'Nouveau');
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('layers-bottom-count')),
-      findsNothing,
-    );
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('layers-bottom-subtitle')))
-          .data,
-      contains('Nouveau'),
-    );
+    // Le « + » de l'en-tête ajoute un calque sans replier le panneau.
     await tester.tap(find.byKey(const ValueKey('layers-bottom-add')));
     await tester.pumpAndSettle();
     expect(addCalls, 1);
     expect(find.byType(LayersPanel), findsOneWidget);
+    // En-tête simplifié : aucun séparateur entre la liste et l'en-tête.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('layers-bottom-panel')),
+        matching: find.byType(Divider),
+      ),
+      findsNothing,
+    );
   });
+
+  testWidgets(
+    'le switch de visibilité se met à jour pour un calque non sélectionné',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-title');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomLeft,
+              child: SizedBox(
+                width: 360,
+                child: LayersBottomPanel(
+                  session: session,
+                  initiallyExpanded: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      String toggleLabel(String id) {
+        final tooltip = tester.widget<Tooltip>(
+          find.ancestor(
+            of: find.byKey(ValueKey('layer-visibility-$id')),
+            matching: find.byType(Tooltip),
+          ),
+        );
+        return tooltip.message!;
+      }
+
+      expect(session.selectedLayer?.id, 'l-title');
+      expect(toggleLabel('l-bg'), 'Masquer');
+      session.toggleLayerVisibility('l-bg');
+      await tester.pumpAndSettle();
+      expect(session.selectedLayer?.id, 'l-title');
+      expect(toggleLabel('l-bg'), 'Afficher');
+      session.toggleLayerVisibility('l-bg');
+      await tester.pumpAndSettle();
+      expect(toggleLabel('l-bg'), 'Masquer');
+    },
+  );
 
   testWidgets(
     'grand écran : panneau Calques ancré en bas à gauche, largeur bornée',

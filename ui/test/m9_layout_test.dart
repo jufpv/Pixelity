@@ -79,7 +79,7 @@ void main() {
       expect(layersPanel.left, closeTo(44 + 8, 0.5));
       expect(layersPanel.width, closeTo(300, 0.5));
       expect(layersPanel.bottom, closeTo(390 - 20 - 8, 0.5));
-      expect(layersPanel.top, closeTo(layersPanel.bottom - 54, 0.5));
+      expect(layersPanel.top, closeTo(layersPanel.bottom - 58, 0.5));
 
       // Réglages est une option de l'outil Photo : son panneau s'ouvre dans
       // la fenêtre flottante commune, au-dessus du canevas.

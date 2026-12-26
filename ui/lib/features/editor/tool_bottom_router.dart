@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart' as catalog;
+import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'bottom_arrange_controls.dart';
 import 'bottom_brush_controls.dart';
@@ -80,26 +81,20 @@ Widget? buildBottomToolPill(
       BottomToolPill(pills: pills, axis: axis, header: header);
 
   if (tool.id == catalog.layerSelectToolId) {
+    final fillSelected = session.selectedLayer?.kind == LayerKind.fill;
     return zone([
       BottomPill(
         key: const ValueKey('bottom-pill-layer-select'),
         child: BottomLayerSelectControls(session: session),
       ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-layer-select-actions'),
-        child: KeyedSubtree(
-          key: const ValueKey('bottom-pill-layer-actions'),
-          child: BottomLayerSelectActions(session: session),
+      if (fillSelected)
+        BottomPill(
+          key: const ValueKey('bottom-pill-layer-select-actions'),
+          child: KeyedSubtree(
+            key: const ValueKey('bottom-pill-layer-actions'),
+            child: BottomLayerSelectActions(session: session),
+          ),
         ),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-booleans'),
-        child: BottomShapeBooleanControls(session: session),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-layer-convert'),
-        child: BottomLayerSelectConvertControls(session: session),
-      ),
     ]);
   }
   if (tool.options.isEmpty) return null;

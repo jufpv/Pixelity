@@ -108,101 +108,67 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
         onVerticalDragEnd: _onVerticalDragEnd,
         child: Container(
           key: const ValueKey('layers-bottom-header'),
-          height: 54,
+          height: 58,
           color: Colors.transparent,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: ListenableBuilder(
-            listenable: session,
-            builder: (context, _) {
-              final currentSelected = session.selectedLayer;
-              final currentCount = session.layers.length;
-              final currentSubtitle = currentSelected == null
-                  ? '$currentCount ${currentCount == 1 ? 'calque' : 'calques'}'
-                  : '$currentCount ${currentCount == 1 ? 'calque' : 'calques'} · ${currentSelected.name}';
-              return Row(
-                children: [
-                  AnimatedRotation(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: AnimatedRotation(
                     turns: _expanded ? 0.5 : 0.0,
                     duration: _animationDuration,
                     curve: Curves.easeOutCubic,
                     child: const Icon(
                       Icons.expand_less,
                       key: ValueKey('layers-bottom-chevron'),
-                      size: 20,
-                      color: Pal.textDim,
+                      size: 30,
+                      color: Pal.text,
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  const Icon(
-                    Icons.layers_outlined,
-                    size: 18,
+                ),
+              ),
+              const SizedBox(width: 2),
+              Expanded(
+                child: Text(
+                  strings.t('propLayers'),
+                  key: const ValueKey('layers-bottom-title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                     color: Pal.text,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          strings.t('propLayers'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: Pal.text,
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          currentSubtitle,
-                          key: const ValueKey('layers-bottom-subtitle'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            color: Pal.textFaint,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Tooltip(
-                    message: strings.t('newLayer'),
-                    child: Semantics(
-                      button: true,
-                      label: strings.t('newLayer'),
-                      excludeSemantics: true,
-                      child: Material(
-                        color: Pal.surfaceHigh,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          side: const BorderSide(color: Pal.borderSoft),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          key: const ValueKey('layers-bottom-add'),
-                          onTap: widget.onAddLayer,
-                          child: const SizedBox(
-                            width: 34,
-                            height: 30,
-                            child: Center(
-                              child: Icon(
-                                Icons.add_rounded,
-                                size: 20,
-                                color: Pal.text,
-                              ),
-                            ),
-                          ),
+                ),
+              ),
+              Tooltip(
+                message: strings.t('newLayer'),
+                child: Semantics(
+                  button: true,
+                  label: strings.t('newLayer'),
+                  excludeSemantics: true,
+                  child: InkWell(
+                    key: const ValueKey('layers-bottom-add'),
+                    customBorder: const CircleBorder(),
+                    onTap: widget.onAddLayer,
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: Icon(
+                          Icons.add_rounded,
+                          size: 30,
+                          color: Pal.text,
                         ),
                       ),
                     ),
                   ),
-                ],
-              );
-            },
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -212,7 +178,10 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
         ? SizedBox(
             key: const ValueKey('layers-bottom-body'),
             height: bodyHeight,
-            child: LayersPanel(session: session),
+            child: ListenableBuilder(
+              listenable: session,
+              builder: (context, _) => LayersPanel(session: session),
+            ),
           )
         : const SizedBox(
             key: ValueKey('layers-bottom-body-collapsed'),
@@ -237,7 +206,6 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
               child: body,
             ),
           ),
-          if (_expanded) const Divider(height: 1),
           header,
         ],
       ),

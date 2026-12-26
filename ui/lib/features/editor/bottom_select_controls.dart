@@ -139,103 +139,37 @@ class BottomLayerSelectControls extends StatelessWidget {
   }
 }
 
-/// Actions Masquer / Grouper / Dupliquer / Supprimer de l'outil Sélection de
-/// calque, regroupées dans une même pilule.
+/// Action d'édition d'un calque de remplissage dans la pilule du bas.
 ///
-/// Boutons standard 40 × 40, icônes seules, valables pour un calque unique
-/// comme pour une sélection multiple.
+/// Les actions Masquer / Grouper / Dupliquer / Supprimer, les opérations
+/// booléennes et les conversions (contour, tramage) vivent désormais dans le
+/// menu d'actions de chaque ligne de calque.
 class BottomLayerSelectActions extends StatelessWidget {
   const BottomLayerSelectActions({super.key, required this.session});
 
   final PixelitySession session;
-
-  bool _wouldRemoveAllLayers(Set<String> selectedIds) {
-    if (selectedIds.isEmpty) return false;
-    final covered = <String>{...selectedIds};
-    for (final id in selectedIds) {
-      covered.addAll(session.descendantLayerIds(id, includeGroups: true));
-    }
-    return session.layers.every((layer) => covered.contains(layer.id));
-  }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
-        final selectedIds = session.selectedLayerIds;
-        final selected = [
-          for (final layer in session.layers)
-            if (selectedIds.contains(layer.id)) layer,
-        ];
-        final canHide = selected.any((layer) => layer.visible);
-        final canGroup = selected.isNotEmpty;
-        final canDuplicate = selectedIds.isNotEmpty;
-        final canDelete =
-            selectedIds.isNotEmpty && !_wouldRemoveAllLayers(selectedIds);
-        final fillLayer =
-            selected.length == 1 && selected.first.kind == LayerKind.fill
-            ? selected.first
-            : null;
+        final selected = session.selectedLayer;
+        if (selected == null || selected.kind != LayerKind.fill) {
+          return const SizedBox.shrink();
+        }
         return BottomPillLayout(
           children: [
             SizedBox(
               width: PillButton.width,
               child: PillButton(
-                key: const ValueKey('layer-select-hide'),
-                icon: Icons.visibility_off_outlined,
-                tooltip: 'Masquer',
+                key: const ValueKey('layer-select-edit-fill'),
+                icon: Icons.format_color_fill_outlined,
+                tooltip: 'Modifier le remplissage',
                 active: false,
-                onTap: canHide
-                    ? () => session.setLayersVisibility(selectedIds, false)
-                    : null,
+                onTap: () => showFillLayerEditorDialog(context, session),
               ),
             ),
-            SizedBox(
-              width: PillButton.width,
-              child: PillButton(
-                key: const ValueKey('layer-select-group'),
-                icon: Icons.create_new_folder_outlined,
-                tooltip: 'Grouper',
-                active: false,
-                onTap: canGroup ? () => session.groupLayers(selectedIds) : null,
-              ),
-            ),
-            SizedBox(
-              width: PillButton.width,
-              child: PillButton(
-                key: const ValueKey('layer-select-duplicate'),
-                icon: Icons.copy_all_outlined,
-                tooltip: 'Dupliquer',
-                active: false,
-                onTap: canDuplicate
-                    ? () => session.duplicateLayers(selectedIds)
-                    : null,
-              ),
-            ),
-            SizedBox(
-              width: PillButton.width,
-              child: PillButton(
-                key: const ValueKey('layer-select-delete'),
-                icon: Icons.delete_outline,
-                tooltip: 'Supprimer',
-                active: false,
-                onTap: canDelete
-                    ? () => session.deleteLayers(selectedIds)
-                    : null,
-              ),
-            ),
-            if (fillLayer != null)
-              SizedBox(
-                width: PillButton.width,
-                child: PillButton(
-                  key: const ValueKey('layer-select-edit-fill'),
-                  icon: Icons.format_color_fill_outlined,
-                  tooltip: 'Modifier le remplissage',
-                  active: false,
-                  onTap: () => showFillLayerEditorDialog(context, session),
-                ),
-              ),
           ],
         );
       },
