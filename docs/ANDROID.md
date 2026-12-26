@@ -98,7 +98,10 @@ Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvri
   permission persistante (`takePersistableUriPermission`). Un projet enregistré
   conserve son URI système et « Enregistrer » réécrit directement ce fichier ;
   « Enregistrer sous » redemande toujours un emplacement (désactivé pour un
-  projet temporaire). Les récents enregistrés ne contiennent que leur
+  projet temporaire). Pour remplacer un fichier existant, sélectionner ce
+  fichier dans DocumentsUI : la confirmation d'écrasement système s'affiche
+  puis son URI est réécrite (filtre MIME élargi pour garder les fichiers
+  `.pixelity` sélectionnables). Les récents enregistrés ne contiennent que leur
   emplacement ; les projets non enregistrés restent dans le stockage interne
   avec un avertissement et sont supprimés des récents s'ils sont abandonnés.
   Le nom du projet suit exactement le nom réel du fichier à l'enregistrement

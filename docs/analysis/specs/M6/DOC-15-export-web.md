@@ -17,7 +17,8 @@ une version ultérieure.
 
 - Entrées : `ExportSettings` sélectionnés dans la feuille d'export (format, qualité, échelle,
   profil, métadonnées, transparence) ; document courant (dimensions, nom, composition) ;
-  action de destination (Enregistrer sur l'appareil, Partager, Copier dans le presse-papiers).
+  sélecteur de destination « Appareil / Partage / Presse-papier » au-dessus du bouton
+  d'export, qui pilote l'action du bouton.
 - Sorties : `ExportArtifact { bytes, fileName, mimeType, message, width, height }` via
   `PixelitySession.exportDocumentFile(settings)` ; fichier créé par SAF (`saveDocument`) ou URI
   de partage via `shareDocument` ; toasts de succès/erreur/annulation ; dimensions et
@@ -43,8 +44,12 @@ une version ultérieure.
 | `keep_metadata` | booléen | vrai / faux | vrai | — | — | Libellé « Conserver les métadonnées » conservé de M1 ; **accepté mais sans effet en M6** (aucun EXIF/ICC réinjecté). |
 | `transparent` | booléen | vrai / faux | vrai | — | — | Affiché seulement pour PNG, WebP, TIFF ; masqué pour JPEG (composition blanche obligatoire). |
 | `preset` | choix | Original, Web 2×, Web 1×, Vignette, Carré | Original | — | — | Règle l'échelle : `width cible / largeur document`, bornée `[0,05, 2]` (1 pour Original). |
+| `destination` | choix | Appareil, Partage, Presse-papier | Appareil | — | — | Sélecteur segmenté au-dessus du bouton principal ; le bouton « Exporter » exécute l'action correspondante. |
 | Largeur/hauteur affichées | entiers | ≥ 1 | — | — | px | `round(largeur × scale)`, `round(hauteur × scale)` (même formule que l'export réel). |
 | Estimation | chaîne | — | — | — | Ko / Mo | Formule indicative ci-dessous, recalculée à chaque changement. |
+
+Format, préréglage de taille et profil colorimétrique sont présentés comme des **menus de
+sélection (select-options)** avec libellé au-dessus, et non sous forme de pilules.
 
 ### Presets web (`exportPresets`)
 
@@ -88,7 +93,7 @@ Défini par nous ; l'encodage réel s'appuie sur le pipeline DOC-02/03 et les st
 PNG/JPEG/WebP/TIFF/ICC.
 
 1. **Ouverture de la fenêtre flottante** : `showExportSheet(context, session)` ouvre
-   une fenêtre flottante dédiée (`FloatingPanelHost` + `FloatingCard`, avec fond modal)
+   une fenêtre flottante dédiée (`FloatingPanelHost` + `FloatingCard`, sans fond assombri)
    au lieu d'une feuille basse ; en-tête « Exporter » avec sous-titre
    `<format> · <largeur> × <hauteur> px · <estimation>` ; tous les contrôles sont en état
    local de la fenêtre (`_format`, `_quality`, `_scale`, `_profile`, `_metadata`,
@@ -124,20 +129,24 @@ PNG/JPEG/WebP/TIFF/ICC.
      compatible) et les dimensions effectives ;
    - l'encodage s'exécute hors thread UI ; si la feuille est démontée pendant l'attente,
      aucune navigation/toast n'est tenté.
-5. **Actions de destination** :
-   - **Enregistrer sur l'appareil** (bouton principal ou ligne d'action) : encode puis appelle
-     `saveDocument(bytes, fileName, mimeType)` via le canal PLT-01 (`ACTION_CREATE_DOCUMENT`) ;
+5. **Destination et bouton principal** :
+   - un sélecteur segmenté fixe « Appareil / Partage / Presse-papier » est placé
+     au-dessus du bouton « Exporter » ; seul le libellé est affiché, sans section
+     Destination dans la liste des réglages ;
+   - le bouton « Exporter » exécute l'action correspondant au choix :
+   - **Appareil** : encode puis appelle `saveDocument(bytes, fileName, mimeType)` via le canal
+     PLT-01 (`ACTION_CREATE_DOCUMENT`) ;
      si l'utilisateur annule le dialogue SAF, la feuille reste ouverte ou se ferme sans toast
      d'erreur ; si l'enregistrement réussit, toast « Export enregistré — <fileName> » et
      fermeture avec le message ; en cas d'erreur typée, toast localisé et bouton réactivé ;
-   - **Partager vers une autre application** : encode puis appelle `shareDocument(bytes,
-     fileName, mimeType)` (cache + `FileProvider` + `ACTION_SEND` / feuille de partage
-     Android, DOC-18) ; toast « Export prêt à partager » ou message d'erreur ; l'annulation
-     éventuelle n'altère pas le document ;
-   - **Copier dans le presse-papiers** : action présente dans la feuille mais **placeholder
-     V1** en M6 — affiche un toast « Presse-papiers — V1 » sans écrire d'image dans le
-     presse-papiers système (DOC-19 et PLT-05 sont V1) ;
-   - **Annuler / fermer** : ferme la feuille sans encodage supplémentaire ni modification du
+   - **Partage** : encode puis appelle `shareDocument(bytes, fileName, mimeType)` (cache +
+     `FileProvider` + `ACTION_SEND` / feuille de partage Android, DOC-18) ; toast « Export
+     prêt à partager » ou message d'erreur ; l'annulation éventuelle n'altère pas le
+     document ;
+   - **Presse-papier** : choix présent dans le sélecteur mais **placeholder V1** en M6 —
+     affiche un toast d'indisponibilité sans écrire d'image dans le presse-papiers système
+     (DOC-19 et PLT-05 sont V1) ;
+   - **Annuler / fermer** : ferme la fenêtre sans encodage supplémentaire ni modification du
      document ou du WAL ; aucun enregistrement n'est considéré comme explicite (le WAL n'est
      pas réinitialisé par un export).
 6. **Erreurs typées et messages** :
@@ -209,11 +218,13 @@ PNG/JPEG/WebP/TIFF/ICC.
 - [ ] Nom de fichier, extension et type MIME conformes au tableau ; le message d'export
       indique dimensions et résumé cohérents ; l'estimation est recalculée en direct et
       formatée en Ko/Mo comme spécifié.
-- [ ] Actions Enregistrer/Partager branchées sur SAF et `ShareSheet` (PLT-01) : enregistrer
-      un PNG/JPEG/WebP/TIFF/`.imgn` produit un fichier relisible ; partager émet une URI
-      `FileProvider` lisible par l'application cible ; l'annulation est silencieuse.
-- [ ] Placeholder presse-papiers : l'action affiche un toast « Presse-papiers — V1 » et
-      n'écrit rien dans le presse-papiers système en M6.
+- [ ] Sélecteur de destination « Appareil / Partage / Presse-papier » au-dessus du bouton :
+      le bouton Exporter appelle SAF, la feuille de partage ou le message presse-papiers selon
+      le choix ; enregistrer un PNG/JPEG/WebP/TIFF/`.imgn` produit un fichier relisible,
+      partager émet une URI `FileProvider` lisible par l'application cible et l'annulation
+      est silencieuse.
+- [ ] Placeholder presse-papiers : le choix Presse-papier suivi du bouton Exporter affiche
+      le message d'indisponibilité et n'écrit rien dans le presse-papiers système en M6.
 - [ ] Aller-retour sans perte : un export PNG ou TIFF à l'échelle 1 avec le profil du
       document, réimporté, restitue exactement les pixels RGBA8 composés ; le document
       d'origine reste inchangé octet pour octet.

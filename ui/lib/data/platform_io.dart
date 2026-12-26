@@ -27,7 +27,9 @@ class PlatformIo {
   /// Instance remplaçable par un double dans les tests.
   static PlatformIo instance = PlatformIo();
 
-  static const MethodChannel _channel = MethodChannel('fr.dynatech.pixelity/io');
+  static const MethodChannel _channel = MethodChannel(
+    'fr.dynatech.pixelity/io',
+  );
 
   /// Répertoire local d'autosave (`filesDir/autosave`), nul si indisponible.
   Future<String?> getStorageDir() async {
@@ -82,12 +84,14 @@ class PlatformIo {
     required String name,
     required Uint8List bytes,
     required String mimeType,
+    String? initialLocation,
   }) async {
     try {
       return await _channel.invokeMethod<String>('saveDocument', {
         'name': name,
         'bytes': bytes,
         'mimeType': mimeType,
+        'initialLocation': ?initialLocation,
       });
     } on MissingPluginException catch (error) {
       debugPrint('PlatformIo.saveDocument indisponible : $error');

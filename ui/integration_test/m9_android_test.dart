@@ -302,6 +302,7 @@ class _RecordingPlatformIo extends PlatformIo {
     required String name,
     required Uint8List bytes,
     required String mimeType,
+    String? initialLocation,
   }) async {
     saves.add(_FileCall(name, bytes, mimeType));
     return name;

@@ -908,10 +908,11 @@ lib/
     document » ; la feuille `export_sheet.dart` branchée sur
     `exportDocumentFile` propose le partage système parmi ses actions : formats réels PNG/JPEG/WebP/TIFF/SVG, formats expérimentaux
     HEIC/PSD/PDF marqués expérimentaux et refusés avant appel (`unsupported_format`),
-    échelle, profil, transparence, estimation indicative, actions « Enregistrer
-    sur l'appareil »/« Partager vers une autre application » ; l'action presse-
-    papiers reste un placeholder V1. Les erreurs typées s'affichent dans la
-    feuille sans la fermer ; l'état occupé désactive le bouton principal.
+    échelle, profil, transparence, estimation indicative, sélecteur segmenté
+    « Appareil / Partage / Presse-papier » au-dessus du bouton dont l'action
+    dépend de la destination ; le choix Presse-papier reste un placeholder V1.
+    Les erreurs typées s'affichent dans la fenêtre sans la fermer ; l'état
+    occupé désactive le bouton principal.
     Aucune action « Exporter en PSD » réelle n'existe avant le convertisseur.
   - Phase 1.5 (UI) : menu de calque enrichi (opacité de remplissage, écrêtage
     `clipping`, réglages du masque bitmap densité/plume/inversion/lien/désactivation),

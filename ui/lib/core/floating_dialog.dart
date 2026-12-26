@@ -2,11 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'floating_panel_host.dart';
 
-/// Affiche une carte flottante ([FloatingCard]) dans une route modale
-/// transparente, centrée et déplaçable via [FloatingPanelHost].
+/// Affiche une carte flottante ([FloatingCard]) dans une route transparente,
+/// centrée et déplaçable via [FloatingPanelHost], sans fond assombri comme les
+/// fenêtres flottantes de l'éditeur.
 ///
 /// Le callback [builder] reçoit une fonction `close` qui joue l'animation de
-/// fermeture du panneau avant de dépiler la route. Un appui sur le fond modal
+/// fermeture du panneau avant de dépiler la route. Un appui hors de la carte
 /// ou le bouton retour dépile directement la route.
 Future<void> showFloatingCardWindow({
   required BuildContext context,
@@ -18,7 +19,7 @@ Future<void> showFloatingCardWindow({
     context: context,
     barrierDismissible: true,
     barrierLabel: barrierLabel,
-    barrierColor: Colors.black.withValues(alpha: 0.32),
+    barrierColor: Colors.transparent,
     transitionDuration: Duration.zero,
     pageBuilder: (dialogContext, animation, secondaryAnimation) => Material(
       type: MaterialType.transparency,

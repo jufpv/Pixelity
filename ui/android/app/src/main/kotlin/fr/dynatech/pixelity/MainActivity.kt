@@ -257,6 +257,7 @@ class MainActivity : FlutterActivity() {
                         val name = call.argument<String>("name") ?: "document"
                         val bytes = call.argument<ByteArray>("bytes")
                         val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                        val initialLocation = call.argument<String>("initialLocation")
                         if (bytes == null) {
                             result.error("io_error", "Champ 'bytes' manquant", null)
                             return@setMethodCallHandler
@@ -266,6 +267,22 @@ class MainActivity : FlutterActivity() {
                                 addCategory(Intent.CATEGORY_OPENABLE)
                                 setType(mimeType)
                                 putExtra(Intent.EXTRA_TITLE, name)
+                                // DocumentsUI ne propose le remplacement d'un fichier
+                                // existant que s'il est sélectionnable malgré un MIME
+                                // fournisseur générique (ex. .pixelity en octet-stream).
+                                putExtra(
+                                    Intent.EXTRA_MIME_TYPES,
+                                    arrayOf(mimeType, "*/*"),
+                                )
+                                if (!initialLocation.isNullOrEmpty()) {
+                                    try {
+                                        putExtra(
+                                            DocumentsContract.EXTRA_INITIAL_URI,
+                                            Uri.parse(initialLocation),
+                                        )
+                                    } catch (_: Exception) {
+                                    }
+                                }
                             }
                             pendingSave = PendingSave(result, name, bytes, mimeType)
                             @Suppress("DEPRECATION")

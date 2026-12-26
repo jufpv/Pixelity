@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/choice_pill.dart';
 import '../../core/floating_card.dart';
 import '../../core/floating_dialog.dart';
 import '../../core/l10n.dart';
@@ -27,6 +26,8 @@ Future<void> showExportSheet(BuildContext context, PixelitySession session) {
   );
 }
 
+enum _ExportDestination { device, share, clipboard }
+
 class ExportSheet extends StatefulWidget {
   const ExportSheet({super.key, required this.session, this.onClose});
 
@@ -41,6 +42,7 @@ class ExportSheet extends StatefulWidget {
 
 class _ExportSheetState extends State<ExportSheet> {
   String _format = 'png';
+  _ExportDestination _destination = _ExportDestination.device;
   double _quality = 0.9;
   double _scale = 1;
   String _profile = 'sRGB';
@@ -116,38 +118,35 @@ class _ExportSheetState extends State<ExportSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SectionTitle(strings.t('exportFormat')),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-                      child: Wrap(
-                        spacing: Gaps.xs,
-                        runSpacing: Gaps.xs,
-                        children: [
-                          for (final f in catalog.exportFormats)
-                            ChoicePill(
-                              selected: _format == f.id,
-                              fontSize: 11.5,
-                              onSelected: () => setState(() {
-                                _format = f.id;
-                                _error = null;
-                                _warnings = const [];
-                              }),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(f.name),
-                                  if (f.experimental) ...[
-                                    const SizedBox(width: 4),
-                                    BadgeTag(
-                                      strings.t('exportExperimentalBadge'),
-                                      color: Pal.warn,
-                                    ),
-                                  ],
+                    _ExportSelect<String>(
+                      fieldKey: const ValueKey('export-format-select'),
+                      label: strings.t('exportFormat'),
+                      value: _format,
+                      items: [
+                        for (final f in catalog.exportFormats)
+                          DropdownMenuItem<String>(
+                            key: ValueKey('export-format-${f.id}'),
+                            value: f.id,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(f.name),
+                                if (f.experimental) ...[
+                                  const SizedBox(width: Gaps.xs),
+                                  BadgeTag(
+                                    strings.t('exportExperimentalBadge'),
+                                    color: Pal.warn,
+                                  ),
                                 ],
-                              ),
+                              ],
                             ),
-                        ],
-                      ),
+                          ),
+                      ],
+                      onChanged: (value) => setState(() {
+                        _format = value;
+                        _error = null;
+                        _warnings = const [];
+                      }),
                     ),
                     if (_current.experimental)
                       Padding(
@@ -181,31 +180,25 @@ class _ExportSheetState extends State<ExportSheet> {
                           style: const TextStyle(fontSize: 11, color: Pal.warn),
                         ),
                       ),
-                    SectionTitle(strings.t('exportSizePreset')),
-                    SizedBox(
-                      height: 30,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: Gaps.m),
-                        itemCount: catalog.exportPresets.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(width: Gaps.xs),
-                        itemBuilder: (context, i) {
-                          final p = catalog.exportPresets[i];
-                          final active = i == _preset;
-                          return ChoicePill(
-                            label: p.name,
-                            selected: active,
-                            onSelected: () => setState(() {
-                              _preset = i;
-                              _scale = exportScaleForWidthPreset(
-                                presetWidth: p.width,
-                                documentWidth: doc?.width,
-                              );
-                            }),
-                          );
-                        },
-                      ),
+                    _ExportSelect<int>(
+                      fieldKey: const ValueKey('export-preset-select'),
+                      label: strings.t('exportSizePreset'),
+                      value: _preset,
+                      items: [
+                        for (var i = 0; i < catalog.exportPresets.length; i++)
+                          DropdownMenuItem<int>(
+                            key: ValueKey('export-preset-$i'),
+                            value: i,
+                            child: Text(catalog.exportPresets[i].name),
+                          ),
+                      ],
+                      onChanged: (i) => setState(() {
+                        _preset = i;
+                        _scale = exportScaleForWidthPreset(
+                          presetWidth: catalog.exportPresets[i].width,
+                          documentWidth: doc?.width,
+                        );
+                      }),
                     ),
                     if (_lossy)
                       SliderRow(
@@ -228,11 +221,23 @@ class _ExportSheetState extends State<ExportSheet> {
                       defaultValue: 1,
                       onChanged: (v) => setState(() => _scale = v),
                     ),
-                    ChoiceRow(
+                    _ExportSelect<String>(
+                      fieldKey: const ValueKey('export-profile-select'),
                       label: strings.t('exportProfile'),
-                      options: catalog.colorProfiles,
                       value: _profile,
-                      onChanged: (v) => setState(() => _profile = v),
+                      items: [
+                        for (final profile in catalog.colorProfiles)
+                          DropdownMenuItem<String>(
+                            key: ValueKey('export-profile-$profile'),
+                            value: profile,
+                            child: Text(
+                              profile,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) => setState(() => _profile = value),
                     ),
                     ToggleRow(
                       label: strings.t('exportKeepMetadata'),
@@ -247,31 +252,6 @@ class _ExportSheetState extends State<ExportSheet> {
                         value: _transparent,
                         onChanged: (v) => setState(() => _transparent = v),
                       ),
-                    SectionTitle(strings.t('exportDestination')),
-                    ActionRow(
-                      key: const ValueKey('export-save-device'),
-                      label: strings.t('exportSaveDevice'),
-                      icon: Icons.save_alt,
-                      hint: strings.t('exportSaveDeviceHint'),
-                      onTap: _saveToDevice,
-                    ),
-                    ActionRow(
-                      key: const ValueKey('export-share'),
-                      label: strings.t('exportShareOther'),
-                      icon: Icons.share_outlined,
-                      hint: strings.t('exportShareOtherHint'),
-                      onTap: _share,
-                    ),
-                    ActionRow(
-                      key: const ValueKey('export-copy'),
-                      label: strings.t('exportCopy'),
-                      icon: Icons.copy_all_outlined,
-                      hint: strings.t('exportCopyHint'),
-                      onTap: () => showToast(
-                        context,
-                        strings.t('exportCopyUnavailable'),
-                      ),
-                    ),
                     if (_warnings.isNotEmpty)
                       Container(
                         key: const ValueKey('export-warnings'),
@@ -363,6 +343,26 @@ class _ExportSheetState extends State<ExportSheet> {
             ),
             const Divider(height: 1),
             Padding(
+              padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.m, Gaps.m, 0),
+              child: _ExportDestinationSwitch(
+                value: _destination,
+                labels: {
+                  _ExportDestination.device: strings.t(
+                    'exportDestinationDevice',
+                  ),
+                  _ExportDestination.share: strings.t('exportDestinationShare'),
+                  _ExportDestination.clipboard: strings.t(
+                    'exportDestinationClipboard',
+                  ),
+                },
+                onChanged: (destination) => setState(() {
+                  _destination = destination;
+                  _error = null;
+                  _warnings = const [];
+                }),
+              ),
+            ),
+            Padding(
               padding: const EdgeInsets.all(Gaps.m),
               child: PrimaryButton(
                 key: const ValueKey('export-submit'),
@@ -371,7 +371,7 @@ class _ExportSheetState extends State<ExportSheet> {
                     : strings.format('exportSubmit', {'estimate': _estimate}),
                 icon: Icons.file_download_outlined,
                 expanded: true,
-                onPressed: _busy ? null : _saveToDevice,
+                onPressed: _busy ? null : _submit,
               ),
             ),
           ],
@@ -387,6 +387,17 @@ class _ExportSheetState extends State<ExportSheet> {
       return;
     }
     Navigator.of(context).maybePop();
+  }
+
+  Future<void> _submit() async {
+    switch (_destination) {
+      case _ExportDestination.device:
+        await _saveToDevice();
+      case _ExportDestination.share:
+        await _share();
+      case _ExportDestination.clipboard:
+        showToast(context, _strings.t('exportCopyUnavailable'));
+    }
   }
 
   /// Lance l'encodage réel. En cas de format non supporté ou d'artefact nul,
@@ -441,6 +452,7 @@ class _ExportSheetState extends State<ExportSheet> {
         name: artifact.fileName,
         bytes: artifact.bytes,
         mimeType: artifact.mimeType,
+        initialLocation: widget.session.document?.fileLocation,
       );
       if (!mounted) return;
       if (saved == null) {
@@ -485,5 +497,161 @@ class _ExportSheetState extends State<ExportSheet> {
         );
       }
     }
+  }
+}
+
+class _ExportSelect<T> extends StatelessWidget {
+  const _ExportSelect({
+    required this.fieldKey,
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  final Key fieldKey;
+  final String label;
+  final T value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gaps.m, Gaps.xs, Gaps.m, Gaps.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: Pal.textDim),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: Gaps.s),
+            decoration: BoxDecoration(
+              color: Pal.surface,
+              borderRadius: BorderRadius.circular(Radii.s),
+              border: Border.all(color: Pal.border),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<T>(
+                key: fieldKey,
+                value: value,
+                isExpanded: true,
+                isDense: true,
+                dropdownColor: Pal.surfaceHigh,
+                borderRadius: BorderRadius.circular(Radii.s),
+                icon: const Icon(
+                  Icons.expand_more,
+                  size: 18,
+                  color: Pal.textDim,
+                ),
+                style: const TextStyle(
+                  fontFamily: UiFont.family,
+                  fontSize: 12.5,
+                  color: Pal.text,
+                ),
+                items: items,
+                onChanged: (selected) {
+                  if (selected != null) onChanged(selected);
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExportDestinationSwitch extends StatelessWidget {
+  const _ExportDestinationSwitch({
+    required this.value,
+    required this.labels,
+    required this.onChanged,
+  });
+
+  final _ExportDestination value;
+  final Map<_ExportDestination, String> labels;
+  final ValueChanged<_ExportDestination> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const options = _ExportDestination.values;
+    final selectedIndex = options.indexOf(value);
+    return Container(
+      key: const ValueKey('export-destination-switch'),
+      height: 40,
+      decoration: BoxDecoration(
+        color: Pal.surface,
+        borderRadius: BorderRadius.circular(Radii.m),
+        border: Border.all(color: Pal.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final segmentWidth = constraints.maxWidth / options.length;
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                left: selectedIndex * segmentWidth + 3,
+                top: 3,
+                bottom: 3,
+                width: segmentWidth - 6,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Pal.accent,
+                    borderRadius: BorderRadius.circular(Radii.s),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  for (final option in options)
+                    Expanded(
+                      child: Semantics(
+                        key: ValueKey('export-destination-${option.name}'),
+                        button: true,
+                        selected: option == value,
+                        label: labels[option],
+                        excludeSemantics: true,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            onTap: () => onChanged(option),
+                            child: Center(
+                              child: Text(
+                                labels[option] ?? option.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: UiFont.family,
+                                  fontSize: 11.5,
+                                  fontWeight: option == value
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: option == value
+                                      ? Colors.white
+                                      : Pal.textDim,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }

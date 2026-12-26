@@ -39,6 +39,7 @@ class _FakePlatformIo extends PlatformIo {
   bool writeResult = true;
   bool shareResult = true;
   final List<_FileCall> saves = [];
+  final List<String?> saveInitialLocations = [];
   final List<_FileCall> shares = [];
   final List<_FileWriteCall> writes = [];
   final Map<String, Uint8List> files = {};
@@ -63,8 +64,10 @@ class _FakePlatformIo extends PlatformIo {
     required String name,
     required Uint8List bytes,
     required String mimeType,
+    String? initialLocation,
   }) async {
     saves.add(_FileCall(name, bytes, mimeType));
+    saveInitialLocations.add(initialLocation);
     if (saveResult != null) {
       files[saveResult!] = bytes;
       fileNames[saveResult!] = savedDisplayName ?? name;
@@ -204,10 +207,10 @@ Future<void> _openExportSheet(WidgetTester tester) async {
   expect(find.byType(BottomSheet), findsNothing);
 }
 
-Future<void> _tapInExport(WidgetTester tester, Finder finder) async {
-  await tester.ensureVisible(finder);
+Future<void> _selectExportFormat(WidgetTester tester, String id) async {
+  await tester.tap(find.byKey(const ValueKey('export-format-select')));
   await tester.pumpAndSettle();
-  await tester.tap(finder);
+  await tester.tap(find.byKey(ValueKey('export-format-$id')).last);
   await tester.pumpAndSettle();
 }
 
@@ -428,6 +431,7 @@ void main() {
         expect(call.name, 'Painted Hills.pixelity');
         expect(call.mimeType, 'application/x-pixelity');
         expect(call.bytes, isNotEmpty);
+        expect(fake.saveInitialLocations.single, isNull);
         expect(find.text('Document enregistré'), findsOneWidget);
       },
     );
@@ -505,6 +509,8 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('more-save-as')));
         await tester.pumpAndSettle();
         expect(fake.saves, hasLength(2));
+        expect(fake.saves.last.name, 'Painted Hills.pixelity');
+        expect(fake.saveInitialLocations.last, 'content://saved');
         expect(fake.writes, hasLength(1));
         expect(session.document?.fileLocation, 'content://saved-as');
       },
@@ -559,6 +565,12 @@ void main() {
           find.byKey(const ValueKey('rename-document-dialog')),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey('rename-document-window')),
+          findsOneWidget,
+        );
+        expect(find.byType(FloatingCard), findsOneWidget);
+        expect(find.byType(AlertDialog), findsNothing);
         await tester.enterText(
           find.byKey(const ValueKey('rename-document-field')),
           'Nouveau_Nom',
@@ -652,10 +664,8 @@ void main() {
         await _pumpEditor(tester, session);
         await _openExportSheet(tester);
 
-        await _tapInExport(
-          tester,
-          find.byKey(const ValueKey('export-save-device')),
-        );
+        await tester.tap(find.byKey(const ValueKey('export-submit')));
+        await tester.pumpAndSettle();
 
         expect(session.exports, hasLength(1));
         expect(session.exports.single.format, 'png');
@@ -675,9 +685,12 @@ void main() {
       await _pumpEditor(tester, session);
       await _openExportSheet(tester);
 
-      await tester.tap(find.text('JPEG'));
+      await _selectExportFormat(tester, 'jpeg');
+      await tester.tap(find.byKey(const ValueKey('export-destination-share')));
       await tester.pumpAndSettle();
-      await _tapInExport(tester, find.byKey(const ValueKey('export-share')));
+      expect(session.exports, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('export-submit')));
+      await tester.pumpAndSettle();
 
       expect(session.exports, hasLength(1));
       expect(session.exports.single.format, 'jpeg');
@@ -711,23 +724,103 @@ void main() {
     );
 
     testWidgets(
+      'le sélecteur Appareil / Partage / Presse-papier pilote le bouton Exporter',
+      (tester) async {
+        final session = _ExportSession();
+        await _pumpEditor(tester, session);
+        await _openExportSheet(tester);
+
+        expect(
+          find.byKey(const ValueKey('export-destination-switch')),
+          findsOneWidget,
+        );
+        expect(find.text('Appareil'), findsOneWidget);
+        expect(find.text('Partage'), findsOneWidget);
+        expect(find.text('Presse-papier'), findsOneWidget);
+        expect(find.byKey(const ValueKey('export-save-device')), findsNothing);
+        expect(find.byKey(const ValueKey('export-share')), findsNothing);
+        expect(find.byKey(const ValueKey('export-copy')), findsNothing);
+        expect(find.text('Destination'), findsNothing);
+
+        await tester.tap(
+          find.byKey(const ValueKey('export-destination-clipboard')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('export-submit')));
+        await tester.pumpAndSettle();
+
+        expect(session.exports, isEmpty);
+        expect(fake.saves, isEmpty);
+        expect(fake.shares, isEmpty);
+        expect(
+          find.text(
+            'La copie d\'image dans le presse-papiers n\'est pas prise en charge dans cette version.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byType(ExportSheet), findsOneWidget);
+      },
+    );
+
+    testWidgets('Format, préréglage et profil sont des menus de sélection', (
+      tester,
+    ) async {
+      final session = _ExportSession();
+      await _pumpEditor(tester, session);
+      await _openExportSheet(tester);
+
+      expect(
+        find.descendant(
+          of: find.byType(ExportSheet),
+          matching: find.byType(ChoiceChip),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('export-format-select')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('export-preset-select')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('export-profile-select')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('export-preset-select')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('export-preset-1')).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('export-profile-select')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('export-profile-Display P3')).last,
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('export-submit')));
+      await tester.pumpAndSettle();
+      expect(session.exports, hasLength(1));
+      expect(session.exports.single.profile, 'Display P3');
+    });
+
+    testWidgets(
       'un format expérimental (PDF) affiche une erreur et n\'appelle pas PlatformIo',
       (tester) async {
         final session = _ExportSession();
         await _pumpEditor(tester, session);
         await _openExportSheet(tester);
 
-        await tester.tap(find.text('PDF'));
-        await tester.pumpAndSettle();
+        await _selectExportFormat(tester, 'pdf');
         expect(
           find.byKey(const ValueKey('export-experimental-warning')),
           findsOneWidget,
         );
 
-        await _tapInExport(
-          tester,
-          find.byKey(const ValueKey('export-save-device')),
-        );
+        await tester.tap(find.byKey(const ValueKey('export-submit')));
+        await tester.pumpAndSettle();
 
         expect(session.exports, isEmpty);
         expect(fake.saves, isEmpty);
@@ -763,8 +856,7 @@ void main() {
         await _pumpEditor(tester, session);
         await _openExportSheet(tester);
 
-        await tester.tap(find.text('PSD'));
-        await tester.pumpAndSettle();
+        await _selectExportFormat(tester, 'psd');
         expect(
           find.byKey(const ValueKey('export-psd-compatibility-warning')),
           findsOneWidget,
@@ -774,10 +866,8 @@ void main() {
           findsNothing,
         );
 
-        await _tapInExport(
-          tester,
-          find.byKey(const ValueKey('export-save-device')),
-        );
+        await tester.tap(find.byKey(const ValueKey('export-submit')));
+        await tester.pumpAndSettle();
 
         expect(session.exports, hasLength(1));
         expect(session.exports.single.format, 'psd');

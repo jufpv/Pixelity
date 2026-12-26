@@ -206,14 +206,12 @@ void main() {
 
         await openSheet(tester, session);
         expect(find.text('V2'), findsNothing);
-        expect(find.text('Exp.'), findsWidgets);
+        expect(find.text('Exp.'), findsNothing);
 
-        await tester.tap(
-          find.ancestor(
-            of: find.text('PDF'),
-            matching: find.byType(ChoiceChip),
-          ),
-        );
+        await tester.tap(find.byKey(const ValueKey('export-format-select')));
+        await tester.pumpAndSettle();
+        expect(find.text('Exp.'), findsWidgets);
+        await tester.tap(find.byKey(const ValueKey('export-format-pdf')).last);
         await tester.pumpAndSettle();
         final warning = find.byKey(
           const ValueKey('export-experimental-warning'),
@@ -225,11 +223,7 @@ void main() {
         );
         expect(find.textContaining('M6'), findsNothing);
 
-        await tester.ensureVisible(
-          find.byKey(const ValueKey('export-save-device')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('export-save-device')));
+        await tester.tap(find.byKey(const ValueKey('export-submit')));
         await tester.pumpAndSettle();
         final error = find.byKey(const ValueKey('export-error'));
         expect(error, findsOneWidget);
@@ -244,9 +238,11 @@ void main() {
         );
         expect(find.textContaining('M6'), findsNothing);
 
-        final copy = find.byKey(const ValueKey('export-copy'));
-        await tester.ensureVisible(copy);
-        await tester.tap(copy);
+        await tester.tap(
+          find.byKey(const ValueKey('export-destination-clipboard')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('export-submit')));
         await tester.pumpAndSettle();
         expect(find.text(strings.t('exportCopyUnavailable')), findsOneWidget);
         expect(find.textContaining('V1'), findsNothing);
@@ -261,17 +257,19 @@ void main() {
       final strings = AppStrings.en;
 
       await openSheet(tester, session);
-      await tester.tap(
-        find.ancestor(of: find.text('PDF'), matching: find.byType(ChoiceChip)),
-      );
+      await tester.tap(find.byKey(const ValueKey('export-format-select')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('export-format-pdf')).last);
       await tester.pumpAndSettle();
       expect(
         find.text(strings.format('exportExperimentalWarning', {'name': 'PDF'})),
         findsOneWidget,
       );
-      final copy = find.byKey(const ValueKey('export-copy'));
-      await tester.ensureVisible(copy);
-      await tester.tap(copy);
+      await tester.tap(
+        find.byKey(const ValueKey('export-destination-clipboard')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('export-submit')));
       await tester.pumpAndSettle();
       expect(find.text(strings.t('exportCopyUnavailable')), findsOneWidget);
     });

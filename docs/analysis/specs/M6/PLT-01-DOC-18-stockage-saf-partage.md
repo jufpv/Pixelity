@@ -36,7 +36,7 @@ Le comportement hors Android reste proprement dégradé (erreur typée ou repli)
 |---|---|---|---|---|
 | `getStorageDir` | aucun | `String` chemin `filesDir/autosave` (créé si besoin) | — | `io_error` (`PlatformException`) ; hors Android, `PlatformIo` renvoie `null`. |
 | `pickDocument` | aucun | `Map` `{ name: String, bytes: ByteArray }` ou `null` si annulé | `null` (retour arrière ou « Annuler ») | `io_error`, `busy` (un pick déjà en vol) ; hors Android/test, `PlatformIo` renvoie `null`. |
-| `saveDocument` | `{ name: String, bytes: ByteArray, mimeType: String }` | `String` nom fourni ou `null` si annulé | `null` (dialogue SAF fermé sans créer) | `io_error`, `busy` ; hors Android/test, `PlatformIo` renvoie `null`. |
+| `saveDocument` | `{ name: String, bytes: ByteArray, mimeType: String, initialLocation: String? }` | `String` URI/emplacement du fichier créé ou remplacé, `null` si annulé | `null` (dialogue SAF fermé sans créer) | `io_error`, `busy` ; hors Android/test, `PlatformIo` renvoie `null`. |
 | `shareDocument` | `{ name: String, bytes: ByteArray, mimeType: String }` | `bool` `true` si le chooser est lancé | — | `io_error` ; hors Android/test, `PlatformIo` renvoie `false`. |
 
 ### Types MIME et extensions
@@ -114,12 +114,20 @@ ACTION_SEND) ; aucune bibliothèque ni composant externe.
 3. **Enregistrement (`saveDocument`)** :
    - Android construit `Intent(Intent.ACTION_CREATE_DOCUMENT)` avec `CATEGORY_OPENABLE`,
      `type = mimeType` (défaut `application/octet-stream`), `EXTRA_TITLE = fileName`
-     nettoyé ; lance l'activité de résultat ;
+     nettoyé, `EXTRA_MIME_TYPES = [mimeType, "*/*"]` pour rendre les fichiers existants
+     sélectionnables même si le fournisseur leur attribue un MIME générique (par ex.
+     `.pixelity` en `application/octet-stream`), et `EXTRA_INITIAL_URI` si
+     `initialLocation` est fourni (dossier du fichier courant pour Enregistrer sous) ;
    - annulation : `null` sans erreur ; aucun fichier n'est créé ;
-   - retour OK : sur un thread d'E/S, ouvrir `contentResolver.openOutputStream(uri, "w")`,
+   - remplacement : l'utilisateur sélectionne le fichier existant du même nom dans
+     DocumentsUI, qui affiche sa confirmation d'écrasement ; le retour OK fournit l'URI
+     existante avec le droit d'écriture et le flux est tronqué puis réécrit ; taper un
+     nom identique sans sélectionner le fichier existant crée un doublon `(1)` (limite
+     imposée par DocumentsUI, pas par l'application) ;
+   - retour OK : sur un thread d'E/S, ouvrir `contentResolver.openOutputStream(uri, "wt")`,
      écrire les octets, fermer ; toute exception ou flux nul renvoie `io_error` ;
-   - renvoyer le nom fourni (`String`) ; Flutter affiche « Document enregistré » et ferme
-     l'écran ; en M6 l'UI n'appelle pas `reset_autosave` automatiquement (limite) ;
+   - renvoyer l'URI/emplacement (`String`) ; Flutter affiche « Document enregistré » et
+     ferme l'écran ; en M6 l'UI n'appelle pas `reset_autosave` automatiquement (limite) ;
    - SAF ne fournit pas de `rename` atomique sur le document créé : les octets sont déjà
      entièrement sérialisés et validés en mémoire avant l'ouverture du flux ; une coupure
      pendant la copie peut laisser un document partiel côté fournisseur, signalée par

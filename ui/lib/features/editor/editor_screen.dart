@@ -982,6 +982,7 @@ class _EditorScreenState extends State<EditorScreen> {
         name: suggestedName,
         bytes: bytes,
         mimeType: 'application/x-pixelity',
+        initialLocation: existingLocation,
       );
       if (!context.mounted) return false;
       if (location == null) {
@@ -1022,34 +1023,62 @@ class _EditorScreenState extends State<EditorScreen> {
     if (document == null) return;
     final l10n = AppStrings.forLanguage(session.language);
     final controller = TextEditingController(text: document.name);
-    final name = await showDialog<String>(
+    String? name;
+    await showFloatingCardWindow(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        key: const ValueKey('rename-document-dialog'),
-        title: Text(l10n.t('renameDocumentTitle')),
-        content: TextField(
-          key: const ValueKey('rename-document-field'),
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(labelText: l10n.t('documentNameLabel')),
-          onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(l10n.t('cancel')),
+      barrierLabel: l10n.t('renameDocumentTitle'),
+      windowKey: const ValueKey('rename-document-window'),
+      builder: (dialogContext, close) {
+        final sizing = FloatingCardSizing.compact(dialogContext);
+        return FloatingCard(
+          key: const ValueKey('rename-document-dialog'),
+          title: l10n.t('renameDocumentTitle'),
+          width: sizing.width,
+          maxHeight: sizing.maxHeight,
+          dragHandleKey: const ValueKey('rename-document-drag-handle'),
+          closeButtonKey: const ValueKey('rename-document-close'),
+          closeTooltip: l10n.t('close'),
+          onClose: close,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('rename-document-field'),
+                controller: controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: l10n.t('documentNameLabel'),
+                ),
+                onSubmitted: (value) {
+                  name = value.trim();
+                  close();
+                },
+              ),
+              const SizedBox(height: Gaps.m),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(onPressed: close, child: Text(l10n.t('cancel'))),
+                  const SizedBox(width: Gaps.s),
+                  FilledButton(
+                    key: const ValueKey('rename-document-apply'),
+                    onPressed: () {
+                      name = controller.text.trim();
+                      close();
+                    },
+                    child: Text(l10n.t('apply')),
+                  ),
+                ],
+              ),
+            ],
           ),
-          FilledButton(
-            key: const ValueKey('rename-document-apply'),
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: Text(l10n.t('apply')),
-          ),
-        ],
-      ),
+        );
+      },
     );
+    controller.dispose();
     if (name == null || !context.mounted) return;
-    final trimmed = name.trim();
+    final trimmed = name!.trim();
     if (trimmed.isEmpty || trimmed == session.document?.name) return;
     try {
       final location = session.document?.fileLocation;
