@@ -127,7 +127,8 @@ ACTION_SEND) ; aucune bibliothèque ni composant externe.
    - retour OK : sur un thread d'E/S, ouvrir `contentResolver.openOutputStream(uri, "wt")`,
      écrire les octets, fermer ; toute exception ou flux nul renvoie `io_error` ;
    - renvoyer l'URI/emplacement (`String`) ; Flutter affiche « Document enregistré » et
-     ferme l'écran ; en M6 l'UI n'appelle pas `reset_autosave` automatiquement (limite) ;
+     ferme l'écran ; l'enregistrement réussi vide le WAL (`reset_autosave`) et
+     `SetDocumentLocation` ne déclenche pas de nouvelle archive WAL ;
    - SAF ne fournit pas de `rename` atomique sur le document créé : les octets sont déjà
      entièrement sérialisés et validés en mémoire avant l'ouverture du flux ; une coupure
      pendant la copie peut laisser un document partiel côté fournisseur, signalée par

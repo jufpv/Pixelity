@@ -1497,6 +1497,69 @@ void main() {
       expect(recoveredSession.layers.length, 2);
     });
 
+    test(
+      'M6 : projet enregistré puis relancé reste enregistré sans reprise WAL',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'pixelity_saved_',
+        );
+        addTearDown(() async {
+          if (await directory.exists()) {
+            await directory.delete(recursive: true);
+          }
+        });
+        await session.configureStorage(directory.path);
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'Projet Enregistre',
+            width: 12,
+            height: 12,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        session.addLayer(name: 'Calque');
+        await session.flush();
+        await session.flushAutosave();
+
+        final bytes = await session.saveNativeDocument();
+        expect(bytes, isNotNull);
+        const location = 'content://documents/Projet Enregistre.pixelity';
+        await session.setDocumentLocation(location);
+        await session.flushAutosave();
+
+        final restarted = await FfiSession.create();
+        addTearDown(restarted.dispose);
+        await restarted.configureStorage(directory.path);
+        final recovered = await restarted.recoverAutosave();
+        expect(recovered, isFalse);
+        final recent = restarted.recents.firstWhere(
+          (item) => item.name == 'Projet Enregistre',
+        );
+        expect(recent.location, location);
+        expect(recent.temporary, isFalse);
+
+        // Une modification après ouverture du projet enregistré produit un
+        // WAL ; sa reprise doit conserver l'emplacement système.
+        session.addLayer(name: 'Modifie');
+        await session.flush();
+        await session.flushAutosave();
+
+        final afterEdit = await FfiSession.create();
+        addTearDown(afterEdit.dispose);
+        await afterEdit.configureStorage(directory.path);
+        expect(await afterEdit.recoverAutosave(), isTrue);
+        expect(afterEdit.document?.name, 'Projet Enregistre');
+        expect(afterEdit.document?.fileLocation, location);
+        expect(afterEdit.document?.temporary, isFalse);
+        final savedRecent = afterEdit.recents.firstWhere(
+          (item) => item.name == 'Projet Enregistre',
+        );
+        expect(savedRecent.location, location);
+        expect(savedRecent.temporary, isFalse);
+      },
+    );
+
     test('pushHistory convertit l\'icône en nom stable', () async {
       session.pushHistory('Export du document', Icons.file_download_outlined);
       await session.flush();

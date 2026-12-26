@@ -11,7 +11,9 @@ Ne jamais perdre le travail d'édition en cours si l'application est fermée bru
 le processus est tué : chaque lot de modifications appliqué par la session est journalisé dans
 un fichier append-only vérifié par CRC32, et au démarrage suivant l'application reprend la
 dernière trame complète et valide, en ignorant proprement une queue tronquée ou corrompue.
-Le journal peut être vidé par `reset`/`reset_autosave` (en M6 l'UI n'appelle pas ce reset automatiquement après un enregistrement).
+Le journal est vidé par `reset_autosave` après un enregistrement natif réussi et après
+l'association d'un projet à son emplacement système, afin qu'une reprise WAL ne fasse pas
+réapparaître un projet enregistré comme temporaire.
 
 ## Comportement attendu
 
@@ -126,8 +128,11 @@ Défini par nous, sans lien avec un format externe.
 5. **Remise à zéro (`reset`, `reset_autosave`)** :
    - `reset` crée/vide le journal (`truncate`), appelle `sync_data()` et rend `Ok(())` ;
    - `reset_autosave` détache le journal, tronque le fichier s'il existe puis le
-     réattache ; **en M6 l'UI ne l'appelle pas automatiquement après un enregistrement
-     `.imgn` réussi** (primitive FFI présente, branchement à faire) ;
+     réattache ; il est appelé après un enregistrement natif réussi et après
+     `setDocumentLocation` non nul (projet lié à un fichier système) ;
+   - `SetDocumentLocation` ne déclenche pas d'écriture WAL (métadonnée d'emplacement) ;
+     lors d'une reprise WAL, l'emplacement d'un récent enregistré de même nom est
+     restauré sur le document repris ;
    - une annulation ou un échec d'enregistrement n'appelle pas `reset`.
 6. **Erreurs typées** :
    - `io_error` : écriture/lecture/synchro/troncature impossible, disque plein,
@@ -188,9 +193,11 @@ Défini par nous, sans lien avec un format externe.
       (limite assumée, pas une fonctionnalité livrée).
 - [x] Erreurs typées (`io_error`, `invalid_wal`, `corrupt_archive`, `storage_error`) remontées
       sans panique ; queue corrompue non bloquante.
-- [ ] Reset automatique après enregistrement `.imgn` dans l'UI : primitive FFI disponible
-      (`reset_autosave`), branchement non fait en M6.
-- [x] Tests : 4 tests `pixelity-io/tests/wal.rs`, reprise WAL via FFI et Dart.
+- [x] Reset automatique après enregistrement réussi : `saveNativeDocument` appelle
+      `reset_autosave`, et `setDocumentLocation` réinitialise le WAL pour un projet lié à un
+      fichier système.
+- [x] Tests : 4 tests `pixelity-io/tests/wal.rs`, reprise WAL via FFI et Dart, tests FFI
+      « projet enregistré relancé » et « reprise WAL conserve l'emplacement ».
 - [ ] Performance : reprise et coût d'écriture 12 MP sur appareil cible non mesurés ; coût
       hôte de l'archive complète documenté dans `docs/benchmarks/M6-io.md` §3 (≈ 191 ms/commande).
 - [x] Aucun libellé de marque ; aucune archive externe.
@@ -220,7 +227,7 @@ Défini par nous, sans lien avec un format externe.
   de session et hors du canal natif ; les erreurs sont ignorées (best effort). Les
   préférences « Sauvegarde automatique » et « Intervalle de sauvegarde » existent dans
   l'écran Préférences mais ne modulent pas les écritures WAL en M6.
-- Aucune permission de stockage supplémentaire ; thème sombre par défaut, FR/EN.
+- Aucune permission de stockage supplémentaire ; thème sombre par défaut, FR/EN/ES.
 
 ## Vérification
 

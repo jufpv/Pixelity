@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/floating_card.dart';
@@ -48,10 +49,84 @@ class _ExportSheetState extends State<ExportSheet> {
   String _profile = 'sRGB';
   bool _metadata = true;
   bool _transparent = true;
-  int _preset = 0;
   bool _busy = false;
   String? _error;
   List<String> _warnings = const [];
+  late final TextEditingController _widthController;
+  late final TextEditingController _heightController;
+
+  @override
+  void initState() {
+    super.initState();
+    final doc = widget.session.document;
+    _widthController = TextEditingController(text: '${doc?.width ?? 0}');
+    _heightController = TextEditingController(text: '${doc?.height ?? 0}');
+  }
+
+  @override
+  void dispose() {
+    _widthController.dispose();
+    _heightController.dispose();
+    super.dispose();
+  }
+
+  int? get _parsedWidth => int.tryParse(_widthController.text.trim());
+  int? get _parsedHeight => int.tryParse(_heightController.text.trim());
+
+  bool get _dimensionsValid {
+    final doc = widget.session.document;
+    if (doc == null || doc.width <= 0 || doc.height <= 0) return false;
+    final width = _parsedWidth;
+    final height = _parsedHeight;
+    if (width == null || height == null || width < 1 || height < 1) {
+      return false;
+    }
+    if (_scale < 0.01 || _scale > 4.0) return false;
+    return (doc.width * _scale).round() == width &&
+        (doc.height * _scale).round() == height;
+  }
+
+  void _onWidthChanged(String raw) {
+    final doc = widget.session.document;
+    if (doc == null || doc.width <= 0 || doc.height <= 0) {
+      setState(() {});
+      return;
+    }
+    final width = int.tryParse(raw.trim());
+    if (width == null || width < 1) {
+      setState(() {});
+      return;
+    }
+    final scale = width / doc.width;
+    if (!scale.isFinite || scale < 0.01 || scale > 4.0) {
+      setState(() {});
+      return;
+    }
+    _scale = scale;
+    _heightController.text = '${math.max(1, (doc.height * scale).round())}';
+    setState(() {});
+  }
+
+  void _onHeightChanged(String raw) {
+    final doc = widget.session.document;
+    if (doc == null || doc.width <= 0 || doc.height <= 0) {
+      setState(() {});
+      return;
+    }
+    final height = int.tryParse(raw.trim());
+    if (height == null || height < 1) {
+      setState(() {});
+      return;
+    }
+    final scale = height / doc.height;
+    if (!scale.isFinite || scale < 0.01 || scale > 4.0) {
+      setState(() {});
+      return;
+    }
+    _scale = scale;
+    _widthController.text = '${math.max(1, (doc.width * scale).round())}';
+    setState(() {});
+  }
 
   ExportFormat get _current =>
       catalog.exportFormats.firstWhere((f) => f.id == _format);
@@ -180,25 +255,65 @@ class _ExportSheetState extends State<ExportSheet> {
                           style: const TextStyle(fontSize: 11, color: Pal.warn),
                         ),
                       ),
-                    _ExportSelect<int>(
-                      fieldKey: const ValueKey('export-preset-select'),
-                      label: strings.t('exportSizePreset'),
-                      value: _preset,
-                      items: [
-                        for (var i = 0; i < catalog.exportPresets.length; i++)
-                          DropdownMenuItem<int>(
-                            key: ValueKey('export-preset-$i'),
-                            value: i,
-                            child: Text(catalog.exportPresets[i].name),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: Gaps.m,
+                        vertical: Gaps.xs,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const ValueKey('export-width-field'),
+                              controller: _widthController,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              onChanged: _onWidthChanged,
+                              decoration: InputDecoration(
+                                labelText: strings.t('exportWidth'),
+                                suffixText: 'px',
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: Gaps.s,
+                                  vertical: Gaps.s,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(Radii.s),
+                                ),
+                              ),
+                            ),
                           ),
-                      ],
-                      onChanged: (i) => setState(() {
-                        _preset = i;
-                        _scale = exportScaleForWidthPreset(
-                          presetWidth: catalog.exportPresets[i].width,
-                          documentWidth: doc?.width,
-                        );
-                      }),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: Gaps.s),
+                            child: Text('×'),
+                          ),
+                          Expanded(
+                            child: TextField(
+                              key: const ValueKey('export-height-field'),
+                              controller: _heightController,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              onChanged: _onHeightChanged,
+                              decoration: InputDecoration(
+                                labelText: strings.t('exportHeight'),
+                                suffixText: 'px',
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: Gaps.s,
+                                  vertical: Gaps.s,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(Radii.s),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     if (_lossy)
                       SliderRow(
@@ -211,16 +326,6 @@ class _ExportSheetState extends State<ExportSheet> {
                         defaultValue: 0.9,
                         onChanged: (v) => setState(() => _quality = v),
                       ),
-                    SliderRow(
-                      label: strings.t('exportScale'),
-                      value: _scale,
-                      min: 0.1,
-                      max: 2,
-                      step: 0.01,
-                      display: '${(_scale * 100).round()} %',
-                      defaultValue: 1,
-                      onChanged: (v) => setState(() => _scale = v),
-                    ),
                     _ExportSelect<String>(
                       fieldKey: const ValueKey('export-profile-select'),
                       label: strings.t('exportProfile'),
@@ -371,7 +476,7 @@ class _ExportSheetState extends State<ExportSheet> {
                     : strings.format('exportSubmit', {'estimate': _estimate}),
                 icon: Icons.file_download_outlined,
                 expanded: true,
-                onPressed: _busy ? null : _submit,
+                onPressed: _busy || !_dimensionsValid ? null : _submit,
               ),
             ),
           ],

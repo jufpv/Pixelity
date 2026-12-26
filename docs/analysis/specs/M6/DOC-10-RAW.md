@@ -193,7 +193,7 @@ constructeurs documentés) et une bibliothèque Rust permissive (`rawler`) isol�
 - Les réglages de développement RAW éventuels (V2) seront présentés comme des contrôles
   tactiles ≥ 48 dp dans le panneau flottant existant, sans modifier les budgets ni la
   disposition M1.
-- Aucun libellé ni icône de marque ; thème sombre par défaut, FR/EN, accessibilité TalkBack.
+- Aucun libellé ni icône de marque ; thème sombre par défaut, FR/EN/ES, accessibilité TalkBack.
 
 ## Vérification
 

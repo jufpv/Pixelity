@@ -52,7 +52,7 @@ class SettingsScreen extends StatelessWidget {
                             ),
                             ChoiceRow(
                               label: l10n.t('settingLanguage'),
-                              options: const ['Français', 'English'],
+                              options: const ['Français', 'English', 'Español'],
                               value: session.language,
                               onChanged: session.setLanguage,
                             ),
@@ -85,8 +85,7 @@ class SettingsScreen extends StatelessWidget {
                                 'n': '${session.undoDepth}',
                               }),
                               defaultValue: 200,
-                              onChanged: (v) =>
-                                  session.setUndoDepth(v.round()),
+                              onChanged: (v) => session.setUndoDepth(v.round()),
                             ),
                             ChoiceRow(
                               label: l10n.t('settingInterpolation'),
@@ -162,9 +161,7 @@ class SettingsScreen extends StatelessWidget {
                             ),
                             SectionTitle(l10n.t('sectionStorage')),
                             ActionRow(
-                              key: const ValueKey(
-                                'settings-working-folder',
-                              ),
+                              key: const ValueKey('settings-working-folder'),
                               label: l10n.t('settingWorkingFolder'),
                               hint: l10n.t('settingWorkingFolderHint'),
                               icon: Icons.folder_outlined,
@@ -174,9 +171,7 @@ class SettingsScreen extends StatelessWidget {
                               ),
                             ),
                             ActionRow(
-                              key: const ValueKey(
-                                'settings-preview-cache',
-                              ),
+                              key: const ValueKey('settings-preview-cache'),
                               label: l10n.t('settingPreviewCache'),
                               hint: l10n.t('settingPreviewCacheHint'),
                               icon: Icons.cleaning_services_outlined,
@@ -186,9 +181,7 @@ class SettingsScreen extends StatelessWidget {
                               ),
                             ),
                             ActionRow(
-                              key: const ValueKey(
-                                'settings-import-export',
-                              ),
+                              key: const ValueKey('settings-import-export'),
                               label: l10n.t('settingImportExport'),
                               hint: l10n.t('settingImportExportHint'),
                               icon: Icons.import_export,
@@ -256,9 +249,8 @@ class _Header extends StatelessWidget {
                 ),
                 Text(
                   strings.t('preferencesSubtitle'),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontSize: 11,
-                      ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(fontSize: 11),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -297,17 +289,29 @@ class _AboutCard extends StatelessWidget {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Pal.accent, Pal.good]),
+                  gradient: const LinearGradient(
+                    colors: [Pal.accent, Pal.good],
+                  ),
                   borderRadius: BorderRadius.circular(Radii.s),
                 ),
-                child: const Icon(Icons.layers_outlined, size: 18, color: Colors.white),
+                child: const Icon(
+                  Icons.layers_outlined,
+                  size: 18,
+                  color: Colors.white,
+                ),
               ),
               const SizedBox(width: Gaps.m),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(appName, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    const Text(
+                      appName,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     Text(
                       '$appVersion · ${strings.t('aboutEngineSummary')}',
                       key: const ValueKey('about-version-summary'),
@@ -322,7 +326,11 @@ class _AboutCard extends StatelessWidget {
           const SizedBox(height: Gaps.m),
           Text(
             strings.t('aboutDescription'),
-            style: const TextStyle(fontSize: 11.5, color: Pal.textDim, height: 1.4),
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: Pal.textDim,
+              height: 1.4,
+            ),
           ),
           const Divider(height: Gaps.l),
           InfoRow(

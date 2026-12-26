@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Chaînes FR/EN minimales et structurées de Pixelity.
+/// Chaînes FR/EN/ES minimales et structurées de Pixelity.
 ///
 /// L'application n'embarque pas encore de catalogue ARB : ce module fournit
 /// une table clé → libellé, avec le français comme langue de repli. Les
@@ -13,9 +13,11 @@ class AppStrings {
 
   static const String french = 'Français';
   static const String english = 'English';
+  static const String spanish = 'Español';
 
   static const AppStrings fr = AppStrings(french);
   static const AppStrings en = AppStrings(english);
+  static const AppStrings es = AppStrings(spanish);
 
   static AppStrings forLanguage(String language) {
     final normalized = language.trim().toLowerCase();
@@ -25,16 +27,26 @@ class AppStrings {
         normalized.startsWith('en_')) {
       return en;
     }
+    if (normalized == 'es' ||
+        normalized == 'spanish' ||
+        normalized == 'español' ||
+        normalized == 'espanol' ||
+        normalized == 'castellano' ||
+        normalized.startsWith('es-') ||
+        normalized.startsWith('es_')) {
+      return es;
+    }
     return fr;
   }
 
   bool get isEnglish => forLanguage(language) == en;
+  bool get isSpanish => forLanguage(language) == es;
 
   /// Chaînes de la portée [AppStringsScope] la plus proche (français sinon).
   static AppStrings of(BuildContext context) => AppStringsScope.of(context);
 
   String t(String key) {
-    final table = isEnglish ? _en : _fr;
+    final table = isSpanish ? _es : (isEnglish ? _en : _fr);
     return table[key] ?? _fr[key] ?? key;
   }
 
@@ -214,8 +226,8 @@ class AppStrings {
     'exportTitle': 'Exporter',
     'exportFormat': 'Format',
     'exportQuality': 'Qualité',
-    'exportScale': 'Échelle',
-    'exportSizePreset': 'Préréglage de taille',
+    'exportWidth': 'Largeur',
+    'exportHeight': 'Hauteur',
     'exportProfile': 'Profil colorimétrique',
     'exportKeepMetadata': 'Conserver les métadonnées',
     'exportMetadataHint': 'EXIF, XMP, position GPS',
@@ -416,8 +428,8 @@ class AppStrings {
     'exportTitle': 'Export',
     'exportFormat': 'Format',
     'exportQuality': 'Quality',
-    'exportScale': 'Scale',
-    'exportSizePreset': 'Size preset',
+    'exportWidth': 'Width',
+    'exportHeight': 'Height',
     'exportProfile': 'Colour profile',
     'exportKeepMetadata': 'Keep metadata',
     'exportMetadataHint': 'EXIF, XMP, GPS location',
@@ -441,6 +453,208 @@ class AppStrings {
     'exportBusy': 'Exporting…',
     'exportSubmit': 'Export · {estimate}',
     'cropValidate': 'Validate crop',
+  };
+
+  static const Map<String, String> _es = {
+    'close': 'Cerrar',
+    'cancel': 'Cancelar',
+    'penValidate': 'Validar',
+    'back': 'Atrás',
+    'apply': 'Aplicar',
+    'reset': 'Restablecer',
+    'settings': 'Ajustes',
+    'effects': 'Efectos',
+    'newLayer': 'Nueva capa',
+    'newLayerType': 'Tipo de capa',
+    'layerPixel': 'Píxel',
+    'layerVector': 'Vector',
+    'layerText': 'Texto',
+    'backToDocuments': 'Volver a documentos',
+    'undo': 'Deshacer',
+    'undoLong': 'Deshacer · pulsación larga: historial',
+    'redo': 'Rehacer',
+    'more': 'Documento',
+    'zoom': 'Zoom',
+    'zoomIn': 'Ampliar',
+    'zoomOut': 'Reducir',
+    'fitToScreen': 'Ajustar a la pantalla',
+    'noDocument': 'No hay ningún documento abierto',
+    'resetToolSettings': 'Restablecer ajustes de herramienta',
+    'propertiesTitle': 'Propiedades del documento',
+    'propName': 'Nombre',
+    'propDimensions': 'Dimensiones',
+    'propResolution': 'Resolución',
+    'propProfile': 'Perfil',
+    'propDepth': 'Profundidad',
+    'propLayers': 'Capas',
+    'propAdjustments': 'Ajustes aplicados',
+    'propHistory': 'Estados del historial',
+    'propNativeFormat': 'Formato nativo',
+    'moreTitle': 'Documento',
+    'moreExport': 'Exportar documento',
+    'moreRename': 'Renombrar',
+    'moreSave': 'Guardar',
+    'moreSaveAs': 'Guardar como',
+    'moreSaveAsTemporaryHint': 'Disponible tras el primer guardado',
+    'moreProperties': 'Propiedades del documento',
+    'moreResizeCanvas': 'Redimensionar el lienzo',
+    'moreRulers': 'Reglas',
+    'moreGrid': 'Cuadrícula',
+    'moreGuides': 'Guías',
+    'moreSnap': 'Ajuste magnético',
+    'moreText': 'Texto y tipografía',
+    'moreStyles': 'Estilos de capa',
+    'moreAuto': 'Acciones automáticas',
+    'saveImpossible': 'No se puede guardar el documento',
+    'saveCancelled': 'Guardado cancelado',
+    'savedOk': 'Documento guardado',
+    'saveError': 'No se puede guardar: {error}',
+    'saveLocationFailed': 'No se puede escribir en la ubicación del archivo',
+    'renameDocumentTitle': 'Renombrar documento',
+    'documentNameLabel': 'Nombre del documento',
+    'renameFailed': 'No se puede renombrar el archivo',
+    'renameError': 'Error al renombrar: {error}',
+    'renamedOk': 'Documento renombrado',
+    'recentMissing': 'Archivo no encontrado: {name}',
+    'recentTemporaryWarning': 'Sin guardar — guarda para evitar perder cambios',
+    'unsavedTitle': 'Proyecto sin guardar',
+    'unsavedMessage': 'Este proyecto aún no se ha guardado en el almacenamiento del sistema. Guárdalo para evitar perder el trabajo o elimínalo.',
+    'unsavedSave': 'Guardar',
+    'unsavedDiscard': 'Eliminar el proyecto',
+    'sharedOk': '{name} compartido',
+    'shareCancelled': 'Uso compartido cancelado',
+    'shareError': 'No se puede compartir: {error}',
+    'search': 'Buscar',
+    'searchHint': 'Nombre del documento',
+    'searchNoResults': 'Ningún documento reciente coincide.',
+    'preferences': 'Preferencias',
+    'preferencesSubtitle': 'Comportamiento del editor y de la interfaz',
+    'recent': 'Recientes',
+    'import': 'Importar',
+    'openProject': 'Abrir',
+    'newDocument': 'Nuevo documento',
+    'imported': '{name} importado',
+    'importedLayer': '{name} importado en el documento',
+    'importFailed': 'No se puede abrir {name}',
+    'psdImportConfirmTitle': '¿Importar el PSD?',
+    'psdImportConfirmMessage': 'Este PSD contiene elementos que se convertirán de forma destructiva. El archivo PSD de origen no se modificará; el documento resultante será un archivo .pixelity nativo.',
+    'psdImportReportTitle': 'Informe de importación PSD',
+    'psdImportReportSummary': '{name} · {width} × {height} px · {layers} capa(s), {groups} grupo(s) · política {policy}',
+    'psdImportReportNative':
+        'Sin conversión destructiva: capas importadas de forma nativa.',
+    'psdImportReportSourceIntact': 'El PSD de origen permaneció intacto; el documento resultante es un archivo .pixelity nativo.',
+    'psdImportConfirmConvert': 'Convertir y abrir',
+    'psdImportCloseReport': 'Cerrar',
+    'psdPolicyStrict': 'Estricta',
+    'psdPolicyVisual': 'Compatibilidad visual',
+    'psdPolicyAutomatic': 'Automática',
+    'importLayerFailed': 'No se puede importar {name}',
+    'footerRustCore': 'Interfaz impulsada por el núcleo Rust.',
+    'footerLocalSession': 'Interfaz impulsada por una sesión local.',
+    'sectionGeneral': 'General',
+    'sectionEditing': 'Edición',
+    'sectionCanvas': 'Lienzo y guías',
+    'sectionWorkspace': 'Espacio de trabajo',
+    'sectionStorage': 'Almacenamiento',
+    'sectionAbout': 'Acerca de',
+    'settingTheme': 'Tema',
+    'settingLanguage': 'Idioma',
+    'settingAutosave': 'Guardado automático',
+    'settingAutosaveHint': 'Registro de recuperación tras un cierre brusco',
+    'settingAutosaveInterval': 'Intervalo de guardado automático',
+    'settingUndoDepth': 'Profundidad de deshacer',
+    'settingUndoDepthValue': '{n} estados',
+    'settingInterpolation': 'Interpolación de visualización',
+    'settingBrushCursor': 'Mostrar cursor del pincel',
+    'settingBrushCursorHint': 'Círculo de tamaño en el lienzo',
+    'settingRulers': 'Reglas',
+    'settingGrid': 'Cuadrícula',
+    'settingGuides': 'Guías',
+    'settingSnap': 'Ajuste magnético',
+    'settingToolRail': 'Posición de la barra de herramientas',
+    'settingCompactPanels': 'Paneles compactos',
+    'settingCompactPanelsHint': 'Menor densidad de información',
+    'settingWorkingFolder': 'Carpeta de trabajo',
+    'settingWorkingFolderHint':
+        'Almacenamiento interno de la aplicación (no modificable)',
+    'workingFolderUnavailable':
+        'La carpeta de trabajo la fija la aplicación y no se puede cambiar.',
+    'settingPreviewCache': 'Caché de vistas previas',
+    'settingPreviewCacheHint':
+        'Gestionada automáticamente por el motor; sin purga manual',
+    'previewCacheUnavailable': 'La caché de vistas previas no está expuesta: no hay purga manual disponible.',
+    'settingImportExport': 'Importar / exportar preferencias',
+    'settingImportExportHint': 'No disponible en esta versión',
+    'settingImportExportUnavailable': 'La importación / exportación de configuración no está disponible en esta versión.',
+    'settingsAboutNotice':
+        'Pixelity es un proyecto independiente, no afiliado a Apple. '
+        'No se utiliza ningún código, recurso o formato propietario.',
+    'aboutEngineSummary': 'Motor Rust · GPU wgpu activada por defecto',
+    'aboutDescription':
+        'Núcleo Rust (arquitectura hexagonal) e interfaz Flutter. '
+        'Objetivo Android y luego macOS. El viewport usa wgpu (GPU activada '
+        'por defecto, respaldo automático en CPU en el host); la exportación '
+        'y la composición siguen siendo rutas deterministas en CPU.',
+    'aboutEngineLabel': 'Motor',
+    'aboutEngineValue': 'Rust · wgpu · tiny-skia · lcms2 · cosmic-text',
+    'aboutRenderLabel': 'Renderizado',
+    'aboutInterfaceLabel': 'Interfaz',
+    'aboutInterfaceValue': 'Flutter · Material 3',
+    'aboutPaletteLabel': 'Paleta y tipografía',
+    'aboutPaletteValue': 'creaciones originales del proyecto',
+    'aboutLicenseLabel': 'Licencia',
+    'aboutLicenseValue': 'por definir (decisión D3)',
+    'themeDark': 'Oscuro',
+    'themeLight': 'Claro',
+    'themeSystem': 'Sistema',
+    'interpNearest': 'Vecino más próximo',
+    'interpBilinear': 'Bilineal',
+    'interpBicubic': 'Bicúbica',
+    'interpLanczos': 'Lanczos',
+    'railLeft': 'Izquierda',
+    'railRight': 'Derecha',
+    'newDocTitle': 'Nuevo documento',
+    'newDocSubtitle': 'Tamaño, resolución y perfil',
+    'newDocName': 'Nombre',
+    'newDocDimensions': 'Dimensiones',
+    'newDocWidth': 'Ancho',
+    'newDocHeight': 'Alto',
+    'newDocResolution': 'Resolución',
+    'newDocProfile': 'Perfil de color',
+    'newDocDepth': 'Profundidad',
+    'newDocBackground': 'Fondo',
+    'newDocCreate': 'Crear el documento',
+    'catPhoto': 'Foto',
+    'catSocial': 'Redes',
+    'catPrint': 'Impresión',
+    'catScreen': 'Pantalla',
+    'exportTitle': 'Exportar',
+    'exportFormat': 'Formato',
+    'exportQuality': 'Calidad',
+    'exportWidth': 'Ancho',
+    'exportHeight': 'Alto',
+    'exportProfile': 'Perfil de color',
+    'exportKeepMetadata': 'Conservar los metadatos',
+    'exportMetadataHint': 'EXIF, XMP, ubicación GPS',
+    'exportKeepTransparency': 'Conservar la transparencia',
+    'exportTransparencyHint': 'Fondo alfa',
+    'exportDestinationDevice': 'Dispositivo',
+    'exportDestinationShare': 'Compartir',
+    'exportDestinationClipboard': 'Portapapeles',
+    'exportCopyUnavailable':
+        'La copia de imagen al portapapeles no es compatible con esta versión.',
+    'exportExperimentalBadge': 'Exp.',
+    'exportExperimentalWarning':
+        '{name}: formato experimental no compatible con esta versión.',
+    'exportPsdCompatibilityHint': 'PSD: copia de compatibilidad Adobe. Las capas de texto, vector, relleno, ajustes, estilos y efectos se aplanan en proxies raster; el archivo .pixelity sigue siendo el maestro sin pérdida.',
+    'exportExperimentalError':
+        'El formato {name} no es compatible con esta versión.',
+    'exportNoDocument': 'No hay ningún documento abierto.',
+    'exportFailed': 'Error al exportar {format}: formato no compatible o documento no disponible.',
+    'exportError': 'Error al exportar: {error}',
+    'exportBusy': 'Exportando…',
+    'exportSubmit': 'Exportar · {estimate}',
+    'cropValidate': 'Validar recorte',
   };
 
   String format(String key, Map<String, String> args) {

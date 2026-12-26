@@ -906,11 +906,13 @@ lib/
     `PlatformIo.saveDocument` avec MIME `application/x-pixelity`),
     « Enregistrer sous », « Exporter le document » et « Propriétés du
     document » ; la feuille `export_sheet.dart` branchée sur
-    `exportDocumentFile` propose le partage système parmi ses actions : formats réels PNG/JPEG/WebP/TIFF/SVG, formats expérimentaux
-    HEIC/PSD/PDF marqués expérimentaux et refusés avant appel (`unsupported_format`),
-    échelle, profil, transparence, estimation indicative, sélecteur segmenté
-    « Appareil / Partage / Presse-papier » au-dessus du bouton dont l'action
-    dépend de la destination ; le choix Presse-papier reste un placeholder V1.
+    `exportDocumentFile` propose des formats réels PNG/JPEG/WebP/TIFF/SVG, les formats
+    expérimentaux HEIC/PSD/PDF marqués expérimentaux et refusés avant appel
+    (`unsupported_format`), deux champs Largeur/Hauteur liés en pixels (ratio du document,
+    plage 1 %..400 %), la qualité, le profil, les métadonnées, la transparence,
+    l'estimation indicative et un sélecteur segmenté « Appareil / Partage / Presse-papier »
+    au-dessus du bouton dont l'action dépend de la destination ; le choix Presse-papier
+    reste un placeholder V1.
     Les erreurs typées s'affichent dans la fenêtre sans la fermer ; l'état
     occupé désactive le bouton principal.
     Aucune action « Exporter en PSD » réelle n'existe avant le convertisseur.

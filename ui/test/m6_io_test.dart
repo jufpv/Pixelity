@@ -762,49 +762,64 @@ void main() {
       },
     );
 
-    testWidgets('Format, préréglage et profil sont des menus de sélection', (
-      tester,
-    ) async {
-      final session = _ExportSession();
-      await _pumpEditor(tester, session);
-      await _openExportSheet(tester);
+    testWidgets(
+      'Format et profil sont des menus, dimensions en champs liés proportionnels',
+      (tester) async {
+        final session = _ExportSession();
+        await _pumpEditor(tester, session);
+        await _openExportSheet(tester);
 
-      expect(
-        find.descendant(
-          of: find.byType(ExportSheet),
-          matching: find.byType(ChoiceChip),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('export-format-select')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('export-preset-select')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('export-profile-select')),
-        findsOneWidget,
-      );
+        expect(
+          find.descendant(
+            of: find.byType(ExportSheet),
+            matching: find.byType(ChoiceChip),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('export-format-select')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('export-profile-select')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('export-preset-select')),
+          findsNothing,
+        );
+        expect(find.text('Préréglage de taille'), findsNothing);
+        expect(find.text('Échelle'), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('export-preset-select')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-preset-1')).last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-profile-select')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('export-profile-Display P3')).last,
-      );
-      await tester.pumpAndSettle();
+        final widthField = find.byKey(const ValueKey('export-width-field'));
+        final heightField = find.byKey(const ValueKey('export-height-field'));
+        expect(widthField, findsOneWidget);
+        expect(heightField, findsOneWidget);
+        expect(tester.widget<TextField>(widthField).controller?.text, '5472');
+        expect(tester.widget<TextField>(heightField).controller?.text, '2736');
 
-      await tester.tap(find.byKey(const ValueKey('export-submit')));
-      await tester.pumpAndSettle();
-      expect(session.exports, hasLength(1));
-      expect(session.exports.single.profile, 'Display P3');
-    });
+        await tester.enterText(widthField, '1920');
+        await tester.pump();
+        expect(tester.widget<TextField>(heightField).controller?.text, '960');
+
+        await tester.enterText(heightField, '540');
+        await tester.pump();
+        expect(tester.widget<TextField>(widthField).controller?.text, '1080');
+
+        await tester.tap(find.byKey(const ValueKey('export-profile-select')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('export-profile-Display P3')).last,
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('export-submit')));
+        await tester.pumpAndSettle();
+        expect(session.exports, hasLength(1));
+        expect(session.exports.single.profile, 'Display P3');
+        expect(session.exports.single.scale, closeTo(1080 / 5472, 1e-9));
+      },
+    );
 
     testWidgets(
       'un format expérimental (PDF) affiche une erreur et n\'appelle pas PlatformIo',

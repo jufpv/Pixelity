@@ -4,7 +4,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/app.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -68,10 +70,10 @@ void main() {
     expect(maxLum - minLum, greaterThan(8));
   });
 
-  testWidgets('smoke : l’application démarre en FR et en EN sans exception', (
+  testWidgets('smoke : l’application démarre en FR, EN et ES sans exception', (
     tester,
   ) async {
-    for (final language in const ['Français', 'English']) {
+    for (final language in const ['Français', 'English', 'Español']) {
       _configureView(tester, const Size(844, 390));
       final session = MockSession();
       addTearDown(session.dispose);
@@ -83,7 +85,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'accueil $language');
 
-      final expected = language == 'English' ? 'Recent' : 'Récents';
+      final expected = switch (language) {
+        'English' => 'Recent',
+        'Español' => 'Recientes',
+        _ => 'Récents',
+      };
       expect(find.text(expected), findsOneWidget);
 
       await tester.pumpWidget(

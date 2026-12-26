@@ -40,8 +40,9 @@ le pont FFI 0.6.0. `MockSession` reste le double de test.
   curseur « Courbe en S », options de calque), effets (31 effets, 9 catégories),
   couleur (roue, harmonies, nuancier, **profil du document**), historique,
   bibliothèque (pinceaux, formes).
-- Export réel M6 : PNG/JPEG/WebP (sans perte)/TIFF encodés par Rust, échelle,
-  profil de sortie converti, transparence ; HEIC/PSD/PDF/SVG affichés avec
+- Export réel M6 : PNG/JPEG/WebP (sans perte)/TIFF encodés par Rust, champs
+  Largeur/Hauteur liés en pixels, profil de sortie converti, transparence ;
+  HEIC/PSD/PDF/SVG affichés avec
   badge V2 et refusés (`unsupported_format`). Actions « Enregistrer sur
   l'appareil » (SAF `ACTION_CREATE_DOCUMENT`) et « Partager vers une autre
   application » (`FileProvider` + `ShareSheet`) via `PlatformIo` ; la copie

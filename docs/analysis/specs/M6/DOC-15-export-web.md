@@ -15,10 +15,11 @@ une version ultérieure.
 
 ## Comportement attendu
 
-- Entrées : `ExportSettings` sélectionnés dans la feuille d'export (format, qualité, échelle,
-  profil, métadonnées, transparence) ; document courant (dimensions, nom, composition) ;
-  sélecteur de destination « Appareil / Partage / Presse-papier » au-dessus du bouton
-  d'export, qui pilote l'action du bouton.
+- Entrées : `ExportSettings` sélectionnés dans la fenêtre d'export (format, qualité, champs
+  largeur/hauteur en pixels liés pour conserver les proportions, profil, métadonnées,
+  transparence) ; document courant (dimensions, nom, composition) ; sélecteur de destination
+  « Appareil / Partage / Presse-papier » au-dessus du bouton d'export, qui pilote l'action
+  du bouton.
 - Sorties : `ExportArtifact { bytes, fileName, mimeType, message, width, height }` via
   `PixelitySession.exportDocumentFile(settings)` ; fichier créé par SAF (`saveDocument`) ou URI
   de partage via `shareDocument` ; toasts de succès/erreur/annulation ; dimensions et
@@ -39,27 +40,24 @@ une version ultérieure.
 |---|---|---|---|---|---|---|
 | `format` | choix | `png`, `jpeg`, `webp`, `tiff`, `heic` (V2), `psd` (V2), `pdf` (V2), `svg` (V2) | `png` | — | — | Les 4 derniers affichent un badge « V2 » et échouent en `unsupported_format`. |
 | `quality` | réel | 0,1..1 (lossy uniquement : JPEG, WebP, HEIC) | 0,9 | 0,01 | — | Masqué pour PNG/TIFF ; en M6, effectif pour JPEG seulement — WebP est exporté sans perte (qualité ignorée) et HEIC est refusé. |
-| `scale` | réel | 0,1..2 dans la feuille (cœur : 0,01..4) | 1,0 | 0,01 | facteur | Affiche « taille d'origine » à 100 %, sinon « N % » ; dimensions minimales 1×1. |
+| `width` | entier | 1 %..400 % de la largeur document (≥ 1) | largeur document | 1 | px | Champ « Largeur » ; modifier la largeur met à jour la hauteur proportionnellement (`round(hauteur doc × scale)`). |
+| `height` | entier | 1 %..400 % de la hauteur document (≥ 1) | hauteur document | 1 | px | Champ « Hauteur » sur la même ligne ; modifier la hauteur met à jour la largeur proportionnellement. `scale` interne = `width / largeur doc` (ou `height / hauteur doc`), borné `[0,01, 4]`. |
 | `profile` | choix | `sRGB`, `Display P3`, `Adobe RGB`, `ProPhoto RGB`, `Niveaux de gris` | `sRGB` | — | — | Profil de sortie ; conversion de sortie sans modifier le document. |
 | `keep_metadata` | booléen | vrai / faux | vrai | — | — | Libellé « Conserver les métadonnées » conservé de M1 ; **accepté mais sans effet en M6** (aucun EXIF/ICC réinjecté). |
 | `transparent` | booléen | vrai / faux | vrai | — | — | Affiché seulement pour PNG, WebP, TIFF ; masqué pour JPEG (composition blanche obligatoire). |
-| `preset` | choix | Original, Web 2×, Web 1×, Vignette, Carré | Original | — | — | Règle l'échelle : `width cible / largeur document`, bornée `[0,05, 2]` (1 pour Original). |
 | `destination` | choix | Appareil, Partage, Presse-papier | Appareil | — | — | Sélecteur segmenté au-dessus du bouton principal ; le bouton « Exporter » exécute l'action correspondante. |
-| Largeur/hauteur affichées | entiers | ≥ 1 | — | — | px | `round(largeur × scale)`, `round(hauteur × scale)` (même formule que l'export réel). |
+| Dimensions affichées | entiers | ≥ 1 | — | — | px | Reprennent exactement les champs Largeur/Hauteur, qui sont les dimensions réelles de l'export. |
 | Estimation | chaîne | — | — | — | Ko / Mo | Formule indicative ci-dessous, recalculée à chaque changement. |
 
-Format, préréglage de taille et profil colorimétrique sont présentés comme des **menus de
-sélection (select-options)** avec libellé au-dessus, et non sous forme de pilules.
+Format et profil colorimétrique sont présentés comme des **menus de sélection (select-options)**
+avec libellé au-dessus ; la largeur et la hauteur sont deux **champs numériques** sur la même
+ligne. Les pilules, le préréglage de taille et le curseur d'échelle ne sont plus affichés.
 
-### Presets web (`exportPresets`)
+### Presets web historiques (`exportPresets`)
 
-| Preset | Largeur cible | Effet sur `scale` | Remarque |
-|---|---|---|---|
-| Original | 0 (inchangé) | 1,0 | Taille d'origine du document. |
-| Web 2× | 3 840 px | `clamp(3840 / largeur, 0,05, 2)` | Grande image web / écran haute densité. |
-| Web 1× | 1 920 px | `clamp(1920 / largeur, 0,05, 2)` | Taille web courante. |
-| Vignette | 640 px | `clamp(640 / largeur, 0,05, 2)` | Vignette / miniature. |
-| Carré | 1 080 px | `clamp(1080 / largeur, 0,05, 2)` | Règle l'échelle pour une largeur cible de 1080 px (sans recadrage carré automatique en M6). |
+Les constantes `exportPresets` et la fonction `exportScaleForWidthPreset` restent définies
+dans le domaine pour compatibilité/tests, mais ne sont plus utilisées par la fenêtre d'export :
+les champs Largeur/Hauteur les remplacent.
 
 ### Estimation de taille (indicative)
 
@@ -96,22 +94,27 @@ PNG/JPEG/WebP/TIFF/ICC.
    une fenêtre flottante dédiée (`FloatingPanelHost` + `FloatingCard`, sans fond assombri)
    au lieu d'une feuille basse ; en-tête « Exporter » avec sous-titre
    `<format> · <largeur> × <hauteur> px · <estimation>` ; tous les contrôles sont en état
-   local de la fenêtre (`_format`, `_quality`, `_scale`, `_profile`, `_metadata`,
-   `_transparent`, `_preset`). Le bouton principal affiche
-   « Exporter · <estimation> » et est désactivé pendant l'opération (`_busy`).
+   local de la fenêtre (`_format`, `_quality`, `_widthController`,
+   `_heightController`, `_scale`, `_profile`, `_metadata`, `_transparent`,
+   `_destination`). Le bouton principal affiche « Exporter · <estimation> » et est
+   désactivé pendant l'opération (`_busy`) ou si les dimensions sont invalides.
 2. **Validation des entrées** :
    - `format` inconnu ou expérimental (HEIC, PSD, PDF, SVG) : l'encodage réel renvoie
      `unsupported_format` ; l'interface affiche un message localisé et aucune destination
      n'est appelée ;
    - `profile` hors des 5 libellés : `invalid_profile` ;
-   - `scale` borné à `[0,1, 2]` par le curseur (le cœur applique `[0,01, 4]`) ; `quality`
-     borné à `[0,1]` (affiché `[0,1..1]` pour les formats lossy) ;
-   - dimensions de sortie : `max(1, round(width × scale))` et `max(1, round(height × scale))`,
-     identiques à `ExportResult::simulate` (arrondi au plus loin de zéro).
-3. **Presets et estimation** :
-   - sélectionner un preset met à jour `_scale` :
-     `p.width == 0 ? 1 : clamp(p.width / document.width, 0.05, 2)` (formule de la feuille
-     existante) ; l'utilisateur peut ensuite ajuster finement l'échelle ;
+   - `scale` borné à `[0,01, 4]` (le cœur applique la même borne) ; un champ largeur/hauteur
+     hors plage ou vide désactive le bouton Exporter ; `quality` borné à `[0,1]`
+     (affiché `[0,1..1]` pour les formats lossy) ;
+   - dimensions de sortie : les champs `width × height` sont liés par le ratio du document ;
+     modifier la largeur calcule `scale = width / largeur_document` puis
+     `height = max(1, round(hauteur_document × scale))`, et inversement pour la hauteur ;
+     l'encodage utilise `round(largeur_document × scale)` et `round(hauteur_document × scale)`,
+     identiques aux valeurs affichées.
+3. **Dimensions liées et estimation** :
+   - les préréglages de taille et le curseur d'échelle sont remplacés par les deux champs
+     « Largeur » et « Hauteur » sur une même ligne ; ils restent synchronisés dans les deux
+     sens pour conserver les proportions du document ;
    - `_pixels = largeur_sortie × hauteur_sortie` ; l'estimation applique la formule du tableau
      ci-dessus à chaque reconstruction de la feuille ; elle est purement indicative et ne
      pilote jamais l'encodage ; après l'export réel, le message utilise la taille réelle des
@@ -169,9 +172,9 @@ PNG/JPEG/WebP/TIFF/ICC.
 
 - Document 1×1 ou très petit : dimensions d'export bornées à 1×1, estimation calculée sans
   division par zéro, encodage valide.
-- Échelle minimale 0,1 (feuille) ou 0,01 (cœur) : `round` puis `max(1)` ; aucune dimension
-  nulle ; très grande échelle 2× sur un document déjà volumineux : erreur mémoire éventuelle
-  `invalid_image`/`encode_failed` signalée sans crash.
+- Échelle bornée 0,01..4 (1 %..400 % du document) dans les champs Largeur/Hauteur : `round`
+  puis `max(1)` ; aucune dimension nulle ; très grande échelle 4× sur un document déjà
+  volumineux : erreur mémoire éventuelle `invalid_image`/`encode_failed` signalée sans crash.
 - Qualité bornée `0,1..1` dans la feuille (0 et 1 côté cœur) ; qualité ignorée pour PNG/TIFF
   (curseur masqué, valeur conservée dans l'état sans effet sur l'encodage).
 - Format expérimental sélectionné : badge V2 visible, estimation affichée à titre indicatif,
@@ -183,8 +186,9 @@ PNG/JPEG/WebP/TIFF/ICC.
   chemin et caractères de contrôle, fallback `Document`; l'extension/MIME restent cohérents.
 - Profil `Niveaux de gris` choisi pour une image couleur : conversion en luminance, fichier
   gris/RVB selon codec, message cohérent.
-- Preset « Carré » : règle l'échelle sur 1080 px de large sans recadrage automatique ; le
-  rapport d'origine est conservé (documenté, pas de rognage surprise).
+- Champ Largeur ou Hauteur modifié : l'autre champ est recalculé pour conserver le ratio
+  du document, sans recadrage automatique ; une valeur vide ou hors plage 1 %..400 %
+  désactive le bouton Exporter.
 - Annulation du dialogue SAF d'enregistrement ou d'ouverture de la feuille de partage :
   aucune erreur affichée, feuille fermée ou état restauré, document inchangé, WAL intact.
 - Double appui sur Exporter : bouton désactivé dès `_busy = true`, un seul encodage en vol.
@@ -206,9 +210,9 @@ PNG/JPEG/WebP/TIFF/ICC.
 - [x] Le curseur de qualité (0,1..1, pas 0,01, défaut 0,9) n'est affiché que pour les formats
       lossy et influence le JPEG ; PNG/TIFF sont sans perte ; WebP est sans perte en M6
       (qualité ignorée, limite).
-- [ ] Le curseur d'échelle (0,1..2, pas 0,01, défaut 1), les preset web (Original, Web 2×
-      3840, Web 1× 1920, Vignette 640, Carré 1080) et les dimensions affichées correspondent
-      aux dimensions réelles de l'export.
+- [ ] Les champs Largeur/Hauteur liés (sur une même ligne, défaut dimensions du document,
+      synchronisation proportionnelle dans les deux sens, plage 1 %..400 %) correspondent aux
+      dimensions réelles de l'export ; aucun préréglage ni curseur d'échelle n'est affiché.
 - [ ] Le choix du profil (5 libellés, défaut sRGB) convertit réellement la sortie sans
       modifier le document ; ΔE00 moyen ≤ 1,0 / max ≤ 3,0 sur le corpus M5 ; profil inconnu ⇒
       `invalid_profile`.
@@ -240,9 +244,9 @@ PNG/JPEG/WebP/TIFF/ICC.
 
 ## Différences assumées
 
-- Les presets web (`Web 2×`, `Web 1×`, `Vignette`, `Carré`) sont des préréglages propres à
-  Pixelity, définis par des largeurs cibles simples ; « Carré » règle uniquement l'échelle
-  (largeur 1080 px) et ne recadre pas automatiquement en M6.
+- Les anciens presets web (`Web 2×`, `Web 1×`, `Vignette`, `Carré`) ne sont plus exposés
+  dans la fenêtre d'export ; les champs Largeur/Hauteur liés permettent de saisir directement
+  des dimensions en pixels sans recadrage automatique.
 - L'estimation de taille est une heuristique linéaire indicative (formules du tableau) et non
   un encodage d'essai ; elle ne garantit pas la taille finale, qui dépend du contenu, du
   profil et de la qualité.
@@ -268,7 +272,7 @@ PNG/JPEG/WebP/TIFF/ICC.
 
 - Feuille modale basse à 86 % de hauteur, défilable, adaptée aux téléphones et tablettes ;
   les pastilles de format, curseurs et actions respectent des cibles ≥ 48 dp ; libellés
-  FR/EN, thème sombre par défaut.
+  FR/EN/ES, thème sombre par défaut.
 - Les actions de destination ouvrent les interfaces système Android : SAF pour « Enregistrer
   sur l'appareil », feuille de partage (`ShareSheet`) pour « Partager vers une autre
   application » ; aucune permission de stockage supplémentaire.

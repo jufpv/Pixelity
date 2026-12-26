@@ -90,8 +90,9 @@ Défini par nous ; les écrans existants de M1 sont conservés et complétés, s
      depuis l'autosave locale. ») ; l'éditeur n'est pas ouvert automatiquement en M6 ; si
      `false`, l'écran Documents s'affiche normalement ; une queue WAL tronquée/corrompue est
      ignorée par la reprise ;
-   - le WAL n'est pas tronqué automatiquement par l'UI après un enregistrement `.imgn`
-     réussi en M6 (`reset_autosave` existe côté FFI mais n'est pas câblé dans l'UI).
+   - le WAL est tronqué automatiquement après un enregistrement réussi
+     (`saveNativeDocument` → `reset_autosave`) et après association à un emplacement
+     système ; une reprise WAL sur un projet enregistré conserve son emplacement.
 2. **DOC-01 — Nouveau document** :
    - la carte « Nouveau document » ouvre la feuille existante `showNewDocumentSheet` (nom,
      largeur, hauteur, résolution, profil, fond) ; à validation, `createDocument(spec)` est
@@ -237,7 +238,7 @@ Défini par nous ; les écrans existants de M1 sont conservés et complétés, s
       passé dans le sélecteur système) ; export 12 MP ≤ 800 ms (encodage) ; l'interface reste
       réactive (indicateur animé) pendant les opérations.
 - [ ] Adaptations Android : cibles ≥ 48 dp, rotation et recréation d'activité gérées, aucune
-      permission de stockage demandée, thème sombre par défaut, FR/EN, aucun libellé de
+      permission de stockage demandée, thème sombre par défaut, FR/EN/ES, aucun libellé de
       marque.
 
 ## Différences assumées
@@ -250,9 +251,10 @@ Défini par nous ; les écrans existants de M1 sont conservés et complétés, s
   par le dialogue système `ACTION_CREATE_DOCUMENT` (sémantique proche d'« Enregistrer sous ») ;
   l'application n'a pas de notion de « fichier courant » lié à une URI ni de multi-documents
   à onglets (DOC-07, V1) ni de versions antérieures (DOC-08, V2).
-- La reprise d'autosave affiche une bannière « Session récupérée » sur l'écran Documents
-  (pas d'ouverture automatique de l'éditeur ni de dialogue modal) ; le reset WAL après
-  enregistrement ou abandon n'est pas câblé automatiquement en M6 (`reset_autosave` exposé).
+- La reprise d'autosave restaure silencieusement la session sur l'écran Documents (pas
+  d'ouverture automatique de l'éditeur ni de dialogue modal) ; le WAL est vidé après un
+  enregistrement réussi ou l'association du projet à son emplacement système, et la reprise
+  conserve l'emplacement d'un récent enregistré.
 - Limites M6 : SAF/`ShareSheet` non testés sur appareil réel (canal Kotlin + APK debug
   compilés, tests Flutter avec canal mocké) ; `autosave`/`autosaveSeconds` ne pilotent pas
   les écritures WAL ; copie presse-papiers (DOC-19) = placeholder V1 ; DOC-20 glisser-déposer
@@ -273,7 +275,7 @@ Défini par nous ; les écrans existants de M1 sont conservés et complétés, s
 - États occupés explicites (texte du bouton ou indicateur) pendant les opérations d'E/S et
   d'encodage ; les actions concurrentes sont désactivées ; les annulations système sont
   silencieuses.
-- Toasts/snackbars localisés (FR/EN) pour succès, erreurs et récupération ; retour haptique
+- Toasts/snackbars localisés (FR/EN/ES) pour succès, erreurs et récupération ; retour haptique
   léger optionnel ; TalkBack annonce les boutons, l'état occupé et le badge non enregistré.
 - Écran Documents adaptatif (largeur maximale 980 px, grille de récents 240/300 px), mode
   tablette paysage et rotation gérés ; en-tête bord à bord conservé ; thème sombre par défaut.

@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/app.dart';
 import 'package:pixelity/core/l10n.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,28 +15,47 @@ void _useSurface(WidgetTester tester, Size size) {
 }
 
 void main() {
-  test('AppStrings expose un repli français et un catalogue anglais', () {
-    expect(AppStrings.forLanguage('Français'), AppStrings.fr);
-    expect(AppStrings.forLanguage('fr'), AppStrings.fr);
-    expect(AppStrings.forLanguage('inconnue'), AppStrings.fr);
-    expect(AppStrings.forLanguage('English'), AppStrings.en);
-    expect(AppStrings.forLanguage('en-US'), AppStrings.en);
+  test(
+    'AppStrings expose un repli français et les catalogues anglais/espagnol',
+    () {
+      expect(AppStrings.forLanguage('Français'), AppStrings.fr);
+      expect(AppStrings.forLanguage('fr'), AppStrings.fr);
+      expect(AppStrings.forLanguage('inconnue'), AppStrings.fr);
+      expect(AppStrings.forLanguage('English'), AppStrings.en);
+      expect(AppStrings.forLanguage('en-US'), AppStrings.en);
+      expect(AppStrings.forLanguage('Español'), AppStrings.es);
+      expect(AppStrings.forLanguage('es'), AppStrings.es);
+      expect(AppStrings.forLanguage('es-ES'), AppStrings.es);
 
-    expect(AppStrings.fr.t('backToDocuments'), 'Retour aux documents');
-    expect(AppStrings.en.t('backToDocuments'), 'Back to documents');
-    expect(AppStrings.fr.t('moreExport'), 'Exporter le document');
-    expect(AppStrings.en.t('moreExport'), 'Export document');
-    expect(AppStrings.fr.t('missingKey'), 'missingKey');
+      expect(AppStrings.fr.t('backToDocuments'), 'Retour aux documents');
+      expect(AppStrings.en.t('backToDocuments'), 'Back to documents');
+      expect(AppStrings.es.t('backToDocuments'), 'Volver a documentos');
+      expect(AppStrings.fr.t('moreExport'), 'Exporter le document');
+      expect(AppStrings.en.t('moreExport'), 'Export document');
+      expect(AppStrings.es.t('moreExport'), 'Exportar documento');
+      expect(AppStrings.es.t('exportWidth'), 'Ancho');
+      expect(AppStrings.es.t('exportHeight'), 'Alto');
+      expect(AppStrings.fr.t('missingKey'), 'missingKey');
+      expect(AppStrings.es.t('missingKey'), 'missingKey');
 
-    expect(
-      AppStrings.en.format('sharedOk', {'name': 'photo.png'}),
-      'photo.png shared',
-    );
-    expect(
-      AppStrings.fr.format('settingUndoDepthValue', {'n': '200'}),
-      '200 états',
-    );
-  });
+      expect(
+        AppStrings.en.format('sharedOk', {'name': 'photo.png'}),
+        'photo.png shared',
+      );
+      expect(
+        AppStrings.es.format('sharedOk', {'name': 'photo.png'}),
+        'photo.png compartido',
+      );
+      expect(
+        AppStrings.fr.format('settingUndoDepthValue', {'n': '200'}),
+        '200 états',
+      );
+      expect(
+        AppStrings.es.format('settingUndoDepthValue', {'n': '200'}),
+        '200 estados',
+      );
+    },
+  );
 
   testWidgets('l’interface bascule FR → EN depuis les préférences', (
     tester,
@@ -72,6 +93,37 @@ void main() {
     expect(find.text('New document'), findsOneWidget);
     expect(find.byTooltip('Search'), findsOneWidget);
     expect(find.byTooltip('Preferences'), findsOneWidget);
+  });
+
+  testWidgets('l’interface bascule vers l’espagnol depuis les préférences', (
+    tester,
+  ) async {
+    _useSurface(tester, const Size(430, 900));
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.selectTool('draw');
+    session.selectLayer('l-bg');
+
+    await tester.pumpWidget(PixelityApp(session: session));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Préférences'));
+    await tester.pumpAndSettle();
+    expect(find.text('Langue'), findsOneWidget);
+    await tester.tap(find.text('Español'));
+    await tester.pumpAndSettle();
+
+    expect(session.language, 'Español');
+    expect(find.text('Preferencias'), findsOneWidget);
+    expect(find.text('Idioma'), findsOneWidget);
+    expect(find.byTooltip('Atrás'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Atrás'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recientes'), findsOneWidget);
+    expect(find.text('Nuevo documento'), findsOneWidget);
+    expect(find.byTooltip('Buscar'), findsOneWidget);
+    expect(find.byTooltip('Preferencias'), findsOneWidget);
   });
 
   testWidgets(

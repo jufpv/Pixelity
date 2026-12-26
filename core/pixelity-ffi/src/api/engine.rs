@@ -1489,7 +1489,23 @@ impl SessionHandle {
             .map_err(PixelityError::from)?;
         match archive {
             Some(archive) => {
+                let recovered_name = archive
+                    .document
+                    .as_ref()
+                    .map(|document| document.name.clone());
+                let saved_location = recovered_name.and_then(|name| {
+                    self.snapshot()
+                        .recents
+                        .into_iter()
+                        .find(|recent| recent.name == name && recent.location.is_some())
+                        .and_then(|recent| recent.location)
+                });
                 self.dispatch(SessionCommand::OpenArchive(archive))?;
+                if let Some(location) = saved_location {
+                    self.dispatch(SessionCommand::SetDocumentLocation {
+                        location: Some(location),
+                    })?;
+                }
                 let _ = self.persist_recents();
                 Ok(true)
             }
@@ -6441,6 +6457,86 @@ mod tests {
         handle.shutdown();
         recovered.shutdown();
         after_reset.shutdown();
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn enregistrement_n_ecrit_pas_de_wal_qui_ecraserait_l_emplacement() {
+        let directory = unique_temp_dir("saved-no-wal");
+        let handle = create_session().expect("session");
+        handle
+            .set_storage_dir(directory.to_string_lossy().to_string())
+            .expect("stockage");
+        small_document(&handle, "Projet Enregistre", 16, 16);
+        handle.flush_autosave().expect("wal temporaire");
+        let location = "content://documents/Projet Enregistre.pixelity".to_string();
+        handle.save_native_document().expect("sauvegarde");
+        handle.reset_autosave().expect("reset autosave");
+        handle
+            .set_document_location(Some(location.clone()))
+            .expect("emplacement");
+        handle
+            .flush_autosave()
+            .expect("flush sans nouvelle archive");
+        handle.shutdown();
+
+        let restarted = create_session().expect("session");
+        restarted
+            .set_storage_dir(directory.to_string_lossy().to_string())
+            .expect("stockage");
+        assert!(!restarted.recover_autosave().expect("aucune reprise WAL"));
+        let snapshot = restarted.snapshot();
+        let recent = snapshot
+            .recents
+            .iter()
+            .find(|recent| recent.name == "Projet Enregistre")
+            .expect("récent enregistré");
+        assert_eq!(recent.location.as_deref(), Some(location.as_str()));
+        assert!(!recent.temporary);
+        restarted.shutdown();
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn reprise_wal_preserve_emplacement_d_un_projet_enregistre() {
+        let directory = unique_temp_dir("saved-wal-location");
+        let handle = create_session().expect("session");
+        handle
+            .set_storage_dir(directory.to_string_lossy().to_string())
+            .expect("stockage");
+        small_document(&handle, "Projet Modifie", 16, 16);
+        let location = "content://documents/Projet Modifie.pixelity".to_string();
+        handle.save_native_document().expect("sauvegarde");
+        handle.reset_autosave().expect("reset autosave");
+        handle
+            .set_document_location(Some(location.clone()))
+            .expect("emplacement");
+        handle
+            .add_layer(LayerKindDto::Raster, "Calque ajoute".to_string())
+            .expect("modification");
+        handle.flush_autosave().expect("flush WAL");
+        handle.shutdown();
+
+        let restarted = create_session().expect("session");
+        restarted
+            .set_storage_dir(directory.to_string_lossy().to_string())
+            .expect("stockage");
+        assert!(restarted.recover_autosave().expect("reprise WAL"));
+        let snapshot = restarted.snapshot();
+        assert_eq!(
+            snapshot.document_location.as_deref(),
+            Some(location.as_str())
+        );
+        let document = snapshot.document.as_ref().expect("document repris");
+        assert_eq!(document.name, "Projet Modifie");
+        let recent = snapshot
+            .recents
+            .iter()
+            .find(|recent| recent.name == "Projet Modifie")
+            .expect("récent repris");
+        assert_eq!(recent.location.as_deref(), Some(location.as_str()));
+        assert!(!recent.temporary);
+        restarted.shutdown();
         let _ = std::fs::remove_dir_all(&directory);
     }
 

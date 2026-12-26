@@ -293,7 +293,7 @@ ICC) et du contrat `pixelity-io` ; aucune structure externe n'est reprise.
   une `SnackBar`, sans jamais exposer de code technique brut ; cible tactile ≥ 48 dp.
 - Le sélecteur ne propose les formats expérimentaux qu'avec un badge V2 ; les choisir puis
   lancer l'export affiche l'erreur typée sans créer de fichier.
-- Thème sombre par défaut, mode tablette paysage supporté, textes FR/EN localisés, aucun
+- Thème sombre par défaut, mode tablette paysage supporté, textes FR/EN/ES localisés, aucun
   libellé ni ressource de marque.
 
 ## Vérification

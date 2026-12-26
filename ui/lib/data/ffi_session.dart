@@ -482,6 +482,10 @@ class FfiSession extends PixelitySessionBase {
             );
           }
           await _handle.setDocumentLocation(location: location);
+          // Un projet rouvert depuis son fichier système ne doit pas laisser
+          // dans le WAL l'archive sans emplacement qui le ferait passer pour
+          // temporaire à la prochaine reprise.
+          await _handle.resetAutosave();
           _syncSnapshot();
           return true;
         },
@@ -500,7 +504,14 @@ class FfiSession extends PixelitySessionBase {
   @override
   Future<void> setDocumentLocation(String? location) async {
     if (_disposed) return;
-    await _enqueue(() => _handle.setDocumentLocation(location: location));
+    await _enqueue(() async {
+      await _handle.setDocumentLocation(location: location);
+      if (location != null) {
+        // Évite qu'une archive sans emplacement reste dans le WAL après
+        // l'association du projet à son fichier système.
+        await _handle.resetAutosave();
+      }
+    });
     if (!_disposed) _syncSnapshot();
   }
 
