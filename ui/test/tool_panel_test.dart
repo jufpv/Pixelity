@@ -2579,10 +2579,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
-      // Sélecteur de couleur simple de la Plume, pas le sélecteur de Forme.
+      // Le sélecteur de la Plume est désormais compatible avec les dégradés.
       expect(
         find.byKey(const ValueKey('color-picker-mode-linear')),
-        findsNothing,
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('color-picker-mode-radial')),
+        findsOneWidget,
       );
       await tester.tap(
         find.byKey(const ValueKey('color-picker-swatch-${0xFFE4572E}')),

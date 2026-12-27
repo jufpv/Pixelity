@@ -1477,22 +1477,37 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
     _values[_key(ownerId, controlId)] = value;
     _syncEffectValue(ownerId, controlId, value);
     if (ownerId == 'tool:shape' || ownerId == 'tool:pen') {
-      if (ownerId == 'tool:shape' && controlId == 'fill') {
-        clearShapeFillGradient();
+      if (controlId == 'fill') {
+        if (ownerId == 'tool:shape') {
+          clearShapeFillGradient();
+        } else {
+          clearPenFillGradient();
+        }
       }
-      if (ownerId == 'tool:shape' && controlId == 'stroke') {
-        clearShapeStrokeGradient();
+      if (controlId == 'stroke') {
+        if (ownerId == 'tool:shape') {
+          clearShapeStrokeGradient();
+        } else {
+          clearPenStrokeGradient();
+        }
       }
       _applyShapeToolStyleToSelectedVector(ownerId, controlId, value);
-      if (ownerId == 'tool:shape' &&
-          controlId == 'strokeWidth' &&
-          shapeStrokeGradient != null) {
-        applyShapeStrokeGradientWithWidth(
-          value.toDouble(),
-          colorArgb: _argbColor(
-            (_values['tool:shape/stroke'] as num?) ?? _shapeDefaultColor,
-          ),
-        );
+      if (controlId == 'strokeWidth') {
+        if (ownerId == 'tool:shape' && shapeStrokeGradient != null) {
+          applyShapeStrokeGradientWithWidth(
+            value.toDouble(),
+            colorArgb: _argbColor(
+              (_values['tool:shape/stroke'] as num?) ?? _shapeDefaultColor,
+            ),
+          );
+        } else if (ownerId == 'tool:pen' && penStrokeGradient != null) {
+          applyPenStrokeGradientWithWidth(
+            value.toDouble(),
+            colorArgb: _argbColor(
+              (_values['tool:pen/stroke'] as num?) ?? _shapeDefaultColor,
+            ),
+          );
+        }
       }
     }
     _document?.dirty = true;
@@ -1619,6 +1634,9 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
           final color =
               (_values['$ownerId/stroke'] as num?)?.toInt() ??
               _shapeDefaultColor;
+          final gradient = ownerId == 'tool:shape'
+              ? shapeStrokeGradient
+              : (ownerId == 'tool:pen' ? penStrokeGradient : null);
           updated = VectorData(
             shape: data.shape,
             path: data.path,
@@ -1628,9 +1646,7 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
               width: width,
               cap: 'round',
               join: 'round',
-              gradient: ownerId == 'tool:shape'
-                  ? shapeStrokeGradient?.toFillData(vectorDataBounds(data))
-                  : null,
+              gradient: gradient?.toFillData(vectorDataBounds(data)),
             ),
             fills: data.fills,
             strokes: data.strokes,

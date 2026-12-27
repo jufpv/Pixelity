@@ -1239,10 +1239,7 @@ class _CanvasPaneState extends State<CanvasPane> {
                     previousToolId == 'draw' ||
                     toolId == catalog.layerSelectToolId)) ||
             (_isWarpMode(session) && selectedLayerChanged) ||
-            (toolId == 'pen' && selectionChanged) ||
-            (toolId == 'pen' &&
-                penShapeMode.value &&
-                (selectionChanged || gradientOverlayChanged)) ||
+            (toolId == 'pen' && (selectionChanged || gradientOverlayChanged)) ||
             (toolId == 'arrange' &&
                 (selectionChanged ||
                     (!_textFrameResizeActive && selectedTextFrameChanged))) ||
@@ -2201,14 +2198,25 @@ class _CanvasPaneState extends State<CanvasPane> {
 
   ({FillData? fill, PathStrokeData? stroke}) _penStyle(
     PixelitySession session,
-  ) {
+    List<PathNodeData> nodes, {
+    required bool closed,
+  }) {
     final mode = _optionChoice(session, 'mode', 'Tracé');
     final isForm = mode == 'Forme';
     final fillColor = _colorOption(session, 'fill', fallback: 0);
     final strokeColor = _colorOption(session, 'stroke');
-    final hasFill = ((fillColor >> 24) & 0xFF) != 0;
+    final fillGradient = session.penFillGradient;
+    final strokeGradient = session.penStrokeGradient;
+    final hasFill = ((fillColor >> 24) & 0xFF) != 0 || fillGradient != null;
+    final bounds =
+        vectorPathBounds(
+          VectorPathData([SubpathData(nodes: nodes, closed: closed)]),
+        ) ??
+        const Rect.fromLTWH(0, 0, 1, 1);
     FillData? fill;
-    if (isForm) {
+    if (fillGradient != null) {
+      fill = fillGradient.toFillData(bounds);
+    } else if (isForm) {
       fill = FillData.solid(hasFill ? fillColor : strokeColor);
     } else if (hasFill) {
       fill = FillData.solid(fillColor);
@@ -2226,6 +2234,7 @@ class _CanvasPaneState extends State<CanvasPane> {
             width: strokeWidth,
             cap: 'round',
             join: 'round',
+            gradient: strokeGradient?.toFillData(bounds),
           )
         : null;
     return (fill: fill, stroke: stroke);
@@ -2241,7 +2250,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final nodes = List<PathNodeData>.of(_penDraft);
     if (nodes.length < 2) return;
     final path = VectorPathData([SubpathData(nodes: nodes, closed: closed)]);
-    final style = _penStyle(session);
+    final style = _penStyle(session, nodes, closed: closed);
     session.addVectorLayer(
       VectorData(path: path, fill: style.fill, stroke: style.stroke),
     );
@@ -2808,6 +2817,19 @@ class _CanvasPaneState extends State<CanvasPane> {
     return (delta: Offset(dx, dy), guideX: guideX, guideY: guideY);
   }
 
+  /// Rectangle document d'une boîte locale pour une transformation
+  /// axis-aligned (sans rotation ni cisaillement).
+  Rect _axisAlignedTransformRect(LayerTransform transform, Rect bounds) {
+    final topLeft = transform.applyPoint(bounds.topLeft);
+    final bottomRight = transform.applyPoint(bounds.bottomRight);
+    return Rect.fromLTRB(
+      math.min(topLeft.dx, bottomRight.dx),
+      math.min(topLeft.dy, bottomRight.dy),
+      math.max(topLeft.dx, bottomRight.dx),
+      math.max(topLeft.dy, bottomRight.dy),
+    );
+  }
+
   ({Rect rect, double? guideX, double? guideY}) _snapTextFrameRect(
     PixelitySession session,
     Rect localRect,
@@ -2822,17 +2844,18 @@ class _CanvasPaneState extends State<CanvasPane> {
         handle == _ArrangeHandle.rotate ||
         transform.b.abs() > 1e-6 ||
         transform.c.abs() > 1e-6 ||
-        (transform.a - 1).abs() > 1e-6 ||
-        (transform.d - 1).abs() > 1e-6) {
+        !transform.a.isFinite ||
+        !transform.d.isFinite ||
+        transform.a <= 1e-6 ||
+        transform.d <= 1e-6) {
       return (rect: localRect, guideX: null, guideY: null);
     }
     final threshold = 9 / _safeDisplayScale;
     final targets = _snapTargets(session, {?_textFrameResizeId});
-    final offset = Offset(transform.e, transform.f);
-    var left = localRect.left + offset.dx;
-    var top = localRect.top + offset.dy;
-    var right = localRect.right + offset.dx;
-    var bottom = localRect.bottom + offset.dy;
+    var left = transform.a * localRect.left + transform.e;
+    var top = transform.d * localRect.top + transform.f;
+    var right = transform.a * localRect.right + transform.e;
+    var bottom = transform.d * localRect.bottom + transform.f;
     double? guideX;
     double? guideY;
     final movesLeft =
@@ -2878,10 +2901,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       }
     }
     final snappedRect = Rect.fromLTRB(
-      left - offset.dx,
-      top - offset.dy,
-      right - offset.dx,
-      bottom - offset.dy,
+      (left - transform.e) / transform.a,
+      (top - transform.f) / transform.d,
+      (right - transform.e) / transform.a,
+      (bottom - transform.f) / transform.d,
     );
     return (
       rect: Rect.fromLTWH(
@@ -2892,6 +2915,213 @@ class _CanvasPaneState extends State<CanvasPane> {
       ),
       guideX: guideX,
       guideY: guideY,
+    );
+  }
+
+  /// Aimante le redimensionnement d'un calque (hors boîte texte) sur les
+  /// bords/centres du document et des autres calques visibles.
+  ///
+  /// Les transformations pivotées ou cisaillées ne sont pas aimantées : les
+  /// guides sont exprimés dans le repère du document.
+  ({LayerTransform transform, double? guideX, double? guideY})
+  _snapArrangeResizeTransform(
+    PixelitySession session,
+    LayerTransform preview,
+    LayerTransform startTransform,
+    Rect localBounds,
+    _ArrangeHandle handle,
+  ) {
+    final unchanged = (transform: preview, guideX: null, guideY: null);
+    if (!session.snapEnabled ||
+        session.document == null ||
+        localBounds.isEmpty ||
+        handle == _ArrangeHandle.move ||
+        handle == _ArrangeHandle.rotate ||
+        startTransform.b.abs() > 1e-6 ||
+        startTransform.c.abs() > 1e-6 ||
+        preview.b.abs() > 1e-6 ||
+        preview.c.abs() > 1e-6 ||
+        startTransform.a.abs() <= 1e-6 ||
+        startTransform.d.abs() <= 1e-6) {
+      return unchanged;
+    }
+    final threshold = 9 / _safeDisplayScale;
+    final targets = _snapTargets(session, {?_arrangeLayerId});
+    final previewRect = _axisAlignedTransformRect(preview, localBounds);
+    final movesLeft =
+        handle == _ArrangeHandle.left ||
+        handle == _ArrangeHandle.topLeft ||
+        handle == _ArrangeHandle.bottomLeft;
+    final movesRight =
+        handle == _ArrangeHandle.right ||
+        handle == _ArrangeHandle.topRight ||
+        handle == _ArrangeHandle.bottomRight;
+    final movesTop =
+        handle == _ArrangeHandle.top ||
+        handle == _ArrangeHandle.topLeft ||
+        handle == _ArrangeHandle.topRight;
+    final movesBottom =
+        handle == _ArrangeHandle.bottom ||
+        handle == _ArrangeHandle.bottomLeft ||
+        handle == _ArrangeHandle.bottomRight;
+    double? targetX;
+    double? targetY;
+    double? guideX;
+    double? guideY;
+    var distanceX = double.infinity;
+    var distanceY = double.infinity;
+    if (movesLeft) {
+      final snapped = _snapEdgeToTargets(
+        previewRect.left,
+        targets.xs,
+        threshold,
+      );
+      if (snapped.guide != null) {
+        targetX = snapped.guide;
+        guideX = snapped.guide;
+        distanceX = snapped.delta.abs();
+      }
+    } else if (movesRight) {
+      final snapped = _snapEdgeToTargets(
+        previewRect.right,
+        targets.xs,
+        threshold,
+      );
+      if (snapped.guide != null) {
+        targetX = snapped.guide;
+        guideX = snapped.guide;
+        distanceX = snapped.delta.abs();
+      }
+    }
+    if (movesTop) {
+      final snapped = _snapEdgeToTargets(
+        previewRect.top,
+        targets.ys,
+        threshold,
+      );
+      if (snapped.guide != null) {
+        targetY = snapped.guide;
+        guideY = snapped.guide;
+        distanceY = snapped.delta.abs();
+      }
+    } else if (movesBottom) {
+      final snapped = _snapEdgeToTargets(
+        previewRect.bottom,
+        targets.ys,
+        threshold,
+      );
+      if (snapped.guide != null) {
+        targetY = snapped.guide;
+        guideY = snapped.guide;
+        distanceY = snapped.delta.abs();
+      }
+    }
+    if (targetX == null && targetY == null) return unchanged;
+
+    final bounds = localBounds;
+    final isCorner =
+        handle == _ArrangeHandle.topLeft ||
+        handle == _ArrangeHandle.topRight ||
+        handle == _ArrangeHandle.bottomRight ||
+        handle == _ArrangeHandle.bottomLeft;
+    late final Offset anchorLocal;
+    late final Offset handleLocal;
+    switch (handle) {
+      case _ArrangeHandle.topLeft:
+        handleLocal = bounds.topLeft;
+        anchorLocal = bounds.bottomRight;
+      case _ArrangeHandle.topRight:
+        handleLocal = bounds.topRight;
+        anchorLocal = bounds.bottomLeft;
+      case _ArrangeHandle.bottomRight:
+        handleLocal = bounds.bottomRight;
+        anchorLocal = bounds.topLeft;
+      case _ArrangeHandle.bottomLeft:
+        handleLocal = bounds.bottomLeft;
+        anchorLocal = bounds.topRight;
+      case _ArrangeHandle.top:
+        handleLocal = bounds.topCenter;
+        anchorLocal = bounds.bottomCenter;
+      case _ArrangeHandle.right:
+        handleLocal = bounds.centerRight;
+        anchorLocal = bounds.centerLeft;
+      case _ArrangeHandle.bottom:
+        handleLocal = bounds.bottomCenter;
+        anchorLocal = bounds.topCenter;
+      case _ArrangeHandle.left:
+        handleLocal = bounds.centerLeft;
+        anchorLocal = bounds.centerRight;
+      case _ArrangeHandle.move:
+      case _ArrangeHandle.rotate:
+        return unchanged;
+    }
+    double? factorForX(double docX) {
+      final local = startTransform.inversePoint(Offset(docX, 0));
+      final denominator = handleLocal.dx - anchorLocal.dx;
+      if (local == null || denominator.abs() <= 1e-9) return null;
+      return ((local.dx - anchorLocal.dx) / denominator)
+          .clamp(0.02, 100.0)
+          .toDouble();
+    }
+
+    double? factorForY(double docY) {
+      final local = startTransform.inversePoint(Offset(0, docY));
+      final denominator = handleLocal.dy - anchorLocal.dy;
+      if (local == null || denominator.abs() <= 1e-9) return null;
+      return ((local.dy - anchorLocal.dy) / denominator)
+          .clamp(0.02, 100.0)
+          .toDouble();
+    }
+
+    final factorX = targetX == null ? null : factorForX(targetX);
+    final factorY = targetY == null ? null : factorForY(targetY);
+    var scaleX = 1.0;
+    var scaleY = 1.0;
+    double? snappedGuideX;
+    double? snappedGuideY;
+    if (isCorner) {
+      if (factorX != null && factorY != null) {
+        if (distanceX <= distanceY) {
+          scaleX = factorX;
+          scaleY = factorX;
+          snappedGuideX = guideX;
+        } else {
+          scaleX = factorY;
+          scaleY = factorY;
+          snappedGuideY = guideY;
+        }
+      } else if (factorX != null) {
+        scaleX = factorX;
+        scaleY = factorX;
+        snappedGuideX = guideX;
+      } else if (factorY != null) {
+        scaleX = factorY;
+        scaleY = factorY;
+        snappedGuideY = guideY;
+      } else {
+        return unchanged;
+      }
+    } else {
+      if (factorX != null) {
+        scaleX = factorX;
+        snappedGuideX = guideX;
+      }
+      if (factorY != null) {
+        scaleY = factorY;
+        snappedGuideY = guideY;
+      }
+      if (snappedGuideX == null && snappedGuideY == null) return unchanged;
+    }
+    final localScale = LayerTransform(
+      a: scaleX,
+      d: scaleY,
+      e: anchorLocal.dx * (1 - scaleX),
+      f: anchorLocal.dy * (1 - scaleY),
+    );
+    return (
+      transform: _composeTransform(startTransform, localScale),
+      guideX: snappedGuideX,
+      guideY: snappedGuideY,
     );
   }
 
@@ -4585,8 +4815,26 @@ class _CanvasPaneState extends State<CanvasPane> {
           session.updateLayerTransform(id, next.dx, next.dy);
         }
       } else {
-        final next = _arrangeTransformForPoint(point);
-        if (next != null) {
+        final rawNext = _arrangeTransformForPoint(point);
+        if (rawNext != null) {
+          final bounds = _arrangeStartBounds;
+          var next = rawNext;
+          double? guideX;
+          double? guideY;
+          if (bounds != null && !bounds.isEmpty) {
+            final snapped = _snapArrangeResizeTransform(
+              session,
+              rawNext,
+              _arrangeStartTransform,
+              bounds,
+              handle,
+            );
+            next = snapped.transform;
+            guideX = snapped.guideX;
+            guideY = snapped.guideY;
+          }
+          _snapGuideX = guideX;
+          _snapGuideY = guideY;
           setState(() => _arrangePreviewTransform = next);
         }
       }
@@ -6268,17 +6516,17 @@ _GradientOverlay? _gradientOverlayFor(
   PixelityLayer? layer,
 ) {
   if (!session.shapeGradientOverlayVisible) return null;
-  if (session.activeToolId != 'pen' || !penShapeMode.value) return null;
+  if (session.activeToolId != 'pen') return null;
   if (layer == null || layer.kind != LayerKind.vector) return null;
   final strokeTarget = session.shapeGradientOverlayTarget == 'stroke';
   final fill = strokeTarget
       ? layer.vector?.stroke?.gradient
       : layer.vector?.fill;
   if (fill == null || fill.kind == 'solid' || fill.stops.isEmpty) return null;
-  var angle =
-      (strokeTarget ? session.shapeStrokeGradient : session.shapeFillGradient)
-          ?.angleDegrees ??
-      0;
+  final spec = penShapeMode.value
+      ? (strokeTarget ? session.shapeStrokeGradient : session.shapeFillGradient)
+      : (strokeTarget ? session.penStrokeGradient : session.penFillGradient);
+  var angle = spec?.angleDegrees ?? 0;
   if (fill.kind == 'linear' && fill.start != null && fill.end != null) {
     final dx = fill.end!.x - fill.start!.x;
     final dy = fill.end!.y - fill.start!.y;

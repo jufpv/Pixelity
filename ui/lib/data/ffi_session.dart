@@ -1514,15 +1514,27 @@ class FfiSession extends PixelitySessionBase {
 
   @override
   void setNumber(String ownerId, String controlId, num value) {
-    if (ownerId == 'tool:shape' && controlId == 'fill') {
-      final hadGradient = shapeFillGradient != null;
-      clearShapeFillGradient();
-      if (hadGradient) notifyListeners();
+    if (controlId == 'fill') {
+      if (ownerId == 'tool:shape') {
+        final hadGradient = shapeFillGradient != null;
+        clearShapeFillGradient();
+        if (hadGradient) notifyListeners();
+      } else if (ownerId == 'tool:pen') {
+        final hadGradient = penFillGradient != null;
+        clearPenFillGradient();
+        if (hadGradient) notifyListeners();
+      }
     }
-    if (ownerId == 'tool:shape' && controlId == 'stroke') {
-      final hadGradient = shapeStrokeGradient != null;
-      clearShapeStrokeGradient();
-      if (hadGradient) notifyListeners();
+    if (controlId == 'stroke') {
+      if (ownerId == 'tool:shape') {
+        final hadGradient = shapeStrokeGradient != null;
+        clearShapeStrokeGradient();
+        if (hadGradient) notifyListeners();
+      } else if (ownerId == 'tool:pen') {
+        final hadGradient = penStrokeGradient != null;
+        clearPenStrokeGradient();
+        if (hadGradient) notifyListeners();
+      }
     }
     unawaited(
       _enqueue(
@@ -1533,10 +1545,14 @@ class FfiSession extends PixelitySessionBase {
         ),
       ),
     );
-    if (ownerId == 'tool:shape' && controlId == 'strokeWidth') {
+    if (controlId == 'strokeWidth') {
       final width = value.toDouble();
-      if (width > 0 && shapeStrokeGradient != null) {
+      if (width > 0 && ownerId == 'tool:shape' && shapeStrokeGradient != null) {
         applyShapeStrokeGradientWithWidth(width);
+      } else if (width > 0 &&
+          ownerId == 'tool:pen' &&
+          penStrokeGradient != null) {
+        applyPenStrokeGradientWithWidth(width);
       }
     }
   }

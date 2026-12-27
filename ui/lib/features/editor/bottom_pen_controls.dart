@@ -88,8 +88,9 @@ class BottomPenModeSwitch extends StatelessWidget {
 /// Pilule de style de l'outil Plume : Remplissage, Contour puis Épaisseur.
 ///
 /// En mode Formes, elle réutilise exactement les mêmes composants et la même
-/// disposition, mais lit/écrit les réglages `tool:shape` et ouvre les
-/// sélecteurs compatibles dégradé.
+/// disposition, mais lit/écrit les réglages `tool:shape` ; en mode Plume, elle
+/// lit/écrit `tool:pen`. Les deux modes ouvrent les sélecteurs compatibles
+/// dégradé (état de dégradé distinct par mode).
 class BottomPenControls extends StatelessWidget {
   const BottomPenControls({
     super.key,
@@ -110,16 +111,16 @@ class BottomPenControls extends StatelessWidget {
 
   Gradient? _shapeGradient(bool stroke, PixelityLayer? layer) {
     final isVector = layer != null && layer.kind == LayerKind.vector;
+    final sessionGradient = stroke
+        ? (shapesMode ? session.shapeStrokeGradient : session.penStrokeGradient)
+        : (shapesMode ? session.shapeFillGradient : session.penFillGradient);
     return shapeFillPreviewGradient(
-      stroke
-          ? (session.shapeStrokeGradient ??
-                ShapeFillGradientData.fromFill(
-                  isVector ? layer.vector?.stroke?.gradient : null,
-                ))
-          : (session.shapeFillGradient ??
-                ShapeFillGradientData.fromFill(
-                  isVector ? layer.vector?.fill : null,
-                )),
+      sessionGradient ??
+          ShapeFillGradientData.fromFill(
+            stroke
+                ? (isVector ? layer.vector?.stroke?.gradient : null)
+                : (isVector ? layer.vector?.fill : null),
+          ),
     );
   }
 
@@ -155,19 +156,16 @@ class BottomPenControls extends StatelessWidget {
                 control: fill,
                 icon: Icons.format_color_fill,
                 forceOpaqueInitial: true,
-                swatchBuilder: shapesMode
-                    ? (context, argb) => PillColorSwatch(
-                        argb: argb,
-                        gradient: _shapeGradient(false, layer),
-                      )
-                    : null,
-                onTap: shapesMode
-                    ? (context, _) => showShapeFillPicker(
-                        context,
-                        session: session,
-                        title: fill.label,
-                      )
-                    : null,
+                swatchBuilder: (context, argb) => PillColorSwatch(
+                  argb: argb,
+                  gradient: _shapeGradient(false, layer),
+                ),
+                onTap: (context, _) => showShapeFillPicker(
+                  context,
+                  session: session,
+                  title: fill.label,
+                  penMode: !shapesMode,
+                ),
               ),
             if (stroke != null)
               BottomOptionColorButton(
@@ -176,20 +174,17 @@ class BottomPenControls extends StatelessWidget {
                 control: stroke,
                 icon: Icons.border_color,
                 stroke: true,
-                swatchBuilder: shapesMode
-                    ? (context, argb) => PillColorSwatch(
-                        argb: argb,
-                        stroke: true,
-                        gradient: _shapeGradient(true, layer),
-                      )
-                    : null,
-                onTap: shapesMode
-                    ? (context, _) => showShapeStrokePicker(
-                        context,
-                        session: session,
-                        title: stroke.label,
-                      )
-                    : null,
+                swatchBuilder: (context, argb) => PillColorSwatch(
+                  argb: argb,
+                  stroke: true,
+                  gradient: _shapeGradient(true, layer),
+                ),
+                onTap: (context, _) => showShapeStrokePicker(
+                  context,
+                  session: session,
+                  title: stroke.label,
+                  penMode: !shapesMode,
+                ),
               ),
             if (strokeWidth != null)
               BottomStrokeWidthControl(

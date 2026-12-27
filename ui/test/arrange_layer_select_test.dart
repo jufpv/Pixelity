@@ -635,6 +635,95 @@ void main() {
   );
 
   testWidgets(
+    'le magnétisme aimante le redimensionnement par une poignée de bord',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 400);
+      addTearDown(tester.view.reset);
+      final session = _InteractiveMockSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(
+          name: 'Aimant redimension',
+          width: 100,
+          height: 100,
+        ),
+      );
+      session.addVectorLayer(
+        const VectorData(
+          path: VectorPathData([
+            SubpathData(
+              nodes: [
+                PathNodeData(point: VectorPointData(10, 10)),
+                PathNodeData(point: VectorPointData(30, 10)),
+                PathNodeData(point: VectorPointData(30, 30)),
+                PathNodeData(point: VectorPointData(10, 30)),
+              ],
+              closed: true,
+            ),
+          ]),
+          fill: FillData.solid(0xFFDC281E),
+        ),
+        name: 'Carre',
+      );
+      session.selectTool('arrange');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: CanvasPane(session: session, zoom: CanvasZoom()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Offset screenOf(Offset doc) {
+        final origin = tester.getTopLeft(find.byType(CanvasPane));
+        return origin + Offset(28 + doc.dx * 3.44, 28 + doc.dy * 3.44);
+      }
+
+      // Poignée droite tirée près du bord droit du document (100) : le
+      // redimensionnement conserve le bord gauche et s'aimante à 100.
+      final handle = screenOf(const Offset(30, 20));
+      final gesture = await tester.startGesture(handle);
+      await gesture.moveTo(screenOf(const Offset(98.5, 20)));
+      await tester.pump();
+      final overlay = tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('canvas-overlay')),
+      );
+      final painter = overlay.painter as dynamic;
+      expect(painter.snapGuideX, closeTo(100, 1e-6));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final layer = session.selectedLayer!;
+      expect(layer.transform.a, closeTo(4.5, 0.02));
+      expect(layer.transform.e, closeTo(-35, 0.2));
+      final left = 10 * layer.transform.a + layer.transform.e;
+      final right = 30 * layer.transform.a + layer.transform.e;
+      expect(left, closeTo(10, 0.2));
+      expect(right, closeTo(100, 0.2));
+
+      // Magnétisme désactivé : le bord suit la poignée sans aimantation.
+      session.toggleSnap();
+      await tester.pump();
+      final leftHandle = screenOf(const Offset(10, 20));
+      final gesture2 = await tester.startGesture(leftHandle);
+      await gesture2.moveTo(screenOf(const Offset(1, 20)));
+      await tester.pump();
+      final overlay2 = tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('canvas-overlay')),
+      );
+      expect((overlay2.painter as dynamic).snapGuideX, isNull);
+      await gesture2.up();
+      await tester.pumpAndSettle();
+      final resized = session.selectedLayer!;
+      final newLeft = 10 * resized.transform.a + resized.transform.e;
+      expect(newLeft, lessThan(2));
+    },
+  );
+
+  testWidgets(
     'le magnétisme aimante le déplacement du calque près des bords et du centre',
     (tester) async {
       tester.view.devicePixelRatio = 1;

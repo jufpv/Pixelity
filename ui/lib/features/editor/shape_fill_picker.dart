@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart';
+import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'panels/color_picker.dart';
@@ -71,11 +72,18 @@ Gradient? shapeFillPreviewGradient(ShapeFillGradientData? spec) {
   );
 }
 
-int _shapeControlFallbackColor(PixelitySession session, String controlId) {
-  final control = shapeControlById(controlId);
+int _vectorControlFallbackColor(
+  PixelitySession session,
+  String ownerId,
+  String controlId,
+) {
+  final toolId = ownerId.startsWith('tool:') ? ownerId.substring(5) : '';
+  final control =
+      controlById(toolById(toolId)?.options ?? const [], controlId) ??
+      shapeControlById(controlId);
   return control == null
       ? defaultToolColor
-      : session.numberValue('tool:shape', control).toInt();
+      : session.numberValue(ownerId, control).toInt();
 }
 
 void _showShapeGradientPicker(
@@ -132,19 +140,24 @@ void _showShapeGradientPicker(
   );
 }
 
-/// Ouvre le sélecteur de couleur du remplissage ou du contour de l'outil
-/// Forme, compatible couleur fixe et dégradés, en reflétant le style du calque
-/// vecteur actif lorsqu'il existe.
+/// Ouvre le sélecteur de couleur du remplissage ou du contour d'un outil
+/// vectoriel (Forme ou Plume), compatible couleur fixe et dégradés, en
+/// reflétant le style du calque vecteur actif lorsqu'il existe.
 void _showShapePaintPicker(
   BuildContext context, {
   required PixelitySession session,
   required String title,
   required bool stroke,
+  required bool penMode,
 }) {
   final layer = session.selectedLayer;
   final isVector = layer != null && layer.kind == LayerKind.vector;
   final activeFill = isVector ? layer.vector?.fill : null;
   final activeStroke = isVector ? layer.vector?.stroke : null;
+  final ownerId = penMode ? 'tool:pen' : 'tool:shape';
+  final sessionGradient = stroke
+      ? (penMode ? session.penStrokeGradient : session.shapeStrokeGradient)
+      : (penMode ? session.penFillGradient : session.shapeFillGradient);
   final ShapeFillGradientData? spec;
   final int initialColor;
   final target = stroke ? 'stroke' : 'fill';
@@ -159,10 +172,10 @@ void _showShapePaintPicker(
         ? spec.stops.first.colorArgb
         : activeFill.colorArgb;
   } else {
-    spec = stroke ? session.shapeStrokeGradient : session.shapeFillGradient;
+    spec = sessionGradient;
     initialColor = spec != null && spec.stops.isNotEmpty
         ? spec.stops.first.colorArgb
-        : _shapeControlFallbackColor(session, target);
+        : _vectorControlFallbackColor(session, ownerId, target);
   }
   _showShapeGradientPicker(
     context,
@@ -173,38 +186,52 @@ void _showShapePaintPicker(
     initialColor: initialColor,
     onSolid: (picked) {
       if (stroke) {
-        session.clearShapeStrokeGradient();
+        if (penMode) {
+          session.clearPenStrokeGradient();
+        } else {
+          session.clearShapeStrokeGradient();
+        }
       } else {
-        session.clearShapeFillGradient();
+        if (penMode) {
+          session.clearPenFillGradient();
+        } else {
+          session.clearShapeFillGradient();
+        }
       }
-      session.setNumber('tool:shape', target, picked);
+      session.setNumber(ownerId, target, picked);
     },
     onGradient: stroke
-        ? session.setShapeStrokeGradient
-        : session.setShapeFillGradient,
+        ? (penMode
+              ? session.setPenStrokeGradient
+              : session.setShapeStrokeGradient)
+        : (penMode ? session.setPenFillGradient : session.setShapeFillGradient),
   );
 }
 
-/// Ouvre le sélecteur de couleur du remplissage de l'outil Forme.
+/// Ouvre le sélecteur de couleur du remplissage de l'outil Forme ou Plume.
 void showShapeFillPicker(
   BuildContext context, {
   required PixelitySession session,
   required String title,
+  bool penMode = false,
 }) => _showShapePaintPicker(
   context,
   session: session,
   title: title,
   stroke: false,
+  penMode: penMode,
 );
 
-/// Ouvre le sélecteur de couleur du contour de l'outil Forme.
+/// Ouvre le sélecteur de couleur du contour de l'outil Forme ou Plume.
 void showShapeStrokePicker(
   BuildContext context, {
   required PixelitySession session,
   required String title,
+  bool penMode = false,
 }) => _showShapePaintPicker(
   context,
   session: session,
   title: title,
   stroke: true,
+  penMode: penMode,
 );

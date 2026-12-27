@@ -766,6 +766,29 @@ abstract class PixelitySession extends ChangeNotifier {
   /// au calque vecteur actif s'il y en a un.
   void setShapeFillGradient(ShapeFillGradientData? gradient);
 
+  /// Dégradé actif de l'outil Plume (tracés créés et calque vecteur
+  /// sélectionné), ou `null` pour une couleur unie.
+  ShapeFillGradientData? get penFillGradient;
+
+  /// Efface le dégradé de remplissage de l'outil Plume.
+  void clearPenFillGradient();
+
+  /// Active ou met à jour le remplissage dégradé de l'outil Plume et
+  /// l'applique au calque vecteur actif s'il y en a un.
+  void setPenFillGradient(ShapeFillGradientData? gradient);
+
+  ShapeFillGradientData? get penStrokeGradient;
+
+  void clearPenStrokeGradient();
+
+  /// Active ou met à jour le dégradé de contour de l'outil Plume et l'applique
+  /// au trait du calque vecteur actif s'il existe.
+  void setPenStrokeGradient(ShapeFillGradientData? gradient);
+
+  /// Réapplique le dégradé de contour de la Plume après un changement
+  /// d'épaisseur.
+  void applyPenStrokeGradientWithWidth(double width, {int? colorArgb});
+
   /// Applique une opération booléenne entre deux calques vectoriels : le
   /// calque `baseId` reçoit le résultat, `otherId` est retiré.
   void booleanVectorLayers(String baseId, String otherId, String operation);
@@ -1851,6 +1874,10 @@ abstract class PixelitySessionBase extends PixelitySession {
 
   ShapeFillGradientData? _shapeStrokeGradient;
 
+  ShapeFillGradientData? _penFillGradient;
+
+  ShapeFillGradientData? _penStrokeGradient;
+
   bool _shapeGradientOverlayVisible = false;
 
   int _shapeGradientSelectedStop = 0;
@@ -1905,11 +1932,11 @@ abstract class PixelitySessionBase extends PixelitySession {
   @override
   void setShapeStrokeGradient(ShapeFillGradientData? gradient) {
     _shapeStrokeGradient = gradient;
-    if (gradient != null) _applyShapeStrokeGradient(gradient);
+    if (gradient != null) _applyStrokeGradient(gradient);
     notifyListeners();
   }
 
-  void _applyShapeStrokeGradient(
+  void _applyStrokeGradient(
     ShapeFillGradientData gradient, {
     double? width,
     int? colorArgb,
@@ -1943,7 +1970,29 @@ abstract class PixelitySessionBase extends PixelitySession {
   void applyShapeStrokeGradientWithWidth(double width, {int? colorArgb}) {
     final gradient = _shapeStrokeGradient;
     if (gradient == null || width <= 0) return;
-    _applyShapeStrokeGradient(gradient, width: width, colorArgb: colorArgb);
+    _applyStrokeGradient(gradient, width: width, colorArgb: colorArgb);
+  }
+
+  @override
+  ShapeFillGradientData? get penStrokeGradient => _penStrokeGradient;
+
+  @override
+  void clearPenStrokeGradient() {
+    _penStrokeGradient = null;
+  }
+
+  @override
+  void setPenStrokeGradient(ShapeFillGradientData? gradient) {
+    _penStrokeGradient = gradient;
+    if (gradient != null) _applyStrokeGradient(gradient);
+    notifyListeners();
+  }
+
+  @override
+  void applyPenStrokeGradientWithWidth(double width, {int? colorArgb}) {
+    final gradient = _penStrokeGradient;
+    if (gradient == null || width <= 0) return;
+    _applyStrokeGradient(gradient, width: width, colorArgb: colorArgb);
   }
 
   /// Dégradé actif de l'outil Forme (remplissage des nouvelles formes et du
@@ -1962,15 +2011,33 @@ abstract class PixelitySessionBase extends PixelitySession {
   @override
   void setShapeFillGradient(ShapeFillGradientData? gradient) {
     _shapeFillGradient = gradient;
-    if (gradient != null) {
-      final layer = selectedLayer;
-      if (layer != null &&
-          layer.kind == LayerKind.vector &&
-          layer.vector != null) {
-        final data = layer.vector!;
-        setVectorFill(layer.id, gradient.toFillData(vectorDataBounds(data)));
-      }
+    if (gradient != null) _applyFillGradient(gradient);
+    notifyListeners();
+  }
+
+  void _applyFillGradient(ShapeFillGradientData gradient) {
+    final layer = selectedLayer;
+    if (layer == null ||
+        layer.kind != LayerKind.vector ||
+        layer.vector == null) {
+      return;
     }
+    final data = layer.vector!;
+    setVectorFill(layer.id, gradient.toFillData(vectorDataBounds(data)));
+  }
+
+  @override
+  ShapeFillGradientData? get penFillGradient => _penFillGradient;
+
+  @override
+  void clearPenFillGradient() {
+    _penFillGradient = null;
+  }
+
+  @override
+  void setPenFillGradient(ShapeFillGradientData? gradient) {
+    _penFillGradient = gradient;
+    if (gradient != null) _applyFillGradient(gradient);
     notifyListeners();
   }
 

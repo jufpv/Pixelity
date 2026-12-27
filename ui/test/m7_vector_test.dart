@@ -772,6 +772,43 @@ void main() {
   );
 
   testWidgets(
+    'outil Plume : le tracé utilise le remplissage dégradé de tool:pen',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.setNumber('tool:shape', 'fill', 0xFFFF0000);
+      session.setNumber('tool:pen', 'fill', 0xFF0000FF);
+      session.setPenFillGradient(
+        const ShapeFillGradientData(
+          kind: 'linear',
+          stops: [
+            GradientStopData(0, 0xFF00FF00),
+            GradientStopData(1, 0xFF0000FF),
+          ],
+        ),
+      );
+      session.selectTool('pen');
+      await tester.pump();
+
+      await tester.tapAt(_screenOf(tester, const Offset(20, 20)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(_screenOf(tester, const Offset(60, 20)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(_screenOf(tester, const Offset(40, 55)));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(_screenOf(tester, const Offset(20, 20)));
+      await tester.pump();
+
+      expect(session.addedVectors, hasLength(1));
+      final fill = session.addedVectors.single.fill;
+      expect(fill, isNotNull);
+      expect(fill!.kind, 'linear');
+      expect(fill.stops.first.colorArgb, 0xFF00FF00);
+      expect(fill.stops.last.colorArgb, 0xFF0000FF);
+      expect(session.shapeFillGradient, isNull);
+    },
+  );
+
+  testWidgets(
     'outil Plume (édition de nœuds) : double-tap sur une ancre bascule lissage',
     (tester) async {
       final session = await _pumpCanvas(tester);

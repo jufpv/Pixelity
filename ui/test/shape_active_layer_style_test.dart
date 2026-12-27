@@ -248,6 +248,153 @@ void main() {
     expect(session.shapeFillGradient, isNull);
   });
 
+  test(
+    'les dégradés de l\'outil Plume sont indépendants de ceux de Forme',
+    () async {
+      final session = await _vectorSession();
+      addTearDown(session.dispose);
+      final layerId = session.selectedLayer!.id;
+
+      session.setShapeFillGradient(
+        const ShapeFillGradientData(
+          kind: 'linear',
+          stops: [
+            GradientStopData(0, 0xFFFF0000),
+            GradientStopData(1, 0xFF0000FF),
+          ],
+        ),
+      );
+      session.setPenFillGradient(
+        const ShapeFillGradientData(
+          kind: 'linear',
+          angleDegrees: 90,
+          stops: [
+            GradientStopData(0, 0xFF00FF00),
+            GradientStopData(1, 0xFF000000),
+          ],
+        ),
+      );
+      var layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.fill!.kind, 'linear');
+      expect(layer.vector!.fill!.stops.first.colorArgb, 0xFF00FF00);
+      expect(session.penFillGradient, isNotNull);
+      expect(session.shapeFillGradient, isNotNull);
+
+      // Dégradé de contour Plume, réappliqué après changement d'épaisseur.
+      session.setNumber('tool:pen', 'strokeWidth', 4);
+      session.setPenStrokeGradient(
+        const ShapeFillGradientData(
+          kind: 'radial',
+          stops: [
+            GradientStopData(0, 0xFF112233),
+            GradientStopData(1, 0xFF445566),
+          ],
+        ),
+      );
+      layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.stroke!.gradient, isNotNull);
+      expect(layer.vector!.stroke!.gradient!.kind, 'radial');
+      expect(session.penStrokeGradient, isNotNull);
+      session.setNumber('tool:pen', 'strokeWidth', 6);
+      layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.stroke!.width, 6);
+      expect(layer.vector!.stroke!.gradient, isNotNull);
+
+      // Une couleur fixe efface le dégradé Plume sans toucher à Forme.
+      session.setNumber('tool:pen', 'fill', 0xFF00FF00);
+      layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.fill!.kind, 'solid');
+      expect(layer.vector!.fill!.colorArgb, 0xFF00FF00);
+      expect(session.penFillGradient, isNull);
+      expect(session.shapeFillGradient, isNotNull);
+      session.setNumber('tool:pen', 'stroke', 0xFF778899);
+      layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.stroke!.gradient, isNull);
+      expect(session.penStrokeGradient, isNull);
+      expect(session.shapeFillGradient, isNotNull);
+    },
+  );
+
+  testWidgets(
+    'le sélecteur de remplissage Plume active le dégradé sur le calque',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+
+      final session = await _vectorSession();
+      addTearDown(session.dispose);
+      final layerId = session.selectedLayer!.id;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+      expect(penShapeMode.value, isFalse);
+      await tester.tap(
+        find.byKey(const ValueKey('control-color-tool:pen-fill')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('color-picker-mode-linear')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('color-picker-mode-radial')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('color-picker-mode-linear')));
+      await tester.pumpAndSettle();
+      var layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.fill!.kind, 'linear');
+      expect(session.penFillGradient, isNotNull);
+      expect(session.shapeFillGradient, isNull);
+      expect(
+        find.byKey(const ValueKey('canvas-gradient-overlay')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('color-picker-sheet')),
+              matching: find.byTooltip('Fermer'),
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('color-picker-sheet')), findsNothing);
+      expect(session.shapeGradientOverlayVisible, isFalse);
+      expect(
+        find.byKey(const ValueKey('canvas-gradient-overlay')),
+        findsNothing,
+      );
+      layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.fill!.kind, 'linear');
+
+      // Réouverture : le dégradé Plume actif est reflété.
+      await tester.tap(
+        find.byKey(const ValueKey('control-color-tool:pen-fill')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('color-picker-gradient-stop-0')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('color-picker-mode-solid')));
+      await tester.pumpAndSettle();
+      layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.fill!.kind, 'solid');
+      expect(session.penFillGradient, isNull);
+    },
+  );
+
   testWidgets(
     'le sélecteur de remplissage Forme active et désactive le dégradé',
     (tester) async {
