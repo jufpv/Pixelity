@@ -375,8 +375,12 @@ code {
   background: rgba(255, 255, 255, 0.05);
 }
 
-.nav-github {
+.nav-play {
   margin-left: 8px;
+}
+
+.nav-github {
+  margin-left: 4px;
 }
 
 .menu-toggle {
@@ -1916,6 +1920,7 @@ code {
     font-size: 1rem;
   }
 
+  .nav-play,
   .nav-github {
     justify-content: center;
     margin-top: 8px;

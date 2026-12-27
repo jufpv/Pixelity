@@ -19,5 +19,8 @@ PIXELITY_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart
 | `05-effets.png` | navigateur d'effets |
 | `06-couleur.png` | sélecteur de couleur |
 
+Les visuels destinés à la fiche Google Play (icône 512×512, bannière 1024×500 et captures
+téléphone 1080×1920) sont dans [`../../website/play/`](../../website/play/).
+
 Les tests sont désactivés par défaut (`PIXELITY_SCREENSHOTS=1` pour les activer) afin de ne pas
 réécrire le dépôt pendant une exécution de CI.

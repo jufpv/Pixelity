@@ -2,6 +2,10 @@
 
 Cible actuelle : `fr.dynatech.pixelity`, `minSdk 24` (Android 7.0), `targetSdk 36`, Flutter 3.50.
 
+L'application est distribuée aux utilisateurs sur
+[Google Play](https://play.google.com/store/apps/details?id=fr.dynatech.pixelity).
+Les sections ci-dessous concernent le développement et la publication d'artefacts signés.
+
 ## Prérequis (machine de build)
 
 ```bash
@@ -35,7 +39,9 @@ Le script [`tools/build_apk.sh`](../tools/build_apk.sh) retrouve ces chemins tou
 | Schémas | APK Signature Scheme **v2 + v3** (v1 désactivé par AGP car `minSdk 24`) |
 
 `ui/android/app/build.gradle.kts` lit `key.properties` via `rootProject.file(...)` ; si le fichier
-est absent, le build retombe sur la clé de debug (CI sans secrets).
+est absent, le build retombe sur la clé de debug (CI sans secrets). Les contributeurs qui
+construisent depuis les sources n'ont pas besoin de la clé de publication : la signature de
+debug suffit pour installer et tester l'application localement.
 
 ```properties
 # ui/android/key.properties — NE JAMAIS COMMITTER
@@ -62,13 +68,18 @@ flutter build appbundle --release           # .aab pour le Play Store
 ```
 
 Sorties : `ui/build/app/outputs/flutter-apk/` et `ui/build/app/outputs/bundle/release/`.
+Le script [`tools/build_apk.sh`](../tools/build_apk.sh) copie les artefacts dans `dist/` sous
+le nom `pixelity-<version>-…` (version lue dans `ui/pubspec.yaml`).
 
 | Artefact | Taille | Usage |
 |---|---|---|
-| `pixelity-0.1.8+9-universal-release.apk` | ≈ 56 Mo | installation simple, toutes ABIs |
-| `pixelity-0.1.8+9-arm64-v8a-release.apk` | ≈ 21 Mo | appareils récents (recommandé) |
-| `pixelity-0.1.8+9-armeabi-v7a-release.apk` | ≈ 19 Mo | appareils 32 bits |
-| `pixelity-0.1.8+9-x86_64-release.apk` | ≈ 23 Mo | émulateurs x86_64 |
+| `pixelity-0.8.308+359-arm64-v8a-release.apk` | ≈ 51 Mo | appareils récents (recommandé) |
+| `pixelity-0.8.308+359-armeabi-v7a-release.apk` | ≈ 46 Mo | appareils 32 bits |
+| `pixelity-0.8.308+359-x86_64-release.apk` | ≈ 55 Mo | émulateurs x86_64 |
+| `pixelity-0.8.308+359-release.aab` | ≈ 136 Mo | bundle pour le Play Store |
+
+Un build universel (`./tools/build_apk.sh`) produit également
+`pixelity-<version>-universal-release.apk` (toutes ABIs).
 
 Les APK et leurs sommes sont déposés dans `dist/` (non versionné, voir `.gitignore`).
 
@@ -76,7 +87,7 @@ Les APK et leurs sommes sont déposés dans `dist/` (non versionné, voir `.giti
 
 ```bash
 APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-"$APKSIGNER" verify --verbose --print-certs dist/pixelity-0.1.8+9-arm64-v8a-release.apk
+"$APKSIGNER" verify --verbose --print-certs dist/pixelity-0.8.308+359-arm64-v8a-release.apk
 shasum -a 256 -c dist/SHA256SUMS
 ```
 
@@ -86,7 +97,7 @@ empreinte SHA-256 égale à celle du tableau.
 ## Installer
 
 ```bash
-adb install -r "dist/pixelity-0.1.8+9-arm64-v8a-release.apk"
+adb install -r "dist/pixelity-0.8.308+359-arm64-v8a-release.apk"
 ```
 
 Ou transfert manuel : autoriser l'installation depuis une source inconnue, ouvrir le fichier.

@@ -14,14 +14,14 @@ Cible : Samsung Galaxy Z Fold 8 (`SM-F971B`), Android 17, écran déplié
 ```bash
 # Mesure complète (APK déjà installé)
 ./tools/fold8_perf.sh \
-  --serial R5GL9577YFY \
+  --serial <serial> \
   --out dist/fold8-perf \
   --runs 3 \
   --stroke-ms 2000
 
 # Installation de l'APK avant mesure
 ./tools/fold8_perf.sh \
-  --serial R5GL9577YFY \
+  --serial <serial> \
   --out dist/fold8-perf \
   --apk dist/pixelity-<version>-arm64-v8a-release.apk \
   --install \
@@ -193,10 +193,10 @@ absent, APK introuvable) sortent en erreur sans attendre.
 `dist/pixelity-0.8.76+127-arm64-v8a-release.apk`
 (SHA-256 `2c641490c9e7460dcf959df4f09c31b2b14c32bdac25c99bb69888e6e07b6f5a`).
 
-- Appareil : `SM-F971B` (h8q), sérial `R5GL9577YFY`, Android 17 / API 37,
+- Appareil : `SM-F971B` (h8q), sérial `<serial>`, Android 17 / API 37,
   `arm64-v8a`, `2448 × 1848` / `420 dpi`, 120 Hz (pic non exposé par les
   réglages système), écran déplié, batterie ~100 %, aucune mesure concurrente.
-- Commande : `./tools/fold8_perf.sh --serial R5GL9577YFY --out <dir> --apk
+- Commande : `./tools/fold8_perf.sh --serial <serial> --out <dir> --apk
   dist/pixelity-0.8.76+127-arm64-v8a-release.apk --install --runs 3 --stroke-ms 2000`.
 - Renderer : `PIXELITY_RENDERER=auto backend=gpu fallback=false
   zero_copy=true`, Adreno (TM) 840 / Vulkan, 0 erreur JNI/zéro-copie,
