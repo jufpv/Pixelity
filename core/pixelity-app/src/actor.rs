@@ -698,6 +698,7 @@ fn command_needs_journal(command: &SessionCommand) -> bool {
             | C::ToggleLayerExpanded(_)
             | C::PushHistory { .. }
             | C::SetDocumentLocation { .. }
+            | C::RestorePreferences(_)
             | C::SetAutosave(_)
             | C::SetAutosaveSeconds(_)
             | C::SetUndoDepth(_)

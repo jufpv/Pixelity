@@ -1261,6 +1261,10 @@ impl SessionState {
                     .collect();
                 Ok(EventKind::Document)
             }
+            C::RestorePreferences(preferences) => {
+                self.restore_preferences(preferences);
+                Ok(EventKind::Preferences)
+            }
             C::SelectTool(id) => {
                 // À chaque ouverture de l'outil Sélection de calque, le mode
                 // revient au mode par défaut « = » (Nouveau/Remplacer).

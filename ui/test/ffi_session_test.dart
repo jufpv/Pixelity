@@ -1497,6 +1497,28 @@ void main() {
       expect(recoveredSession.layers.length, 2);
     });
 
+    test('M9 : langue et préférences conservées au redémarrage', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'pixelity_prefs_',
+      );
+      addTearDown(() async {
+        if (await directory.exists()) {
+          await directory.delete(recursive: true);
+        }
+      });
+      await session.configureStorage(directory.path);
+      session.setLanguage('Español');
+      session.setThemeName('Clair');
+      await session.flush();
+      expect(session.language, 'Español');
+
+      final restarted = await FfiSession.create();
+      addTearDown(restarted.dispose);
+      await restarted.configureStorage(directory.path);
+      expect(restarted.language, 'Español');
+      expect(restarted.themeName, 'Clair');
+    });
+
     test(
       'M6 : projet enregistré puis relancé reste enregistré sans reprise WAL',
       () async {
@@ -2216,62 +2238,65 @@ void main() {
       expect(session.history.last.label, 'Modifier le tracé — Logo');
     });
 
-    test('PP.5 : vecteurs enrichis multiples et opacité de trait via FFI', () async {
-      session.createDocument(
-        NewDocumentSpec(
-          name: 'Vecteurs enrichis',
-          width: 64,
-          height: 64,
-          background: 'Transparent',
-        ),
-      );
-      await session.flush();
-      session.addVectorLayer(
-        VectorData(
-          path: _rectPath(4, 4, 48, 40),
-          fills: const [
-            FillData.solid(0xFFE04020),
-            FillData.linear(
-              start: VectorPointData(4, 4),
-              end: VectorPointData(52, 44),
-              stops: [
-                GradientStopData(0, 0x80FFD040),
-                GradientStopData(1, 0xFF20C080),
-              ],
-            ),
-          ],
-          strokes: const [
-            PathStrokeData(
-              colorArgb: 0xFF102030,
-              width: 4,
-              cap: 'round',
-              join: 'round',
-              opacity: 0.5,
-            ),
-            PathStrokeData(
-              colorArgb: 0xFFFFFFFF,
-              width: 2,
-              dash: [4, 2],
-              opacity: 1.0,
-            ),
-          ],
-        ),
-        name: 'Enrichi',
-      );
-      await session.flush();
-      expect(session.lastError, isNull);
-      final vector = session.selectedLayer!.vector!;
-      expect(vector.fills.length, 2);
-      expect(vector.fills[1].kind, 'linear');
-      expect(vector.strokes.length, 2);
-      expect(vector.strokes[0].opacity, closeTo(0.5, 1e-6));
-      expect(vector.strokes[1].opacity, closeTo(1.0, 1e-6));
-      expect(vector.strokes[1].dash, [4, 2]);
-      expect(vector.effectiveFills.length, 2);
-      expect(vector.effectiveStrokes.length, 2);
-      expect(vector.fill?.colorArgb, 0xFFE04020);
-      expect(vector.stroke?.opacity, closeTo(0.5, 1e-6));
-    });
+    test(
+      'PP.5 : vecteurs enrichis multiples et opacité de trait via FFI',
+      () async {
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'Vecteurs enrichis',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        session.addVectorLayer(
+          VectorData(
+            path: _rectPath(4, 4, 48, 40),
+            fills: const [
+              FillData.solid(0xFFE04020),
+              FillData.linear(
+                start: VectorPointData(4, 4),
+                end: VectorPointData(52, 44),
+                stops: [
+                  GradientStopData(0, 0x80FFD040),
+                  GradientStopData(1, 0xFF20C080),
+                ],
+              ),
+            ],
+            strokes: const [
+              PathStrokeData(
+                colorArgb: 0xFF102030,
+                width: 4,
+                cap: 'round',
+                join: 'round',
+                opacity: 0.5,
+              ),
+              PathStrokeData(
+                colorArgb: 0xFFFFFFFF,
+                width: 2,
+                dash: [4, 2],
+                opacity: 1.0,
+              ),
+            ],
+          ),
+          name: 'Enrichi',
+        );
+        await session.flush();
+        expect(session.lastError, isNull);
+        final vector = session.selectedLayer!.vector!;
+        expect(vector.fills.length, 2);
+        expect(vector.fills[1].kind, 'linear');
+        expect(vector.strokes.length, 2);
+        expect(vector.strokes[0].opacity, closeTo(0.5, 1e-6));
+        expect(vector.strokes[1].opacity, closeTo(1.0, 1e-6));
+        expect(vector.strokes[1].dash, [4, 2]);
+        expect(vector.effectiveFills.length, 2);
+        expect(vector.effectiveStrokes.length, 2);
+        expect(vector.fill?.colorArgb, 0xFFE04020);
+        expect(vector.stroke?.opacity, closeTo(0.5, 1e-6));
+      },
+    );
 
     test(
       'M7 : édition de nœuds coalescée en un geste et un historique',

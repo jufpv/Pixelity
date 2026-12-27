@@ -12,7 +12,7 @@ use pixelity_core::{
     TileGrid, VectorData,
 };
 
-use crate::archive::SessionArchive;
+use crate::archive::{PersistedPreferences, SessionArchive};
 
 /// Point flottant en coordonnées document (traits, lassos).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -129,6 +129,8 @@ pub enum SessionCommand {
         /// Archives réelles indexées par nom de projet.
         archives: BTreeMap<String, SessionArchive>,
     },
+    /// Restaure des préférences d'interface persistées (langue, thème, etc.).
+    RestorePreferences(PersistedPreferences),
 
     /// Sélectionne un outil.
     SelectTool(String),

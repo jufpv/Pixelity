@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use pixelity_app::archive::PersistedPreferences;
 use pixelity_app::ports::GeometryKernel;
 use pixelity_app::ports::{
     DocumentJournal, RenderRequest, Renderer, RendererBackend, RendererDiagnostics,
@@ -49,9 +50,14 @@ type SharedSink = Arc<Mutex<Option<StreamSink<SessionEventDto>>>>;
 
 const AUTOSAVE_WAL_FILE: &str = "autosave.pixelity.wal";
 const LEGACY_AUTOSAVE_WAL_FILE: &str = "autosave.imgn.wal";
+const PREFERENCES_FILE: &str = "preferences.json";
 
 fn autosave_wal_path(directory: &Path) -> PathBuf {
     directory.join(AUTOSAVE_WAL_FILE)
+}
+
+fn preferences_path(directory: &Path) -> PathBuf {
+    directory.join(PREFERENCES_FILE)
 }
 
 fn legacy_autosave_wal_path(directory: &Path) -> PathBuf {
@@ -1435,6 +1441,52 @@ impl SessionHandle {
         self.dispatch(SessionCommand::RestoreRecents { recents, archives })
     }
 
+    /// Écrit les préférences d'interface (langue, thème, etc.) dans le
+    /// répertoire de stockage configuré, si présent.
+    fn persist_preferences(&self) -> Result<(), PixelityError> {
+        let Some(directory) = self
+            .storage_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        else {
+            return Ok(());
+        };
+        let snapshot = self.snapshot();
+        let preferences = PersistedPreferences {
+            autosave: snapshot.preferences.autosave,
+            autosave_seconds: snapshot.preferences.autosave_seconds,
+            undo_depth: snapshot.undo_depth,
+            language: snapshot.preferences.language,
+            theme_name: snapshot.preferences.theme_name,
+            interpolation: snapshot.preferences.interpolation,
+            brush_cursor: snapshot.preferences.brush_cursor,
+            tool_rail_side: snapshot.preferences.tool_rail_side,
+            compact_panels: snapshot.preferences.compact_panels,
+        };
+        pixelity_io::imgn::write_preferences_file(&preferences_path(&directory), &preferences)
+            .map_err(PixelityError::from)
+    }
+
+    /// Restaure les préférences d'interface persistées, si le fichier existe
+    /// et reste lisible. Un fichier absent ou corrompu conserve les défauts.
+    fn restore_persisted_preferences(&self) -> Result<(), PixelityError> {
+        let Some(directory) = self
+            .storage_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        else {
+            return Ok(());
+        };
+        let preferences =
+            match pixelity_io::imgn::read_preferences_file(&preferences_path(&directory)) {
+                Ok(Some(preferences)) => preferences,
+                Ok(None) | Err(_) => return Ok(()),
+            };
+        self.dispatch(SessionCommand::RestorePreferences(preferences))
+    }
+
     /// Configure le répertoire de stockage et branche le journal WAL (M6).
     pub fn set_storage_dir(&self, directory: String) -> Result<(), PixelityError> {
         let directory = PathBuf::from(directory);
@@ -1462,6 +1514,7 @@ impl SessionHandle {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(directory);
         self.restore_persisted_recents()?;
+        self.restore_persisted_preferences()?;
         Ok(())
     }
 
@@ -3349,47 +3402,65 @@ impl SessionHandle {
 
     /// Active ou désactive l'enregistrement automatique.
     pub fn set_autosave(&self, value: bool) -> Result<(), PixelityError> {
-        self.dispatch(SessionCommand::SetAutosave(value))
+        self.dispatch(SessionCommand::SetAutosave(value))?;
+        let _ = self.persist_preferences();
+        Ok(())
     }
 
     /// Change la période d'enregistrement automatique.
     pub fn set_autosave_seconds(&self, seconds: u32) -> Result<(), PixelityError> {
-        self.dispatch(SessionCommand::SetAutosaveSeconds(seconds))
+        self.dispatch(SessionCommand::SetAutosaveSeconds(seconds))?;
+        let _ = self.persist_preferences();
+        Ok(())
     }
 
     /// Change la profondeur d'historique.
     pub fn set_undo_depth(&self, depth: u32) -> Result<(), PixelityError> {
-        self.dispatch(SessionCommand::SetUndoDepth(depth))
+        self.dispatch(SessionCommand::SetUndoDepth(depth))?;
+        let _ = self.persist_preferences();
+        Ok(())
     }
 
     /// Change la langue.
     pub fn set_language(&self, value: String) -> Result<(), PixelityError> {
-        self.dispatch(SessionCommand::SetLanguage(value))
+        self.dispatch(SessionCommand::SetLanguage(value))?;
+        let _ = self.persist_preferences();
+        Ok(())
     }
 
     /// Change le thème.
     pub fn set_theme_name(&self, value: String) -> Result<(), PixelityError> {
-        self.dispatch(SessionCommand::SetThemeName(value))
+        self.dispatch(SessionCommand::SetThemeName(value))?;
+        let _ = self.persist_preferences();
+        Ok(())
     }
 
     /// Change l'interpolation d'affichage.
     pub fn set_interpolation(&self, value: String) -> Result<(), PixelityError> {
-        self.dispatch(SessionCommand::SetInterpolation(value))
+        self.dispatch(SessionCommand::SetInterpolation(value))?;
+        let _ = self.persist_preferences();
+        Ok(())
     }
 
     /// Affiche ou masque le curseur de pinceau.
     pub fn set_brush_cursor(&self, value: bool) -> Result<(), PixelityError> {
-        self.dispatch(SessionCommand::SetBrushCursor(value))
+        self.dispatch(SessionCommand::SetBrushCursor(value))?;
+        let _ = self.persist_preferences();
+        Ok(())
     }
 
     /// Change le côté du rail d'outils.
     pub fn set_tool_rail_side(&self, value: String) -> Result<(), PixelityError> {
-        self.dispatch(SessionCommand::SetToolRailSide(value))
+        self.dispatch(SessionCommand::SetToolRailSide(value))?;
+        let _ = self.persist_preferences();
+        Ok(())
     }
 
     /// Active ou désactive les panneaux compacts.
     pub fn set_compact_panels(&self, value: bool) -> Result<(), PixelityError> {
-        self.dispatch(SessionCommand::SetCompactPanels(value))
+        self.dispatch(SessionCommand::SetCompactPanels(value))?;
+        let _ = self.persist_preferences();
+        Ok(())
     }
 }
 
@@ -6457,6 +6528,47 @@ mod tests {
         handle.shutdown();
         recovered.shutdown();
         after_reset.shutdown();
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn preferences_persistees_et_restaurees_au_redemarrage() {
+        let directory = unique_temp_dir("preferences");
+        let handle = create_session().expect("session");
+        handle
+            .set_storage_dir(directory.to_string_lossy().to_string())
+            .expect("stockage");
+        handle.set_language("Español".to_string()).expect("langue");
+        handle.set_theme_name("Clair".to_string()).expect("thème");
+        handle.set_autosave(false).expect("autosave");
+        handle.set_autosave_seconds(30).expect("intervalle");
+        handle.set_undo_depth(45).expect("historique");
+        handle
+            .set_interpolation("Bilinéaire".to_string())
+            .expect("interpolation");
+        handle.set_brush_cursor(false).expect("curseur");
+        handle
+            .set_tool_rail_side("Droite".to_string())
+            .expect("rail");
+        handle.set_compact_panels(true).expect("panneaux");
+        assert!(directory.join("preferences.json").exists());
+        handle.shutdown();
+
+        let restarted = create_session().expect("session");
+        restarted
+            .set_storage_dir(directory.to_string_lossy().to_string())
+            .expect("stockage");
+        let snapshot = restarted.snapshot();
+        assert_eq!(snapshot.preferences.language, "Español");
+        assert_eq!(snapshot.preferences.theme_name, "Clair");
+        assert!(!snapshot.preferences.autosave);
+        assert_eq!(snapshot.preferences.autosave_seconds, 30);
+        assert_eq!(snapshot.undo_depth, 45);
+        assert_eq!(snapshot.preferences.interpolation, "Bilinéaire");
+        assert!(!snapshot.preferences.brush_cursor);
+        assert_eq!(snapshot.preferences.tool_rail_side, "Droite");
+        assert!(snapshot.preferences.compact_panels);
+        restarted.shutdown();
         let _ = std::fs::remove_dir_all(&directory);
     }
 
