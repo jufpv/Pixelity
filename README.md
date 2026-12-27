@@ -1,179 +1,176 @@
 <div align="center">
 
-<img src="website/play/icon-512.png" width="128" height="128" alt="Icône Pixelity">
+<img src="website/play/icon-512.png" width="128" height="128" alt="Pixelity icon">
 
 # Pixelity
 
-**Éditeur d'images par calques, complet et non destructif — sur Android, bientôt sur macOS.**
+**Layered image editor, complete and non-destructive — on Android, coming soon to macOS.**
 
-Calques non destructifs, plus de 30 effets, retouche avancée et rendu GPU temps réel
-dans une interface pensée pour le tactile et le stylet. **100 % local, sans compte ni cloud.**
+Non-destructive layers, 30+ effects, advanced retouching and real-time GPU rendering
+in an interface built for touch and stylus. **100% local, no account, no cloud.**
 
 <a href="https://play.google.com/store/apps/details?id=fr.dynatech.pixelity">
-  <img src="https://play.google.com/intl/fr/badges/static/images/badges/fr_badge_web_generic.png" alt="Disponible sur Google Play" height="68">
+  <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="68">
 </a>
 
-<sub>Android 7.0+ · Français / English / Español · macOS en préparation</sub>
+<sub>Android 7.0+ · French / English / Spanish · macOS coming soon</sub>
 
 <br><br>
 
-<img src="website/play/feature-graphic-1024x500.png" alt="Pixelity — éditeur d'images par calques" width="760">
+<img src="website/play/feature-graphic-1024x500.png" alt="Pixelity — layered image editor" width="760">
 
 </div>
 
 ---
 
-## Aperçu
+## Preview
 
 <p align="center">
-  <img src="website/play/screenshots/01-home.png" width="19%" alt="Accueil : nouveaux documents, récents et modèles">
-  <img src="website/play/screenshots/02-editor.png" width="19%" alt="Éditeur : canevas plein cadre, calques et panneaux flottants">
-  <img src="website/play/screenshots/03-adjustments.png" width="19%" alt="Réglages : exposition, niveaux, courbes, couleur et histogramme">
-  <img src="website/play/screenshots/04-effects.png" width="19%" alt="Effets : 31 effets non destructifs classés par catégories">
-  <img src="website/play/screenshots/05-color.png" width="19%" alt="Couleur : roue chromatique, harmonies et nuancier">
+  <img src="website/play/screenshots/01-home.png" width="19%" alt="Home: new documents, recents and templates">
+  <img src="website/play/screenshots/02-editor.png" width="19%" alt="Editor: full-bleed canvas, layers and floating panels">
+  <img src="website/play/screenshots/03-adjustments.png" width="19%" alt="Adjustments: exposure, levels, curves, color and histogram">
+  <img src="website/play/screenshots/04-effects.png" width="19%" alt="Effects: 31 non-destructive effects organized by category">
+  <img src="website/play/screenshots/05-color.png" width="19%" alt="Color: color wheel, harmonies and swatches">
 </p>
 
-## Ce que vous pouvez faire avec Pixelity
+## What you can do with Pixelity
 
-- **Calques non destructifs** — calques raster et vectoriels, groupes, masques bitmap et
-  vectoriels, écrêtage, styles de calque (contours, ombres, lueurs, biseau) et **27 modes
-  de fusion**.
-- **Couleur maîtrisée** — espace de travail linéaire, profils ICC (sRGB, Display P3,
-  Adobe RGB), **18 réglages** non destructifs, niveaux, courbes, calques de réglage,
-  avant/après et histogramme.
-- **Vecteur et texte** — 10 formes, plume et plume libre, édition de nœuds, opérations
-  booléennes, texte enrichi, texte sur tracé et **20 polices OFL** intégrées.
-- **Effets et retouche** — **31 effets empilables** et non destructifs (flous, distorsions,
-  stylisation…), réparation PatchMatch, tampon de clonage, estompe, super-résolution
-  ×1,5 à ×4, suppression d'arrière-plan, amélioration et recadrage automatiques.
-- **Rendu temps réel** — moteur GPU [`wgpu`](docs/GPU.md) actif par défaut, surface
-  zéro-copie sur Android et repli CPU automatique sur hôte. Le canevas suit le doigt et le
-  stylet (pression et inclinaison).
-- **Formats et interopérabilité** — import JPEG, PNG, WebP, TIFF, HEIC, SVG et PSD ;
-  export PNG, JPEG, WebP sans perte, TIFF, SVG et PSD ; format natif `.pixelity` sans perte
-  avec sauvegarde automatique et reprise après crash.
-- **Vie privée** — aucune donnée collectée, aucun compte, aucun traqueur, aucune publicité.
-  Vos images ne quittent jamais votre appareil. Voir la
-  [politique de confidentialité](website/privacy.html).
+- **Non-destructive layers** — raster and vector layers, groups, bitmap and vector
+  masks, clipping, layer styles (strokes, shadows, glows, bevel) and **27 blend modes**.
+- **Color under control** — linear working space, ICC profiles (sRGB, Display P3,
+  Adobe RGB), **18 non-destructive adjustments**, levels, curves, adjustment layers,
+  before/after and histogram.
+- **Vector & text** — 10 shapes, pen and freehand pen, node editing, boolean
+  operations, rich text, text on path and **20 bundled OFL fonts**.
+- **Effects & retouching** — **31 stackable, non-destructive effects** (blurs, distortions,
+  stylization…), PatchMatch repair, clone stamp, smudge, ×1.5 to ×4 super-resolution,
+  background removal, automatic enhancement and auto crop/straighten.
+- **Real-time rendering** — [`wgpu`](docs/GPU.md) GPU engine enabled by default,
+  zero-copy surface on Android and automatic CPU fallback on host. The canvas follows
+  finger and stylus (pressure and tilt).
+- **Formats & interoperability** — import JPEG, PNG, WebP, TIFF, HEIC, SVG and PSD;
+  export PNG, JPEG, lossless WebP, TIFF, SVG and PSD; lossless native `.pixelity` format
+  with autosave and crash recovery.
+- **Privacy** — no data collected, no account, no trackers, no ads. Your images never
+  leave your device. See the [privacy policy](website/privacy.html).
 
-## Soutenir Pixelity
+## Support Pixelity
 
-Pixelity est un projet indépendant. Si l'application vous plaît et vous est utile, la
-meilleure façon de soutenir son développement est de **l'acheter sur Google Play** : chaque
-achat aide à financer les prochaines versions, le portage macOS et les nouvelles
-fonctionnalités.
+Pixelity is an independent project. If you enjoy the app and find it useful, the best way
+to support its development is to **buy it on Google Play**: every purchase helps fund
+upcoming releases, the macOS port and new features.
 
 <p align="center">
-  <a href="https://play.google.com/store/apps/details?id=fr.dynatech.pixelity"><strong>Acheter Pixelity sur Google Play →</strong></a>
+  <a href="https://play.google.com/store/apps/details?id=fr.dynatech.pixelity"><strong>Buy Pixelity on Google Play →</strong></a>
 </p>
 
 ---
 
-## Développement
+## Development
 
-Cœur métier en **Rust** (architecture hexagonale), interface en **Flutter**, pont typé
-`flutter_rust_bridge` v2 (contrat FFI 0.7.0).
+Business core in **Rust** (hexagonal architecture), interface in **Flutter**, typed
+`flutter_rust_bridge` v2 bridge (FFI contract 0.7.0).
 
-### État des jalons
+### Milestone status
 
-| Jalon | État |
+| Milestone | Status |
 |---|---|
-| M1 — Interface complète (Flutter, session locale) | ✅ |
-| M2 — Squelette Rust + pont FFI | ✅ |
-| M3 — Domaine document, tuiles, composition, undo | ✅ |
-| M4 — Outils de base (sélection, pinceau, recadrage) | ✅ |
-| M5 — Couleur et réglages | ✅ |
-| M6 — I/O et persistance | ✅ |
-| M7 — Vecteur et texte | ✅ |
-| M8 — Effets, retouche et automatisation | ✅ |
-| M9 — Rendu GPU, performance, accessibilité et finition | 🟡 en cours |
-| M10 — Portage macOS | ⬜ |
-| M11 — Intégration IA locale (facultative) | 🔵 ultérieur |
+| M1 — Complete interface (Flutter, local session) | ✅ |
+| M2 — Rust skeleton + FFI bridge | ✅ |
+| M3 — Document domain, tiles, compositing, undo | ✅ |
+| M4 — Core tools (selection, brush, crop) | ✅ |
+| M5 — Color and adjustments | ✅ |
+| M6 — I/O and persistence | ✅ |
+| M7 — Vector and text | ✅ |
+| M8 — Effects, retouching and automation | ✅ |
+| M9 — GPU rendering, performance, accessibility and polish | 🟡 in progress |
+| M10 — macOS port | ⬜ |
+| M11 — Local AI integration (optional) | 🔵 later |
 
-Focus actuels : finalisation des mesures Android, parité GPU/CPU stricte, accessibilité et
-portage macOS. La **compatibilité PSD** est partiellement livrée (import et export PSD avec
-rapport de conversion) ; voir [`psd_compatibility.md`](psd_compatibility.md) et
+Current focus: finalizing Android measurements, strict GPU/CPU parity, accessibility and
+the macOS port. **PSD compatibility** is partially delivered (PSD import/export with
+conversion report); see [`psd_compatibility.md`](psd_compatibility.md) and
 [`docs/adr/0036`](docs/adr/0036-format-natif-pixelity-et-convertisseur-psd.md).
 
 ### Architecture
 
-| Crate / module | Rôle |
+| Crate / module | Role |
 |---|---|
-| `core/pixelity-core` | Domaine pur : document, calques, tuiles, couleur/profils, réglages, historique, sélections, pinceau, recadrage, vecteur, texte, styles, effets |
-| `core/pixelity-app` | Cas d'usage, ports, session, archive et journal |
-| `core/pixelity-render-cpu` | Rendu CPU déterministe, rastérisation, polices OFL, goldens, benchmarks |
-| `core/pixelity-render-gpu` | Rendu temps réel `wgpu` et surface zéro-copie Android |
-| `core/pixelity-io` | Codecs PNG/JPEG/WebP/TIFF/HEIC, EXIF/ICC, `.pixelity`, PSD, SVG, WAL |
-| `core/pixelity-color` | Profils ICC, conversions `lcms2`, validation ΔE00 |
-| `core/pixelity-ffi` | Pont Flutter (seul crate exposé à Dart), contrat 0.7.0 |
-| `ui/` | Application Flutter (Android d'abord, macOS à venir) |
-| `website/` | Site vitrine statique et visuels Google Play |
-| `docs/` | Architecture, rapports de jalons, spécifications, ADR, benchmarks |
-| `tools/` | Outillage (parité, comparaison d'images, mesures Android, build APK) |
+| `core/pixelity-core` | Pure domain: document, layers, tiles, color/profiles, adjustments, history, selections, brush, crop, vector, text, styles, effects |
+| `core/pixelity-app` | Use cases, ports, session, archive and journal |
+| `core/pixelity-render-cpu` | Deterministic CPU rendering, rasterization, OFL fonts, goldens, benchmarks |
+| `core/pixelity-render-gpu` | Real-time `wgpu` rendering and Android zero-copy surface |
+| `core/pixelity-io` | PNG/JPEG/WebP/TIFF/HEIC codecs, EXIF/ICC, `.pixelity`, PSD, SVG, WAL |
+| `core/pixelity-color` | ICC profiles, `lcms2` conversions, ΔE00 validation |
+| `core/pixelity-ffi` | Flutter bridge (only crate exposed to Dart), contract 0.7.0 |
+| `ui/` | Flutter application (Android first, macOS coming) |
+| `website/` | Static showcase site and Google Play assets |
+| `docs/` | Architecture, milestone reports, specifications, ADRs, benchmarks |
+| `tools/` | Tooling (parity, image comparison, Android measurements, APK builds) |
 
 ```
-core/                Workspace Rust (cœur hexagonal)
-  pixelity-core/       Domaine pur
-  pixelity-app/        Cas d'usage + ports
-  pixelity-render-cpu/ Rendu CPU déterministe
-  pixelity-render-gpu/ Rendu GPU wgpu
-  pixelity-io/         Codecs et persistance
-  pixelity-color/      Gestion couleur ICC
-  pixelity-ffi/        Pont Flutter
-  pixelity-bench/      Mesures de latence
-ui/                  Application Flutter
+core/                Rust workspace (hexagonal core)
+  pixelity-core/       Pure domain
+  pixelity-app/        Use cases + ports
+  pixelity-render-cpu/ Deterministic CPU rendering
+  pixelity-render-gpu/ wgpu GPU rendering
+  pixelity-io/         Codecs and persistence
+  pixelity-color/      ICC color management
+  pixelity-ffi/        Flutter bridge
+  pixelity-bench/      Latency measurements
+ui/                  Flutter application
   lib/                 core · features · ui
-  lib/src/rust/        Bindings Dart générés par flutter_rust_bridge
-  rust_builder/        Intégration Gradle (cargokit) de la crate FFI
-  android/             Projet Android (NDK, SAF + FileProvider, surface zéro-copie)
-docs/                Documentation technique
-website/             Site vitrine statique
-tools/               Outillage
+  lib/src/rust/        Dart bindings generated by flutter_rust_bridge
+  rust_builder/        Gradle integration (cargokit) for the FFI crate
+  android/             Android project (NDK, SAF + FileProvider, zero-copy surface)
+docs/                Technical documentation
+website/             Static showcase site
+tools/               Tooling
 ```
 
 ### Documentation
 
-Index complet : [`docs/README.md`](docs/README.md).
+Full index: [`docs/README.md`](docs/README.md).
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — architecture hexagonale, crates, FFI, rendu, persistance
-- [`docs/FEATURES.md`](docs/FEATURES.md) — inventaire fonctionnel priorisé
-- [`docs/PARITY.md`](docs/PARITY.md) — tableau de bord de la parité fonctionnelle (généré)
-- [`docs/GPU.md`](docs/GPU.md) — spécification du backend GPU et du transport zéro-copie
-- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — budgets, mesures hôte et campagne Android
-- [`docs/ANDROID.md`](docs/ANDROID.md) — build, signature et intégration Android
-- [`docs/M9.md`](docs/M9.md) — état du jalon M9 (GPU, performance, finition)
-- [`docs/adr/`](docs/adr/README.md) — décisions d'architecture
-- [`docs/benchmarks/`](docs/benchmarks/) — rapports de mesures (M3, M4, M5, M6, M8, M9, Fold 8, PSD)
-- [`docs/analysis/specs/`](docs/analysis/specs/) — spécifications fonctionnelles détaillées
-- [`tools/README.md`](tools/README.md) — outillage de parité et de comparaison
-- [`core/README.md`](core/README.md) — cœur Rust : rôle des crates et commandes
-- [`ui/README.md`](ui/README.md) — application Flutter
-- [`website/README.md`](website/README.md) — site vitrine et visuels Play Store
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — hexagonal architecture, crates, FFI, rendering, persistence
+- [`docs/FEATURES.md`](docs/FEATURES.md) — prioritized feature inventory
+- [`docs/PARITY.md`](docs/PARITY.md) — functional parity dashboard (generated)
+- [`docs/GPU.md`](docs/GPU.md) — GPU backend and zero-copy transport specification
+- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — budgets, host measurements and Android campaign
+- [`docs/ANDROID.md`](docs/ANDROID.md) — Android build, signing and integration
+- [`docs/M9.md`](docs/M9.md) — M9 milestone status (GPU, performance, polish)
+- [`docs/adr/`](docs/adr/README.md) — architecture decisions
+- [`docs/benchmarks/`](docs/benchmarks/) — measurement reports (M3, M4, M5, M6, M8, M9, Fold 8, PSD)
+- [`docs/analysis/specs/`](docs/analysis/specs/) — detailed functional specifications
+- [`tools/README.md`](tools/README.md) — parity and comparison tooling
+- [`core/README.md`](core/README.md) — Rust core: crate roles and commands
+- [`ui/README.md`](ui/README.md) — Flutter application
+- [`website/README.md`](website/README.md) — showcase site and Play Store assets
 
-### Construire depuis les sources
+### Building from source
 
-Prérequis : Rust stable récent, Flutter stable, Android SDK/NDK, `cargo-ndk`,
-`flutter_rust_bridge_codegen`, un appareil Android ou un émulateur API 31+.
+Prerequisites: recent stable Rust, stable Flutter, Android SDK/NDK, `cargo-ndk`,
+`flutter_rust_bridge_codegen`, an Android device or API 31+ emulator.
 
 ```bash
-# APK Android signés (arm64, armv7, x86_64) dans dist/
+# Signed Android APKs (arm64, armv7, x86_64) in dist/
 ./tools/build_apk.sh --split-per-abi
 
-# Bundle Play Store (.aab)
+# Play Store bundle (.aab)
 ./tools/build_apk.sh --appbundle
 ```
 
-Signature, keystore, vérification et installation : [`docs/ANDROID.md`](docs/ANDROID.md).
-Sans `ui/android/key.properties`, le build retombe sur la clé de debug. Les APK, le bundle et
-leurs empreintes sont déposés dans `dist/` (non versionné).
+Signing, keystore, verification and installation: [`docs/ANDROID.md`](docs/ANDROID.md).
+Without `ui/android/key.properties`, the build falls back to debug signing. APKs, bundle
+and checksums are written to `dist/` (not tracked).
 
 ```bash
-# Vérifications Rust + Flutter + FFI
+# Rust + Flutter + FFI checks
 ./tools/check.sh
 
-# Tests de l'outillage (Node.js)
+# Tooling tests (Node.js)
 node --test tools/gen_parity.test.mjs tools/compare/*.test.mjs
 ```
 
-Les captures d'écran sont générées par le code de l'application
+Screenshots are generated by the application's code
 (`PIXELITY_SCREENSHOTS=1 flutter test --update-goldens test/screenshots_test.dart`).
