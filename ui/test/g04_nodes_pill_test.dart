@@ -252,15 +252,44 @@ void main() {
       selectedNodeRef.value = const NodeRef(0, 1);
       await tester.pump();
       expect(tester.widget<PillButton>(find.byKey(roundKey)).onTap, isNotNull);
-      await _tapControl(tester, roundKey);
-
-      final nodes = session.layers
+      final windowKey = const ValueKey('corner-radius-window');
+      final fieldKey = const ValueKey('corner-radius-field');
+      final applyKey = const ValueKey('corner-radius-apply');
+      final cancelKey = const ValueKey('corner-radius-cancel');
+      List<PathNodeData> nodesAt() => session.layers
           .firstWhere((l) => l.id == layerId)
           .vector!
           .path
           .subpaths
           .single
           .nodes;
+
+      // Le bouton ouvre une fenêtre flottante avec le rayon par défaut (25 %).
+      await _tapControl(tester, roundKey);
+      expect(find.byKey(windowKey), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byKey(fieldKey)).controller!.text,
+        '7.5',
+      );
+      expect(nodesAt(), hasLength(3));
+      // Saisie invalide : bouton Appliquer désactivé.
+      await tester.enterText(find.byKey(fieldKey), 'abc');
+      await tester.pump();
+      expect(find.byKey(const ValueKey('corner-radius-error')), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byKey(applyKey)).onPressed,
+        isNull,
+      );
+      await tester.tap(find.byKey(cancelKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(windowKey), findsNothing);
+      expect(nodesAt(), hasLength(3));
+
+      // Application du rayon par défaut : deux nœuds tangents.
+      await _tapControl(tester, roundKey);
+      await tester.tap(find.byKey(applyKey));
+      await tester.pumpAndSettle();
+      var nodes = nodesAt();
       expect(nodes, hasLength(4));
       expect(nodes[1].point.x, closeTo(42.5, 1e-6));
       expect(nodes[1].point.y, closeTo(20, 1e-6));
@@ -271,6 +300,43 @@ void main() {
       expect(nodes[2].inHandle, isNotNull);
       expect(nodes[2].outHandle, isNull);
       expect(session.history.last.label, 'Arrondir le coin — Tracé');
+
+      // Réouverture sur le même nœud tangent : le rayon courant est
+      // proposé et peut être ajusté.
+      expect(tester.widget<PillButton>(find.byKey(roundKey)).onTap, isNotNull);
+      await _tapControl(tester, roundKey);
+      expect(find.byKey(windowKey), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byKey(fieldKey)).controller!.text,
+        '7.5',
+      );
+      await tester.enterText(find.byKey(fieldKey), '12');
+      await tester.tap(find.byKey(applyKey));
+      await tester.pumpAndSettle();
+      nodes = nodesAt();
+      expect(nodes, hasLength(4));
+      expect(nodes[1].point.x, closeTo(38, 1e-5));
+      expect(nodes[1].point.y, closeTo(20, 1e-5));
+      expect(nodes[2].point.x, closeTo(50, 1e-5));
+      expect(nodes[2].point.y, closeTo(32, 1e-5));
+      final handle12 = 12 * 0.5522848;
+      expect(nodes[1].outHandle!.x, closeTo(handle12, 1e-4));
+      expect(nodes[2].inHandle!.y, closeTo(-handle12, 1e-4));
+
+      // Un rayon de 0 restaure le coin angulaire d'origine.
+      await _tapControl(tester, roundKey);
+      await tester.enterText(find.byKey(fieldKey), '0');
+      await tester.tap(find.byKey(applyKey));
+      await tester.pumpAndSettle();
+      nodes = nodesAt();
+      expect(nodes, hasLength(3));
+      expect(nodes[1].point.x, closeTo(50, 1e-5));
+      expect(nodes[1].point.y, closeTo(20, 1e-5));
+      expect(nodes[1].inHandle, isNull);
+      expect(nodes[1].outHandle, isNull);
+      expect(selectedNodeRef.value, const NodeRef(0, 1));
+      // Le coin redevient éligible pour un nouvel arrondi.
+      expect(tester.widget<PillButton>(find.byKey(roundKey)).onTap, isNotNull);
     });
 
     testWidgets(
@@ -309,7 +375,7 @@ void main() {
     );
 
     testWidgets(
-      'ouvre une pilule X/Y pour positionner précisément le nœud sélectionné',
+      'ouvre une fenêtre flottante X/Y pour positionner précisément le nœud sélectionné',
       (tester) async {
         _useSurface(tester, const Size(1600, 600));
         final session = _RecordingSession();
@@ -339,13 +405,25 @@ void main() {
 
         await _pumpBottomNodesControls(tester, session);
         final buttonKey = const ValueKey('vector-node-position');
-        final popupKey = const ValueKey('bottom-pill-node-position');
+        final windowKey = const ValueKey('node-position-window');
+        final cardKey = const ValueKey('node-position-card');
         final xKey = const ValueKey('node-position-x');
         final yKey = const ValueKey('node-position-y');
+        final applyKey = const ValueKey('node-position-apply');
+        final cancelKey = const ValueKey('node-position-cancel');
+        final closeKey = const ValueKey('node-position-close');
+        final errorKey = const ValueKey('node-position-error');
+        PathNodeData nodeAt(int index) => session.layers
+            .firstWhere((l) => l.id == layerId)
+            .vector!
+            .path
+            .subpaths
+            .single
+            .nodes[index];
 
-        // Sans sélection, le bouton est inactif et aucune pilule n'est ouverte.
+        // Sans sélection, le bouton est inactif et aucune fenêtre n'est ouverte.
         expect(tester.widget<PillButton>(find.byKey(buttonKey)).onTap, isNull);
-        expect(find.byKey(popupKey), findsNothing);
+        expect(find.byKey(windowKey), findsNothing);
 
         selectedNodeRef.value = const NodeRef(0, 1);
         await tester.pump();
@@ -355,7 +433,8 @@ void main() {
         );
         await _tapControl(tester, buttonKey);
 
-        expect(find.byKey(popupKey), findsOneWidget);
+        expect(find.byKey(windowKey), findsOneWidget);
+        expect(find.byKey(cardKey), findsOneWidget);
         expect(find.byType(TextField), findsNWidgets(2));
         expect(
           tester.widget<TextField>(find.byKey(xKey)).controller!.text,
@@ -365,18 +444,36 @@ void main() {
           tester.widget<TextField>(find.byKey(yKey)).controller!.text,
           '20',
         );
+        expect(tester.widget<PillButton>(find.byKey(buttonKey)).active, isTrue);
+
+        // Saisie invalide : message d'erreur et bouton Appliquer désactivé.
+        await tester.enterText(find.byKey(xKey), 'abc');
+        await tester.pump();
+        expect(find.byKey(errorKey), findsOneWidget);
+        expect(
+          tester.widget<FilledButton>(find.byKey(applyKey)).onPressed,
+          isNull,
+        );
+
+        // Annuler ferme la fenêtre sans modifier le nœud.
+        await tester.tap(find.byKey(cancelKey));
+        await tester.pumpAndSettle();
+        expect(find.byKey(windowKey), findsNothing);
+        expect(nodeAt(1).point.x, closeTo(50, 1e-6));
+        expect(nodeAt(1).point.y, closeTo(20, 1e-6));
+        expect(
+          tester.widget<PillButton>(find.byKey(buttonKey)).active,
+          isFalse,
+        );
 
         // Saisie d'un X décimal avec virgule puis validation.
+        await _tapControl(tester, buttonKey);
         await tester.enterText(find.byKey(xKey), '75,5');
-        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(find.byKey(errorKey), findsNothing);
+        await tester.tap(find.byKey(applyKey));
         await tester.pumpAndSettle();
-        PathNodeData nodeAt(int index) => session.layers
-            .firstWhere((l) => l.id == layerId)
-            .vector!
-            .path
-            .subpaths
-            .single
-            .nodes[index];
+        expect(find.byKey(windowKey), findsNothing);
         expect(nodeAt(1).point.x, closeTo(75.5, 1e-6));
         expect(nodeAt(1).point.y, closeTo(20, 1e-6));
         // Les poignées et l'état lisse sont conservés.
@@ -384,48 +481,22 @@ void main() {
         expect(nodeAt(1).smooth, isTrue);
         expect(session.history.last.label, 'Déplacer le nœud — Tracé');
 
-        // Saisie de l'ordonnée puis validation : position exacte.
+        // Saisie de l'ordonnée puis validation clavier (Entrée).
+        await _tapControl(tester, buttonKey);
         await tester.enterText(find.byKey(yKey), '-12.25');
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
+        expect(find.byKey(windowKey), findsNothing);
         expect(nodeAt(1).point.x, closeTo(75.5, 1e-6));
         expect(nodeAt(1).point.y, closeTo(-12.25, 1e-6));
 
-        // Saisie invalide : le champ revient à la position courante.
-        await tester.enterText(find.byKey(yKey), 'abc');
-        await tester.testTextInput.receiveAction(TextInputAction.done);
+        // La croix de fermeture abandonne la saisie en cours.
+        await _tapControl(tester, buttonKey);
+        await tester.enterText(find.byKey(xKey), '999');
+        await tester.tap(find.byKey(closeKey));
         await tester.pumpAndSettle();
-        expect(nodeAt(1).point.y, closeTo(-12.25, 1e-6));
-        expect(
-          tester.widget<TextField>(find.byKey(yKey)).controller!.text,
-          '-12.25',
-        );
-
-        // Un changement de sélection met la pilule à jour.
-        selectedNodeRef.value = const NodeRef(0, 2);
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<TextField>(find.byKey(xKey)).controller!.text,
-          '50',
-        );
-        expect(
-          tester.widget<TextField>(find.byKey(yKey)).controller!.text,
-          '50',
-        );
-
-        // Une saisie non validée est appliquée à la fermeture par appui
-        // hors de la pilule.
-        await tester.enterText(find.byKey(xKey), '60');
-        await tester.pump();
-        await tester.tapAt(const Offset(10, 10));
-        await tester.pumpAndSettle();
-        expect(nodeAt(2).point.x, closeTo(60, 1e-6));
-        expect(nodeAt(2).point.y, closeTo(50, 1e-6));
-        expect(find.byKey(popupKey), findsNothing);
-        expect(
-          tester.widget<PillButton>(find.byKey(buttonKey)).active,
-          isFalse,
-        );
+        expect(find.byKey(windowKey), findsNothing);
+        expect(nodeAt(1).point.x, closeTo(75.5, 1e-6));
       },
     );
 

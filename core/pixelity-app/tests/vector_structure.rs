@@ -589,6 +589,54 @@ fn arrondir_un_coin_droit_remplace_un_noeud_par_deux_noeuds_tangents() {
         "Arrondir le coin — Tracé"
     );
 
+    // Ajustement du même congé depuis l'un des nœuds tangents.
+    state
+        .apply(SessionCommand::RoundNodeCorner {
+            layer_id: id.clone(),
+            subpath: 0,
+            node: 1,
+            radius: 8.0,
+        })
+        .expect("rayon ajusté");
+    let adjusted = state
+        .snapshot()
+        .layers
+        .into_iter()
+        .find(|l| l.id == id)
+        .unwrap()
+        .vector
+        .unwrap()
+        .path
+        .subpaths[0]
+        .nodes
+        .clone();
+    assert_eq!(adjusted.len(), 4);
+    assert_eq!(adjusted[1].point, Vec2::new(22.0, 10.0));
+    assert_eq!(adjusted[2].point, Vec2::new(30.0, 18.0));
+    // Rayon nul : retour au coin angulaire, même nombre de nœuds qu'avant.
+    state
+        .apply(SessionCommand::RoundNodeCorner {
+            layer_id: id.clone(),
+            subpath: 0,
+            node: 2,
+            radius: 0.0,
+        })
+        .expect("retour au coin");
+    let restored = state
+        .snapshot()
+        .layers
+        .into_iter()
+        .find(|l| l.id == id)
+        .unwrap()
+        .vector
+        .unwrap()
+        .path
+        .subpaths[0]
+        .nodes
+        .clone();
+    assert_eq!(restored.len(), 3);
+    assert_eq!(restored[1].point, Vec2::new(30.0, 10.0));
+
     let error = state
         .apply(SessionCommand::RoundNodeCorner {
             layer_id: id,

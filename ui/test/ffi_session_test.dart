@@ -2435,6 +2435,40 @@ void main() {
         expect(nodes[2].inHandle, isNotNull);
         expect(nodes[2].outHandle, isNull);
         expect(session.history.last.label, 'Arrondir le coin — Tracé');
+
+        // Ajustement du rayon sur le même congé (nœud tangent sélectionné).
+        session.roundNodeCorner(id, 0, 1, 8);
+        await session.flush();
+        expect(session.lastError, isNull);
+        var adjusted = session.layers
+            .firstWhere((l) => l.id == id)
+            .vector!
+            .path
+            .subpaths
+            .single
+            .nodes;
+        expect(adjusted.length, 4);
+        expect(adjusted[1].point.x, closeTo(22, 0.01));
+        expect(adjusted[1].point.y, closeTo(10, 0.01));
+        expect(adjusted[2].point.x, closeTo(30, 0.01));
+        expect(adjusted[2].point.y, closeTo(18, 0.01));
+
+        // Rayon nul : retour au coin net d'origine.
+        session.roundNodeCorner(id, 0, 2, 0);
+        await session.flush();
+        expect(session.lastError, isNull);
+        adjusted = session.layers
+            .firstWhere((l) => l.id == id)
+            .vector!
+            .path
+            .subpaths
+            .single
+            .nodes;
+        expect(adjusted.length, 3);
+        expect(adjusted[1].point.x, closeTo(30, 0.01));
+        expect(adjusted[1].point.y, closeTo(10, 0.01));
+        expect(adjusted[1].inHandle, isNull);
+        expect(adjusted[1].outHandle, isNull);
       },
     );
 

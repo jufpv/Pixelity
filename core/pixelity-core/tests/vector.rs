@@ -695,6 +695,41 @@ fn edition_de_noeuds_et_poignees() {
         Vec2::new(50.0, 0.0),
         1e-5,
     );
+    // Un coin déjà arrondi peut être ajusté en place depuis l'un ou l'autre
+    // des deux nœuds tangents, borné comme au premier arrondi.
+    let mut adjustable = shape_path(ShapeKind::Rectangle, Rect::new(0, 0, 100, 100));
+    assert!(adjustable.set_corner_radius(0, 1, 20.0));
+    assert_eq!(adjustable.subpaths[0].nodes.len(), 5);
+    assert!(adjustable.adjust_rounded_corner(0, 2, 30.0));
+    let nodes = &adjustable.subpaths[0].nodes;
+    assert_eq!(nodes.len(), 5);
+    assert_close(nodes[1].point, Vec2::new(70.0, 0.0), 1e-5);
+    assert_close(nodes[2].point, Vec2::new(100.0, 30.0), 1e-5);
+    let handle30 = 30.0 * 0.552_284_8;
+    assert_close(nodes[1].out_handle.unwrap(), Vec2::new(handle30, 0.0), 1e-4);
+    assert_close(nodes[2].in_handle.unwrap(), Vec2::new(0.0, -handle30), 1e-4);
+    // Rayon démesuré borné à la moitié des segments ; rayon nul restaure le
+    // coin angulaire d'origine.
+    assert!(adjustable.set_corner_radius(0, 1, 10_000.0));
+    assert_eq!(adjustable.subpaths[0].nodes.len(), 5);
+    assert_close(
+        adjustable.subpaths[0].nodes[1].point,
+        Vec2::new(50.0, 0.0),
+        1e-5,
+    );
+    assert_close(
+        adjustable.subpaths[0].nodes[2].point,
+        Vec2::new(100.0, 50.0),
+        1e-5,
+    );
+    assert!(adjustable.set_corner_radius(0, 2, 0.0));
+    let nodes = &adjustable.subpaths[0].nodes;
+    assert_eq!(nodes.len(), 4);
+    assert_close(nodes[1].point, Vec2::new(100.0, 0.0), 1e-5);
+    assert!(nodes[1].in_handle.is_none() && nodes[1].out_handle.is_none());
+    assert!(!adjustable.adjust_rounded_corner(0, 1, 10.0));
+    assert!(!adjustable.adjust_rounded_corner(0, 1, f32::NAN));
+
     // Refus sans mutation sur extrémité ouverte, courbe ou segment dégénéré.
     let mut open = manual_path(vec![Subpath {
         nodes: vec![

@@ -194,8 +194,137 @@ ui.Path buildVectorPath(VectorData data) {
   return path;
 }
 
-({String layerId, int subpath, int node, double radius})?
-_roundableSelectedCorner(PixelitySession session) {
+bool _validNodeHandle(VectorPointData? handle) =>
+    handle != null &&
+    handle.x.isFinite &&
+    handle.y.isFinite &&
+    (handle.x != 0 || handle.y != 0);
+
+({int startIndex, double radius, double maxRadius})? _roundedPairInfoAt(
+  SubpathData sp,
+  int startIndex,
+) {
+  final len = sp.nodes.length;
+  if (len < 3 || startIndex < 0 || startIndex + 1 >= len) return null;
+  final endIndex = startIndex + 1;
+  final prevIndex = startIndex > 0
+      ? startIndex - 1
+      : (sp.closed ? len - 1 : -1);
+  final nextIndex = endIndex + 1 < len ? endIndex + 1 : (sp.closed ? 0 : -1);
+  if (prevIndex < 0 ||
+      nextIndex < 0 ||
+      prevIndex == endIndex ||
+      nextIndex == startIndex ||
+      prevIndex == nextIndex) {
+    return null;
+  }
+  final start = sp.nodes[startIndex];
+  final end = sp.nodes[endIndex];
+  final prev = sp.nodes[prevIndex];
+  final next = sp.nodes[nextIndex];
+  if (start.smooth ||
+      end.smooth ||
+      _validNodeHandle(start.inHandle) ||
+      _validNodeHandle(end.outHandle) ||
+      _validNodeHandle(prev.outHandle) ||
+      _validNodeHandle(next.inHandle)) {
+    return null;
+  }
+  final out = start.outHandle;
+  final inn = end.inHandle;
+  if (out == null || !_validNodeHandle(out)) return null;
+  if (inn == null || !_validNodeHandle(inn)) return null;
+  final outLen = math.sqrt(out.x * out.x + out.y * out.y);
+  final inLen = math.sqrt(inn.x * inn.x + inn.y * inn.y);
+  final d1x = out.x / outLen;
+  final d1y = out.y / outLen;
+  final d2x = inn.x / inLen;
+  final d2y = inn.y / inLen;
+  final rhsX = end.point.x - start.point.x;
+  final rhsY = end.point.y - start.point.y;
+  final det = -d1x * d2y + d2x * d1y;
+  if (!det.isFinite || det.abs() <= 1e-4) return null;
+  final t = (-rhsX * d2y + d2x * rhsY) / det;
+  final s = (d1x * rhsY - d1y * rhsX) / det;
+  if (!t.isFinite || !s.isFinite || t <= 1e-6 || s <= 1e-6) return null;
+  final tolerance = 0.01 * math.max(1.0, math.max(t.abs(), s.abs()));
+  if ((t - s).abs() > tolerance) return null;
+  final cornerX = start.point.x + d1x * t;
+  final cornerY = start.point.y + d1y * t;
+  if (!cornerX.isFinite || !cornerY.isFinite) return null;
+  final ux = prev.point.x - cornerX;
+  final uy = prev.point.y - cornerY;
+  final vx = next.point.x - cornerX;
+  final vy = next.point.y - cornerY;
+  final uLen = math.sqrt(ux * ux + uy * uy);
+  final vLen = math.sqrt(vx * vx + vy * vy);
+  if (!uLen.isFinite || !vLen.isFinite || uLen <= 1e-6 || vLen <= 1e-6) {
+    return null;
+  }
+  final uxNorm = ux / uLen;
+  final uyNorm = uy / uLen;
+  final vxNorm = vx / vLen;
+  final vyNorm = vy / vLen;
+  final startVx = start.point.x - cornerX;
+  final startVy = start.point.y - cornerY;
+  final endVx = end.point.x - cornerX;
+  final endVy = end.point.y - cornerY;
+  final startLen = math.sqrt(startVx * startVx + startVy * startVy);
+  final endLen = math.sqrt(endVx * endVx + endVy * endVy);
+  if (startLen <= 1e-6 || endLen <= 1e-6) return null;
+  final startDirDiff = math.sqrt(
+    math.pow(startVx / startLen - uxNorm, 2) +
+        math.pow(startVy / startLen - uyNorm, 2),
+  );
+  final endDirDiff = math.sqrt(
+    math.pow(endVx / endLen - vxNorm, 2) + math.pow(endVy / endLen - vyNorm, 2),
+  );
+  final handleDir1 = math.sqrt(
+    math.pow(d1x + uxNorm, 2) + math.pow(d1y + uyNorm, 2),
+  );
+  final handleDir2 = math.sqrt(
+    math.pow(d2x + vxNorm, 2) + math.pow(d2y + vyNorm, 2),
+  );
+  if (startDirDiff > 0.02 ||
+      endDirDiff > 0.02 ||
+      handleDir1 > 0.02 ||
+      handleDir2 > 0.02) {
+    return null;
+  }
+  final cosTheta = (uxNorm * vxNorm + uyNorm * vyNorm).clamp(-1.0, 1.0);
+  final sinTheta = math.sqrt(math.max(0.0, 1.0 - cosTheta * cosTheta));
+  if (sinTheta < 0.05) return null;
+  final tanHalf = sinTheta / math.max(1.0 + cosTheta, 1e-6);
+  if (!tanHalf.isFinite || tanHalf <= 1e-6) return null;
+  final tangent = 0.5 * (startLen + endLen);
+  final radius = tangent * tanHalf;
+  final theta = math.atan2(sinTheta, cosTheta).clamp(0.0, math.pi);
+  final handleLen = (4.0 / 3.0) * math.tan(theta / 4.0) * radius;
+  final handleTolerance = 0.02 * math.max(handleLen, 1.0) + 1e-6;
+  if ((outLen - handleLen).abs() > handleTolerance ||
+      (inLen - handleLen).abs() > handleTolerance) {
+    return null;
+  }
+  final maxRadius = 0.5 * math.min(uLen, vLen) * tanHalf;
+  if (!radius.isFinite || !maxRadius.isFinite || maxRadius <= 1e-6) {
+    return null;
+  }
+  return (startIndex: startIndex, radius: radius, maxRadius: maxRadius);
+}
+
+/// Informations de rayon du nœud sélectionné : coin angulaire éligible
+/// (`isRounded = false`, rayon par défaut) ou nœud d'un arrondi existant
+/// (`isRounded = true`, rayon courant ajustable).
+({
+  String layerId,
+  int subpath,
+  int node,
+  int pairStart,
+  bool isRounded,
+  double radius,
+  double maxRadius,
+})?
+selectedCornerRadiusInfo(PixelitySession session) {
   final layer = session.selectedLayer;
   if (layer == null || layer.kind != LayerKind.vector) return null;
   final data = layer.vector;
@@ -209,6 +338,22 @@ _roundableSelectedCorner(PixelitySession session) {
   final sp = subpaths[ref.subpathIndex];
   final len = sp.nodes.length;
   if (len < 3 || ref.nodeIndex < 0 || ref.nodeIndex >= len) return null;
+
+  final rounded =
+      _roundedPairInfoAt(sp, ref.nodeIndex) ??
+      (ref.nodeIndex > 0 ? _roundedPairInfoAt(sp, ref.nodeIndex - 1) : null);
+  if (rounded != null) {
+    return (
+      layerId: layer.id,
+      subpath: ref.subpathIndex,
+      node: rounded.startIndex,
+      pairStart: rounded.startIndex,
+      isRounded: true,
+      radius: rounded.radius,
+      maxRadius: rounded.maxRadius,
+    );
+  }
+
   final prevIndex = ref.nodeIndex > 0
       ? ref.nodeIndex - 1
       : (sp.closed ? len - 1 : -1);
@@ -216,19 +361,14 @@ _roundableSelectedCorner(PixelitySession session) {
       ? ref.nodeIndex + 1
       : (sp.closed ? 0 : -1);
   if (prevIndex < 0 || nextIndex < 0 || prevIndex == nextIndex) return null;
-  bool validHandle(VectorPointData? handle) =>
-      handle != null &&
-      handle.x.isFinite &&
-      handle.y.isFinite &&
-      (handle.x != 0 || handle.y != 0);
   final corner = sp.nodes[ref.nodeIndex];
   final prev = sp.nodes[prevIndex];
   final next = sp.nodes[nextIndex];
   if (corner.smooth ||
-      validHandle(corner.inHandle) ||
-      validHandle(corner.outHandle) ||
-      validHandle(prev.outHandle) ||
-      validHandle(next.inHandle)) {
+      _validNodeHandle(corner.inHandle) ||
+      _validNodeHandle(corner.outHandle) ||
+      _validNodeHandle(prev.outHandle) ||
+      _validNodeHandle(next.inHandle)) {
     return null;
   }
   final ux = prev.point.x - corner.point.x;
@@ -247,22 +387,30 @@ _roundableSelectedCorner(PixelitySession session) {
   final cosTheta = (uxNorm * vxNorm + uyNorm * vyNorm).clamp(-1.0, 1.0);
   final sinTheta = math.sqrt(math.max(0.0, 1.0 - cosTheta * cosTheta));
   if (sinTheta < 0.05) return null;
+  final tanHalf = sinTheta / math.max(1.0 + cosTheta, 1e-6);
+  if (!tanHalf.isFinite || tanHalf <= 1e-6) return null;
+  final maxRadius = 0.5 * math.min(uLen, vLen) * tanHalf;
+  final radius = math.min(math.min(uLen, vLen) * 0.25, maxRadius);
+  if (!radius.isFinite || !maxRadius.isFinite || radius <= 1e-6) return null;
   return (
     layerId: layer.id,
     subpath: ref.subpathIndex,
     node: ref.nodeIndex,
-    radius: math.min(uLen, vLen) * 0.25,
+    pairStart: ref.nodeIndex,
+    isRounded: false,
+    radius: radius,
+    maxRadius: maxRadius,
   );
 }
 
-/// Vrai si le nœud sélectionné peut être converti en coin arrondi.
+/// Vrai si le nœud sélectionné peut être arrondi ou est déjà arrondi.
 bool canRoundSelectedNode(PixelitySession session) =>
-    _roundableSelectedCorner(session) != null;
+    selectedCornerRadiusInfo(session) != null;
 
 /// Convertit le coin sélectionné en arrondi (deux nœuds tangents).
 bool roundSelectedNodeCorner(PixelitySession session) {
-  final corner = _roundableSelectedCorner(session);
-  if (corner == null) return false;
+  final corner = selectedCornerRadiusInfo(session);
+  if (corner == null || corner.isRounded) return false;
   session.roundNodeCorner(
     corner.layerId,
     corner.subpath,

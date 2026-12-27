@@ -123,25 +123,30 @@ splitting de Bézier et de contrainte des poignées sont notre conception.
      entrante et sortante sont supprimées (`None`), le nœud redevient un coin net.
    Chaque appui est une commande unique avec entrée d'historique (pas de geste continu).
 6 ter. **Position précise du nœud** : bouton **Position du nœud** (`open_with`, placé sous
-   **Changer le type de nœud** dans la colonne d'options) ouvrant une pilule voisine à deux
-   champs de texte **X** et **Y** en coordonnées document (converties en repère local du calque
-   via l'inverse de sa transformation, valeurs affichées arrondies à 2 décimales, virgule
-   acceptée). Une validation (Entrée, perte de focus ou fermeture de la pilule) applique une
-   commande unique `setNodePosition` ; une saisie invalide est annulée sans mutation. La
-   commande conserve l'état `smooth` et les poignées, ignore une position inchangée, refuse les
+   **Changer le type de nœud** dans la colonne d'options) ouvrant une **fenêtre flottante**
+   centrée, déplaçable et refermable à deux champs de texte **X** et **Y** en coordonnées
+   document (converties en repère local du calque via l'inverse de sa transformation, valeurs
+   affichées arrondies à 2 décimales, virgule acceptée). La fenêtre propose **Annuler** et
+   **Appliquer** (ou Entrée) ; une saisie invalide affiche un message et désactive
+   **Appliquer**. L'application appelle une commande unique `setNodePosition` ; la commande
+   conserve l'état `smooth` et les poignées, ignore une position inchangée, refuse les
    coordonnées non finies (`invalid_node_position`) et enregistre l'historique
    « Déplacer le nœud — <nom> » (icône `open_with`).
-6 bis. **Arrondi d'un coin droit (`corner radius`)** : action **Arrondir le coin** sur un nœud
-   angulaire sélectionné entouré de deux segments droits (nœud intérieur d'un tracé ouvert ou
-   n'importe quel coin d'un tracé fermé) :
-   - le rayon est borné pour que les points tangents restent au milieu de chaque segment
-     adjacent au maximum ; l'interface propose par défaut 25 % du plus petit segment adjacent ;
-   - le nœud de coin est **remplacé par deux nœuds tangents** (un sur chaque segment) portant
-     chacun une poignée de Bézier dirigée vers le coin ; pour un angle droit, les poignées
-     valent `κ × rayon` (`κ ≈ 0,5522848`) et reproduisent un quart de cercle ;
-   - l'opération échoue sans mutation si le nœud est une extrémité ouverte, déjà lissé, ou si
-     les segments adjacents ne sont pas droits ; l'historique enregistre
-     « Arrondir le coin — <nom> ».
+6 bis. **Arrondi d'un coin (`corner radius`)** : action **Arrondir le coin** sur un nœud
+   angulaire éligible (nœud intérieur d'un tracé ouvert ou n'importe quel coin d'un tracé fermé
+   dont les segments adjacents sont droits) ou sur l'un des deux nœuds tangents d'un arrondi
+   existant :
+   - le bouton ouvre une **fenêtre flottante** de réglage du rayon (curseur + champ numérique) ;
+     le rayon est borné pour que les points tangents restent au milieu de chaque segment
+     adjacent au maximum (`max` affiché) ; pour un coin neuf, la valeur initiale vaut 25 % du
+     plus petit segment adjacent ;
+   - **Appliquer** remplace le coin angulaire par **deux nœuds tangents** (un sur chaque segment)
+     portant chacun une poignée de Bézier dirigée vers le coin ; pour un angle droit, les
+     poignées valent `κ × rayon` (`κ ≈ 0,5522848`) et reproduisent un quart de cercle ;
+   - sur un arrondi existant, le rayon est ajusté en place sur la même paire de nœuds (borné de
+     la même façon) ; un rayon de 0 restaure le coin angulaire d'origine et redevient éligible ;
+   - l'opération échoue sans mutation si le nœud n'est ni un coin éligible ni un arrondi
+     reconnu ; l'historique enregistre « Arrondir le coin — <nom> ».
 7. **Insertion de nœud** : un double-tap sur un segment (ou action « Insérer un nœud » après
    sélection d'un segment) à la distance curviligne/paramétrique la plus proche calcule la
    position `(subpath, segment k, t ∈ [0,1])` par recherche de proximité sur le segment

@@ -540,8 +540,8 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Tourne un calque autour de son centre.
   Future<void> rotateLayer({required String id, required double degrees});
 
-  /// Convertit un coin droit en arrondi : le nœud est remplacé par deux
-  /// nœuds tangents portant les poignées de Bézier de l'arc.
+  /// Définit le rayon d'un coin arrondi : convertit un coin droit en deux
+  /// nœuds tangents ou ajuste un arrondi existant (rayon 0 : coin net).
   Future<void> roundNodeCorner({
     required String layerId,
     required int subpath,

@@ -6641,7 +6641,7 @@ impl SessionState {
         let changed = {
             let data = self.layers[index].vector.as_mut().expect("validé");
             Self::vector_data_for_node_edit(data);
-            data.path.round_corner(subpath, node, radius)
+            data.path.set_corner_radius(subpath, node, radius)
         };
         if !changed {
             return Err(Self::vector_error(

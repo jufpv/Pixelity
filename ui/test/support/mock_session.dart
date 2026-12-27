@@ -2687,6 +2687,175 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
     );
   }
 
+  ({
+    int startIndex,
+    int endIndex,
+    double cornerX,
+    double cornerY,
+    double ux,
+    double uy,
+    double vx,
+    double vy,
+    double radius,
+    double maxRadius,
+    double tanHalf,
+    double handleLen,
+  })?
+  _roundedCornerPair(SubpathData sp, int selectedNode) {
+    final len = sp.nodes.length;
+    if (len < 3) return null;
+    bool validHandle(VectorPointData? handle) =>
+        handle != null &&
+        handle.x.isFinite &&
+        handle.y.isFinite &&
+        (handle.x != 0 || handle.y != 0);
+    ({
+      int startIndex,
+      int endIndex,
+      double cornerX,
+      double cornerY,
+      double ux,
+      double uy,
+      double vx,
+      double vy,
+      double radius,
+      double maxRadius,
+      double tanHalf,
+      double handleLen,
+    })?
+    at(int startIndex) {
+      if (startIndex < 0 || startIndex + 1 >= len) return null;
+      final endIndex = startIndex + 1;
+      final prevIndex = startIndex > 0
+          ? startIndex - 1
+          : (sp.closed ? len - 1 : -1);
+      final nextIndex = endIndex + 1 < len
+          ? endIndex + 1
+          : (sp.closed ? 0 : -1);
+      if (prevIndex < 0 ||
+          nextIndex < 0 ||
+          prevIndex == endIndex ||
+          nextIndex == startIndex ||
+          prevIndex == nextIndex) {
+        return null;
+      }
+      final start = sp.nodes[startIndex];
+      final end = sp.nodes[endIndex];
+      final prev = sp.nodes[prevIndex];
+      final next = sp.nodes[nextIndex];
+      if (start.smooth ||
+          end.smooth ||
+          validHandle(start.inHandle) ||
+          validHandle(end.outHandle) ||
+          validHandle(prev.outHandle) ||
+          validHandle(next.inHandle)) {
+        return null;
+      }
+      final out = start.outHandle;
+      final inn = end.inHandle;
+      if (out == null ||
+          !validHandle(out) ||
+          inn == null ||
+          !validHandle(inn)) {
+        return null;
+      }
+      final outLen = math.sqrt(out.x * out.x + out.y * out.y);
+      final inLen = math.sqrt(inn.x * inn.x + inn.y * inn.y);
+      final d1x = out.x / outLen;
+      final d1y = out.y / outLen;
+      final d2x = inn.x / inLen;
+      final d2y = inn.y / inLen;
+      final rhsX = end.point.x - start.point.x;
+      final rhsY = end.point.y - start.point.y;
+      final det = -d1x * d2y + d2x * d1y;
+      if (!det.isFinite || det.abs() <= 1e-4) return null;
+      final t = (-rhsX * d2y + d2x * rhsY) / det;
+      final s = (d1x * rhsY - d1y * rhsX) / det;
+      if (!t.isFinite || !s.isFinite || t <= 1e-6 || s <= 1e-6) {
+        return null;
+      }
+      final tolerance = 0.01 * math.max(1.0, math.max(t.abs(), s.abs()));
+      if ((t - s).abs() > tolerance) return null;
+      final cornerX = start.point.x + d1x * t;
+      final cornerY = start.point.y + d1y * t;
+      if (!cornerX.isFinite || !cornerY.isFinite) return null;
+      final ux = prev.point.x - cornerX;
+      final uy = prev.point.y - cornerY;
+      final vx = next.point.x - cornerX;
+      final vy = next.point.y - cornerY;
+      final uLen = math.sqrt(ux * ux + uy * uy);
+      final vLen = math.sqrt(vx * vx + vy * vy);
+      if (!uLen.isFinite || !vLen.isFinite || uLen <= 1e-6 || vLen <= 1e-6) {
+        return null;
+      }
+      final uxNorm = ux / uLen;
+      final uyNorm = uy / uLen;
+      final vxNorm = vx / vLen;
+      final vyNorm = vy / vLen;
+      final startVx = start.point.x - cornerX;
+      final startVy = start.point.y - cornerY;
+      final endVx = end.point.x - cornerX;
+      final endVy = end.point.y - cornerY;
+      final startLen = math.sqrt(startVx * startVx + startVy * startVy);
+      final endLen = math.sqrt(endVx * endVx + endVy * endVy);
+      if (startLen <= 1e-6 || endLen <= 1e-6) return null;
+      final startDirDiff = math.sqrt(
+        math.pow(startVx / startLen - uxNorm, 2) +
+            math.pow(startVy / startLen - uyNorm, 2),
+      );
+      final endDirDiff = math.sqrt(
+        math.pow(endVx / endLen - vxNorm, 2) +
+            math.pow(endVy / endLen - vyNorm, 2),
+      );
+      final handleDir1 = math.sqrt(
+        math.pow(d1x + uxNorm, 2) + math.pow(d1y + uyNorm, 2),
+      );
+      final handleDir2 = math.sqrt(
+        math.pow(d2x + vxNorm, 2) + math.pow(d2y + vyNorm, 2),
+      );
+      if (startDirDiff > 0.02 ||
+          endDirDiff > 0.02 ||
+          handleDir1 > 0.02 ||
+          handleDir2 > 0.02) {
+        return null;
+      }
+      final cosTheta = (uxNorm * vxNorm + uyNorm * vyNorm).clamp(-1.0, 1.0);
+      final sinTheta = math.sqrt(math.max(0.0, 1.0 - cosTheta * cosTheta));
+      if (sinTheta < 0.05) return null;
+      final tanHalf = sinTheta / math.max(1.0 + cosTheta, 1e-6);
+      if (!tanHalf.isFinite || tanHalf <= 1e-6) return null;
+      final tangent = 0.5 * (startLen + endLen);
+      final radius = tangent * tanHalf;
+      final theta = math.atan2(sinTheta, cosTheta).clamp(0.0, math.pi);
+      final handleLen = (4.0 / 3.0) * math.tan(theta / 4.0) * radius;
+      final handleTolerance = 0.02 * math.max(handleLen, 1.0) + 1e-6;
+      if ((outLen - handleLen).abs() > handleTolerance ||
+          (inLen - handleLen).abs() > handleTolerance) {
+        return null;
+      }
+      final maxRadius = 0.5 * math.min(uLen, vLen) * tanHalf;
+      if (!radius.isFinite || !maxRadius.isFinite || maxRadius <= 1e-6) {
+        return null;
+      }
+      return (
+        startIndex: startIndex,
+        endIndex: endIndex,
+        cornerX: cornerX,
+        cornerY: cornerY,
+        ux: uxNorm,
+        uy: uyNorm,
+        vx: vxNorm,
+        vy: vyNorm,
+        radius: radius,
+        maxRadius: maxRadius,
+        tanHalf: tanHalf,
+        handleLen: handleLen,
+      );
+    }
+
+    return at(selectedNode) ?? (selectedNode > 0 ? at(selectedNode - 1) : null);
+  }
+
   @override
   void roundNodeCorner(String layerId, int subpath, int node, double radius) {
     final layer = _layer(layerId);
@@ -2695,7 +2864,7 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
         layer.kind != LayerKind.vector ||
         raw == null ||
         !radius.isFinite ||
-        radius <= 0) {
+        radius < 0) {
       return;
     }
     final data = _materialized(raw);
@@ -2704,6 +2873,60 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
     final sp = subpaths[subpath];
     final len = sp.nodes.length;
     if (len < 3 || node < 0 || node >= len) return;
+    final pair = _roundedCornerPair(sp, node);
+    if (pair != null) {
+      final effective = math.min(radius, pair.maxRadius);
+      final List<PathNodeData> updatedNodes;
+      if (effective <= 1e-6) {
+        updatedNodes = <PathNodeData>[
+          ...sp.nodes.sublist(0, pair.startIndex),
+          PathNodeData(point: VectorPointData(pair.cornerX, pair.cornerY)),
+          ...sp.nodes.sublist(pair.endIndex + 1),
+        ];
+      } else {
+        final tangent = effective / pair.tanHalf;
+        final handleLen =
+            pair.handleLen * (effective / math.max(pair.radius, 1e-6));
+        updatedNodes = List<PathNodeData>.of(sp.nodes);
+        updatedNodes[pair.startIndex] = PathNodeData(
+          point: VectorPointData(
+            pair.cornerX + pair.ux * tangent,
+            pair.cornerY + pair.uy * tangent,
+          ),
+          outHandle: VectorPointData(
+            -pair.ux * handleLen,
+            -pair.uy * handleLen,
+          ),
+        );
+        updatedNodes[pair.endIndex] = PathNodeData(
+          point: VectorPointData(
+            pair.cornerX + pair.vx * tangent,
+            pair.cornerY + pair.vy * tangent,
+          ),
+          inHandle: VectorPointData(-pair.vx * handleLen, -pair.vy * handleLen),
+        );
+      }
+      final updatedSubpaths = List<SubpathData>.of(subpaths);
+      updatedSubpaths[subpath] = SubpathData(
+        nodes: updatedNodes,
+        closed: sp.closed,
+      );
+      _replaceVectorData(
+        layerId,
+        VectorData(
+          shape: null,
+          path: VectorPathData(updatedSubpaths),
+          fill: data.fill,
+          stroke: data.stroke,
+          fills: data.fills,
+          strokes: data.strokes,
+          fillRule: data.fillRule,
+        ),
+        label: 'Arrondir le coin — ${layer.name}',
+      );
+      return;
+    }
+    if (radius <= 0) return;
     final prevIndex = node > 0 ? node - 1 : (sp.closed ? len - 1 : -1);
     final nextIndex = node + 1 < len ? node + 1 : (sp.closed ? 0 : -1);
     if (prevIndex < 0 || nextIndex < 0 || prevIndex == nextIndex) return;

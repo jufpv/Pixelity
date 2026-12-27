@@ -112,6 +112,159 @@ pub struct VectorPath {
     pub subpaths: Vec<Subpath>,
 }
 
+/// Géométrie reconstruite d'un coin arrondi (paire de nœuds tangents).
+#[derive(Clone, Copy, Debug)]
+struct RoundedCornerGeometry {
+    start_index: usize,
+    end_index: usize,
+    corner: Vec2,
+    u: Vec2,
+    v: Vec2,
+    radius: f32,
+    max_radius: f32,
+    tan_half: f32,
+    handle_len: f32,
+}
+
+fn rounded_corner_pair(sp: &Subpath, start_index: usize) -> Option<RoundedCornerGeometry> {
+    let len = sp.nodes.len();
+    if len < 3 || start_index + 1 >= len {
+        return None;
+    }
+    let end_index = start_index + 1;
+    let prev_index = if start_index > 0 {
+        start_index - 1
+    } else if sp.closed {
+        len - 1
+    } else {
+        return None;
+    };
+    let next_index = if end_index + 1 < len {
+        end_index + 1
+    } else if sp.closed {
+        0
+    } else {
+        return None;
+    };
+    if prev_index == end_index || next_index == start_index || prev_index == next_index {
+        return None;
+    }
+    let valid_handle =
+        |handle: Option<Vec2>| handle.is_some_and(|h| h.is_finite() && h.length() > LENGTH_EPSILON);
+    let start = &sp.nodes[start_index];
+    let end = &sp.nodes[end_index];
+    let prev = &sp.nodes[prev_index];
+    let next = &sp.nodes[next_index];
+    if start.smooth
+        || end.smooth
+        || valid_handle(start.in_handle)
+        || valid_handle(end.out_handle)
+        || valid_handle(prev.out_handle)
+        || valid_handle(next.in_handle)
+    {
+        return None;
+    }
+    let out_handle = start
+        .out_handle
+        .filter(|h| h.is_finite() && h.length() > LENGTH_EPSILON)?;
+    let in_handle = end
+        .in_handle
+        .filter(|h| h.is_finite() && h.length() > LENGTH_EPSILON)?;
+    let d1 = out_handle.scale(1.0 / out_handle.length());
+    let d2 = in_handle.scale(1.0 / in_handle.length());
+    let rhs = end.point.sub(start.point);
+    let det = -d1.x * d2.y + d2.x * d1.y;
+    if !det.is_finite() || det.abs() <= 1.0e-4 {
+        return None;
+    }
+    let t = (-rhs.x * d2.y + d2.x * rhs.y) / det;
+    let s = (d1.x * rhs.y - d1.y * rhs.x) / det;
+    if !t.is_finite() || !s.is_finite() || t <= LENGTH_EPSILON || s <= LENGTH_EPSILON {
+        return None;
+    }
+    let tolerance = 1.0e-2 * t.max(s).max(1.0);
+    if (t - s).abs() > tolerance {
+        return None;
+    }
+    let corner = start.point.add(d1.scale(t));
+    if !corner.is_finite() {
+        return None;
+    }
+    let u_vec = prev.point.sub(corner);
+    let v_vec = next.point.sub(corner);
+    let u_len = u_vec.length();
+    let v_len = v_vec.length();
+    if !u_vec.is_finite()
+        || !v_vec.is_finite()
+        || u_len <= LENGTH_EPSILON
+        || v_len <= LENGTH_EPSILON
+    {
+        return None;
+    }
+    let u = u_vec.scale(1.0 / u_len);
+    let v = v_vec.scale(1.0 / v_len);
+    let start_vec = start.point.sub(corner);
+    let end_vec = end.point.sub(corner);
+    let start_len = start_vec.length();
+    let end_len = end_vec.length();
+    if start_len <= LENGTH_EPSILON || end_len <= LENGTH_EPSILON {
+        return None;
+    }
+    // Les points tangents restent sur les rayons partant du coin et les
+    // poignées pointent vers ce coin.
+    if start_vec.scale(1.0 / start_len).sub(u).length() > 2.0e-2
+        || end_vec.scale(1.0 / end_len).sub(v).length() > 2.0e-2
+        || d1.add(u).length() > 2.0e-2
+        || d2.add(v).length() > 2.0e-2
+    {
+        return None;
+    }
+    let cos_theta = (u.x * v.x + u.y * v.y).clamp(-1.0, 1.0);
+    let sin_theta = (1.0 - cos_theta * cos_theta).max(0.0).sqrt();
+    if sin_theta < 0.05 {
+        return None;
+    }
+    let tan_half = sin_theta / (1.0 + cos_theta).max(LENGTH_EPSILON);
+    if !tan_half.is_finite() || tan_half <= LENGTH_EPSILON {
+        return None;
+    }
+    let tangent = 0.5 * (start_len + end_len);
+    let radius = tangent * tan_half;
+    let theta = sin_theta.atan2(cos_theta).clamp(0.0, std::f32::consts::PI);
+    let handle_len = (4.0 / 3.0) * (theta / 4.0).tan() * radius;
+    if !handle_len.is_finite() {
+        return None;
+    }
+    let handle_tolerance = 0.02 * handle_len.max(1.0) + LENGTH_EPSILON;
+    if (out_handle.length() - handle_len).abs() > handle_tolerance
+        || (in_handle.length() - handle_len).abs() > handle_tolerance
+    {
+        return None;
+    }
+    let max_radius = 0.5 * u_len.min(v_len) * tan_half;
+    Some(RoundedCornerGeometry {
+        start_index,
+        end_index,
+        corner,
+        u,
+        v,
+        radius,
+        max_radius,
+        tan_half,
+        handle_len,
+    })
+}
+
+fn rounded_corner_at(sp: &Subpath, index: usize) -> Option<RoundedCornerGeometry> {
+    if let Some(geometry) = rounded_corner_pair(sp, index) {
+        return Some(geometry);
+    }
+    if index == 0 {
+        return None;
+    }
+    rounded_corner_pair(sp, index - 1)
+}
+
 /// Formes prêtes à l'emploi (bibliothèque propre, VEC-01).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ShapeKind {
@@ -1155,6 +1308,72 @@ impl VectorPath {
         nodes.extend_from_slice(&sp.nodes[index + 1..]);
         sp.nodes = nodes;
         true
+    }
+
+    /// Ajuste le rayon d'un coin déjà arrondi (paire de nœuds tangents).
+    ///
+    /// `index` peut désigner l'un ou l'autre des deux nœuds de la paire.
+    /// Le rayon est borné comme dans [`VectorPath::round_corner`]. Un rayon
+    /// nul (ou négligeable) restaure le coin angulaire d'origine sur le
+    /// premier nœud de la paire. Retourne `false` sans mutation si la paire
+    /// n'est pas reconnue ou si `radius` n'est pas fini.
+    pub fn adjust_rounded_corner(&mut self, subpath: usize, index: usize, radius: f32) -> bool {
+        if !radius.is_finite() || radius < 0.0 {
+            return false;
+        }
+        let Some(sp) = self.subpaths.get(subpath) else {
+            return false;
+        };
+        let Some(geometry) = rounded_corner_at(sp, index) else {
+            return false;
+        };
+        let Some(sp) = self.subpaths.get_mut(subpath) else {
+            return false;
+        };
+        let radius = radius.min(geometry.max_radius);
+        if radius <= LENGTH_EPSILON {
+            if geometry.start_index >= sp.nodes.len() || geometry.end_index >= sp.nodes.len() {
+                return false;
+            }
+            let mut nodes = Vec::with_capacity(sp.nodes.len() - 1);
+            nodes.extend_from_slice(&sp.nodes[..geometry.start_index]);
+            nodes.push(PathNode::corner(geometry.corner));
+            nodes.extend_from_slice(&sp.nodes[geometry.end_index + 1..]);
+            sp.nodes = nodes;
+            return true;
+        }
+        let tangent = radius / geometry.tan_half;
+        let handle_len = geometry.handle_len * (radius / geometry.radius.max(LENGTH_EPSILON));
+        if !tangent.is_finite() || !handle_len.is_finite() {
+            return false;
+        }
+        let start = PathNode {
+            point: geometry.corner.add(geometry.u.scale(tangent)),
+            in_handle: None,
+            out_handle: Some(geometry.u.scale(-handle_len)),
+            smooth: false,
+        };
+        let end = PathNode {
+            point: geometry.corner.add(geometry.v.scale(tangent)),
+            in_handle: Some(geometry.v.scale(-handle_len)),
+            out_handle: None,
+            smooth: false,
+        };
+        sp.nodes[geometry.start_index] = start;
+        sp.nodes[geometry.end_index] = end;
+        true
+    }
+
+    /// Définit le rayon d'un coin : arrondit un coin angulaire ou ajuste un
+    /// arrondi existant (un rayon nul restaure le coin angulaire).
+    pub fn set_corner_radius(&mut self, subpath: usize, index: usize, radius: f32) -> bool {
+        if !radius.is_finite() || radius < 0.0 {
+            return false;
+        }
+        if radius > LENGTH_EPSILON && self.round_corner(subpath, index, radius) {
+            return true;
+        }
+        self.adjust_rounded_corner(subpath, index, radius)
     }
 
     /// Retourne le nœud le plus proche de `point` dans le rayon `radius`.

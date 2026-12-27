@@ -592,7 +592,8 @@ pub enum SessionCommand {
         /// Ordonnée locale de l'ancre.
         y: f32,
     },
-    /// Convertit un coin droit en arrondi (deux nœuds tangents).
+    /// Définit le rayon d'un coin arrondi : convertit un coin droit en deux
+    /// nœuds tangents ou ajuste un arrondi existant (rayon 0 : coin net).
     RoundNodeCorner {
         /// Calque vectoriel.
         layer_id: String,
