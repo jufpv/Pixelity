@@ -569,7 +569,8 @@ pub enum SessionCommand {
         /// Index du nœud de départ du segment.
         node: u32,
     },
-    /// Bascule un nœud entre lisse et angulaire.
+    /// Fait tourner un nœud entre coin, lisse symétrique et poignées
+    /// indépendantes.
     SetNodeSmooth {
         /// Calque vectoriel.
         layer_id: String,
@@ -577,6 +578,30 @@ pub enum SessionCommand {
         subpath: u32,
         /// Index du nœud.
         node: u32,
+    },
+    /// Positionne précisément l'ancre d'un nœud (coordonnées locales).
+    SetNodePosition {
+        /// Calque vectoriel.
+        layer_id: String,
+        /// Index du sous-tracé.
+        subpath: u32,
+        /// Index du nœud.
+        node: u32,
+        /// Abscisse locale de l'ancre.
+        x: f32,
+        /// Ordonnée locale de l'ancre.
+        y: f32,
+    },
+    /// Convertit un coin droit en arrondi (deux nœuds tangents).
+    RoundNodeCorner {
+        /// Calque vectoriel.
+        layer_id: String,
+        /// Index du sous-tracé.
+        subpath: u32,
+        /// Index du nœud formant le coin.
+        node: u32,
+        /// Rayon du congé en pixels locaux.
+        radius: f32,
     },
     /// Ajoute une forme comme sous-tracé d'un calque vectoriel existant.
     AppendShapeToVectorLayer {

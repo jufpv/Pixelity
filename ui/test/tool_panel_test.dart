@@ -2252,6 +2252,11 @@ void main() {
       expect(find.byKey(const ValueKey('vector-node-add')), findsOneWidget);
       expect(find.byKey(const ValueKey('vector-node-delete')), findsOneWidget);
       expect(find.byKey(const ValueKey('vector-node-type')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('vector-node-position')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('vector-node-round')), findsOneWidget);
       expect(find.byKey(const ValueKey('pen-validate-pill')), findsOneWidget);
       expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
       expect(
@@ -2449,7 +2454,7 @@ void main() {
       );
       expect(
         find.descendant(of: nodesPill, matching: find.byType(PillButton)),
-        findsNWidgets(3),
+        findsNWidgets(5),
       );
       expect(
         find.descendant(of: validatePill, matching: find.byType(PillButton)),

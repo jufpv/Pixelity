@@ -112,21 +112,36 @@ splitting de Bézier et de contrainte des poignées sont notre conception.
    - une poignée ramenée à une longueur nulle est remise à `None` (poignée supprimée).
    La géométrie des segments adjacents est recalculée en direct ; même mécanique d'overlay
    local + mise à jour coalescée + une entrée d'historique.
-6. **Bascule lisse / angulaire** : action sur le ou les nœuds sélectionnés (double-tap sur
-   une ancre ou bouton de la barre contextuelle, défini par nous) :
-   - **angulaire → lisse** : `smooth = true` ; si le nœud n'a aucune poignée, on calcule la
-     tangente à partir des voisins (direction `normalize(P_suivant − P_précédent)`, ou
-     `(1, 0)` si nœud isolé) et on crée des poignées symétriques de longueur 12 px bornée au
-     tiers des segments adjacents (ou 12 px par défaut, aligné sur `toggle_smooth`) ;
-     si des poignées existent déjà, elles sont conservées et alignées colinéaires ; si le nœud
-     est une extrémité ouverte, la tangente pointe vers le voisin et la poignée entrante ou
-     sortante absente est laissée selon le cas (une seule poignée utile à une extrémité) ;
-   - **lisse → angulaire** : `smooth = false` et les poignées entrante/sortante sont
-     supprimées (`None`) : le nœud devient un coin net, les segments adjacents deviennent
-     des lignes droites vers les nœuds voisins. (Une variante conservant les poignées
-     existantes en les rendant indépendantes est possible via l'action « casser la tangente »
-     définie par nous : elle met `smooth = false` sans supprimer les poignées.)
-   Chaque bascule est une commande unique avec entrée d'historique (pas de geste continu).
+6. **Cycle des types de nœud** : action sur le nœud sélectionné (double-tap sur une ancre
+   ou bouton **Changer le type de nœud**) : le nœud tourne entre trois types à chaque appui,
+   sans rester bloqué sur un seul type :
+   - **coin sans poignées → lisse symétrique** : `smooth = true` ; des poignées symétriques
+     de longueur 12 px sont créées (ou les poignées existantes sont conservées/alignées) ;
+   - **lisse symétrique → poignées indépendantes** : `smooth = false`, les poignées sont
+     conservées mais ne sont plus contraintes colinéaires ;
+   - **poignées indépendantes → coin sans poignées** : `smooth = false`, les poignées
+     entrante et sortante sont supprimées (`None`), le nœud redevient un coin net.
+   Chaque appui est une commande unique avec entrée d'historique (pas de geste continu).
+6 ter. **Position précise du nœud** : bouton **Position du nœud** (`open_with`, placé sous
+   **Changer le type de nœud** dans la colonne d'options) ouvrant une pilule voisine à deux
+   champs de texte **X** et **Y** en coordonnées document (converties en repère local du calque
+   via l'inverse de sa transformation, valeurs affichées arrondies à 2 décimales, virgule
+   acceptée). Une validation (Entrée, perte de focus ou fermeture de la pilule) applique une
+   commande unique `setNodePosition` ; une saisie invalide est annulée sans mutation. La
+   commande conserve l'état `smooth` et les poignées, ignore une position inchangée, refuse les
+   coordonnées non finies (`invalid_node_position`) et enregistre l'historique
+   « Déplacer le nœud — <nom> » (icône `open_with`).
+6 bis. **Arrondi d'un coin droit (`corner radius`)** : action **Arrondir le coin** sur un nœud
+   angulaire sélectionné entouré de deux segments droits (nœud intérieur d'un tracé ouvert ou
+   n'importe quel coin d'un tracé fermé) :
+   - le rayon est borné pour que les points tangents restent au milieu de chaque segment
+     adjacent au maximum ; l'interface propose par défaut 25 % du plus petit segment adjacent ;
+   - le nœud de coin est **remplacé par deux nœuds tangents** (un sur chaque segment) portant
+     chacun une poignée de Bézier dirigée vers le coin ; pour un angle droit, les poignées
+     valent `κ × rayon` (`κ ≈ 0,5522848`) et reproduisent un quart de cercle ;
+   - l'opération échoue sans mutation si le nœud est une extrémité ouverte, déjà lissé, ou si
+     les segments adjacents ne sont pas droits ; l'historique enregistre
+     « Arrondir le coin — <nom> ».
 7. **Insertion de nœud** : un double-tap sur un segment (ou action « Insérer un nœud » après
    sélection d'un segment) à la distance curviligne/paramétrique la plus proche calcule la
    position `(subpath, segment k, t ∈ [0,1])` par recherche de proximité sur le segment

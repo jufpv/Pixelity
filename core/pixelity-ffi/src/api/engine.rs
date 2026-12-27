@@ -2555,7 +2555,8 @@ impl SessionHandle {
         })
     }
 
-    /// Bascule un nœud entre lisse et angulaire.
+    /// Fait tourner un nœud entre coin, lisse symétrique et poignées
+    /// indépendantes.
     pub fn set_node_smooth(
         &self,
         layer_id: String,
@@ -2566,6 +2567,41 @@ impl SessionHandle {
             layer_id,
             subpath,
             node,
+        })
+    }
+
+    /// Positionne précisément l'ancre d'un nœud (coordonnées locales).
+    pub fn set_node_position(
+        &self,
+        layer_id: String,
+        subpath: u32,
+        node: u32,
+        x: f32,
+        y: f32,
+    ) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::SetNodePosition {
+            layer_id,
+            subpath,
+            node,
+            x,
+            y,
+        })
+    }
+
+    /// Convertit un coin droit en arrondi : le nœud est remplacé par deux
+    /// nœuds tangents portant les poignées de Bézier de l'arc.
+    pub fn round_node_corner(
+        &self,
+        layer_id: String,
+        subpath: u32,
+        node: u32,
+        radius: f32,
+    ) -> Result<(), PixelityError> {
+        self.dispatch(SessionCommand::RoundNodeCorner {
+            layer_id,
+            subpath,
+            node,
+            radius,
         })
     }
 

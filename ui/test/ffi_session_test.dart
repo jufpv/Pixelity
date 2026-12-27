@@ -2385,6 +2385,119 @@ void main() {
       },
     );
 
+    test(
+      'M7 : arrondi d\'un coin droit remplace un nœud par deux nœuds tangents',
+      () async {
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'Coin arrondi',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        session.addVectorLayer(
+          VectorData(
+            path: VectorPathData([
+              SubpathData(
+                nodes: const [
+                  PathNodeData(point: VectorPointData(10, 10)),
+                  PathNodeData(point: VectorPointData(30, 10)),
+                  PathNodeData(point: VectorPointData(30, 30)),
+                ],
+                closed: false,
+              ),
+            ]),
+            fill: const FillData.solid(0xFFFFFFFF),
+          ),
+          name: 'Tracé',
+        );
+        await session.flush();
+        final id = session.selectedLayer!.id;
+        session.roundNodeCorner(id, 0, 1, 5);
+        await session.flush();
+        expect(session.lastError, isNull);
+        final nodes = session.layers
+            .firstWhere((l) => l.id == id)
+            .vector!
+            .path
+            .subpaths
+            .single
+            .nodes;
+        expect(nodes.length, 4);
+        expect(nodes[1].point.x, closeTo(25, 0.01));
+        expect(nodes[1].point.y, closeTo(10, 0.01));
+        expect(nodes[2].point.x, closeTo(30, 0.01));
+        expect(nodes[2].point.y, closeTo(15, 0.01));
+        expect(nodes[1].inHandle, isNull);
+        expect(nodes[1].outHandle, isNotNull);
+        expect(nodes[2].inHandle, isNotNull);
+        expect(nodes[2].outHandle, isNull);
+        expect(session.history.last.label, 'Arrondir le coin — Tracé');
+      },
+    );
+
+    test(
+      'M7 : position précise d\'un nœud via FFI avec historique dédié',
+      () async {
+        session.createDocument(
+          NewDocumentSpec(
+            name: 'Nœud précis',
+            width: 64,
+            height: 64,
+            background: 'Transparent',
+          ),
+        );
+        await session.flush();
+        session.addVectorLayer(
+          VectorData(
+            path: VectorPathData([
+              SubpathData(
+                nodes: const [
+                  PathNodeData(point: VectorPointData(10, 10)),
+                  PathNodeData(
+                    point: VectorPointData(30, 10),
+                    outHandle: VectorPointData(2, 0),
+                    smooth: true,
+                  ),
+                  PathNodeData(point: VectorPointData(30, 30)),
+                ],
+                closed: false,
+              ),
+            ]),
+            fill: const FillData.solid(0xFFFFFFFF),
+          ),
+          name: 'Tracé',
+        );
+        await session.flush();
+        final id = session.selectedLayer!.id;
+        session.setNodePosition(id, 0, 1, 42.5, -7.25);
+        await session.flush();
+        expect(session.lastError, isNull);
+        final node = session.layers
+            .firstWhere((l) => l.id == id)
+            .vector!
+            .path
+            .subpaths
+            .single
+            .nodes[1];
+        expect(node.point.x, closeTo(42.5, 0.001));
+        expect(node.point.y, closeTo(-7.25, 0.001));
+        expect(node.outHandle, isNotNull);
+        expect(node.outHandle!.x, closeTo(2, 0.001));
+        expect(node.outHandle!.y, closeTo(0, 0.001));
+        expect(node.smooth, isTrue);
+        expect(session.history.last.label, 'Déplacer le nœud — Tracé');
+
+        session.setNodePosition(id, 0, 1, double.nan, 0);
+        await session.flush();
+        final error = session.lastError;
+        expect(error, isA<ffi.PixelityError>());
+        expect((error! as ffi.PixelityError).code, 'invalid_node_position');
+      },
+    );
+
     test('M7 : glissement de nœud live sans rebuild UI et coalescé', () async {
       session.createDocument(
         NewDocumentSpec(

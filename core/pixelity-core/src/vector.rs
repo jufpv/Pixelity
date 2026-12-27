@@ -925,6 +925,25 @@ impl VectorPath {
         }
     }
 
+    /// Positionne l'ancre d'un nœud en coordonnées locales.
+    ///
+    /// Retourne `false` sans mutation si le nœud n'existe pas ou si `point`
+    /// n'est pas fini.
+    pub fn set_node_position(&mut self, subpath: usize, index: usize, point: Vec2) -> bool {
+        if !point.is_finite() {
+            return false;
+        }
+        let Some(node) = self
+            .subpaths
+            .get_mut(subpath)
+            .and_then(|sp| sp.nodes.get_mut(index))
+        else {
+            return false;
+        };
+        node.point = point;
+        true
+    }
+
     /// Modifie une poignée d'un nœud (coordonnées relatives à l'ancre).
     ///
     /// `incoming = true` désigne la poignée entrante, `false` la sortante.
@@ -993,13 +1012,13 @@ impl VectorPath {
         true
     }
 
-    /// Bascule un nœud entre angulaire et lisse.
+    /// Fait tourner un nœud entre les trois types disponibles :
+    /// coin sans poignées → lisse symétrique → poignées indépendantes → coin.
     ///
     /// En passant à lisse, des poignées symétriques de longueur `12` pixels
     /// sont créées si aucune n'existe ; des poignées existantes sont
-    /// conservées et rendues colinéaires. En repassant à angulaire, les
-    /// poignées sont conservées (le nœud devient simplement non contraint).
-    /// Retourne `false` si le nœud n'existe pas.
+    /// conservées et rendues colinéaires. Retourne `false` si le nœud n'existe
+    /// pas.
     pub fn toggle_smooth(&mut self, subpath: usize, index: usize) -> bool {
         let Some(node) = self
             .subpaths
@@ -1008,23 +1027,133 @@ impl VectorPath {
         else {
             return false;
         };
+        let valid_nonzero = |handle: Vec2| handle.is_finite() && handle.length() > LENGTH_EPSILON;
+        let has_handles =
+            node.in_handle.is_some_and(valid_nonzero) || node.out_handle.is_some_and(valid_nonzero);
         if node.smooth {
+            // Lisse symétrique → poignées indépendantes (non contraintes).
             node.smooth = false;
             return true;
         }
-        let valid_nonzero = |handle: Vec2| handle.is_finite() && handle.length() > LENGTH_EPSILON;
-        let out = node
-            .out_handle
-            .filter(|handle| valid_nonzero(*handle))
-            .or_else(|| {
-                node.in_handle
-                    .filter(|handle| valid_nonzero(*handle))
-                    .map(|handle| handle.scale(-1.0))
-            })
-            .unwrap_or(Vec2::new(DEFAULT_HANDLE_LENGTH, 0.0));
+        if has_handles {
+            // Poignées indépendantes → coin net sans poignées.
+            node.in_handle = None;
+            node.out_handle = None;
+            node.smooth = false;
+            return true;
+        }
+        let out = Vec2::new(DEFAULT_HANDLE_LENGTH, 0.0);
         node.out_handle = Some(out);
         node.in_handle = Some(out.scale(-1.0));
         node.smooth = true;
+        true
+    }
+
+    /// Convertit un nœud angulaire en coin arrondi : le nœud est remplacé par
+    /// deux nœuds tangents portant chacun une poignée de Bézier vers l'arc.
+    ///
+    /// `radius` est le rayon du congé, borné pour que les points tangents
+    /// restent au milieu de chaque segment adjacent au maximum. Les segments
+    /// adjacents doivent être droits et le nœud sans poignées ; un sous-tracé
+    /// ouvert exige un nœud intérieur. Retourne `false` sans mutation sinon.
+    pub fn round_corner(&mut self, subpath: usize, index: usize, radius: f32) -> bool {
+        if !radius.is_finite() || radius <= 0.0 {
+            return false;
+        }
+        let Some(sp) = self.subpaths.get(subpath) else {
+            return false;
+        };
+        let len = sp.nodes.len();
+        if len < 3 || index >= len {
+            return false;
+        }
+        let prev_index = if index > 0 {
+            index - 1
+        } else if sp.closed {
+            len - 1
+        } else {
+            return false;
+        };
+        let next_index = if index + 1 < len {
+            index + 1
+        } else if sp.closed {
+            0
+        } else {
+            return false;
+        };
+        if prev_index == next_index {
+            return false;
+        }
+        let valid_handle = |handle: Option<Vec2>| {
+            handle.is_some_and(|h| h.is_finite() && h.length() > LENGTH_EPSILON)
+        };
+        let corner = &sp.nodes[index];
+        let prev = &sp.nodes[prev_index];
+        let next = &sp.nodes[next_index];
+        if corner.smooth
+            || valid_handle(corner.in_handle)
+            || valid_handle(corner.out_handle)
+            || valid_handle(prev.out_handle)
+            || valid_handle(next.in_handle)
+        {
+            return false;
+        }
+        let u_vec = prev.point.sub(corner.point);
+        let v_vec = next.point.sub(corner.point);
+        let u_len = u_vec.length();
+        let v_len = v_vec.length();
+        if !u_vec.is_finite()
+            || !v_vec.is_finite()
+            || u_len <= LENGTH_EPSILON
+            || v_len <= LENGTH_EPSILON
+        {
+            return false;
+        }
+        let u = u_vec.scale(1.0 / u_len);
+        let v = v_vec.scale(1.0 / v_len);
+        let cos_theta = (u.x * v.x + u.y * v.y).clamp(-1.0, 1.0);
+        let sin_theta = (1.0 - cos_theta * cos_theta).max(0.0).sqrt();
+        // Refuse les segments colinéaires (angle plat) ou confondus.
+        if sin_theta < 0.05 {
+            return false;
+        }
+        let tan_half = sin_theta / (1.0 + cos_theta).max(LENGTH_EPSILON);
+        if !tan_half.is_finite() || tan_half <= LENGTH_EPSILON {
+            return false;
+        }
+        let max_tangent = 0.5 * u_len.min(v_len);
+        let max_radius = max_tangent * tan_half;
+        let radius = radius.min(max_radius);
+        if !radius.is_finite() || radius <= LENGTH_EPSILON {
+            return false;
+        }
+        let tangent = (radius / tan_half).min(max_tangent);
+        let theta = sin_theta.atan2(cos_theta).clamp(0.0, std::f32::consts::PI);
+        let handle_len = (4.0 / 3.0) * (theta / 4.0).tan() * radius;
+        if !tangent.is_finite() || !handle_len.is_finite() {
+            return false;
+        }
+        let start = PathNode {
+            point: corner.point.add(u.scale(tangent)),
+            in_handle: None,
+            out_handle: Some(u.scale(-handle_len)),
+            smooth: false,
+        };
+        let end = PathNode {
+            point: corner.point.add(v.scale(tangent)),
+            in_handle: Some(v.scale(-handle_len)),
+            out_handle: None,
+            smooth: false,
+        };
+        let Some(sp) = self.subpaths.get_mut(subpath) else {
+            return false;
+        };
+        let mut nodes = Vec::with_capacity(len + 1);
+        nodes.extend_from_slice(&sp.nodes[..index]);
+        nodes.push(start);
+        nodes.push(end);
+        nodes.extend_from_slice(&sp.nodes[index + 1..]);
+        sp.nodes = nodes;
         true
     }
 

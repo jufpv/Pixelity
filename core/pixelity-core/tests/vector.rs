@@ -613,23 +613,48 @@ fn edition_de_noeuds_et_poignees() {
     assert_eq!(node.out_handle, Some(Vec2::new(1.0, 2.0)));
     assert_eq!(node.in_handle, Some(Vec2::new(2.0, 3.0)));
 
-    // toggle_smooth crée des poignées colinéaires de 12 px si aucune.
+    // set_node_position déplace l'ancre à des coordonnées locales exactes.
+    let mut positioned = shape_path(ShapeKind::Triangle, Rect::new(0, 0, 100, 100));
+    let before = positioned.subpaths[0].nodes[1].point;
+    assert!(positioned.set_node_position(0, 1, Vec2::new(42.5, 37.25)));
+    assert_close(
+        positioned.subpaths[0].nodes[1].point,
+        Vec2::new(42.5, 37.25),
+        1e-6,
+    );
+    assert!(!positioned.set_node_position(0, 1, Vec2::new(f32::NAN, 0.0)));
+    assert!(!positioned.set_node_position(0, 99, Vec2::new(1.0, 1.0)));
+    assert!(!positioned.set_node_position(9, 0, Vec2::new(1.0, 1.0)));
+    assert_close(
+        positioned.subpaths[0].nodes[1].point,
+        Vec2::new(42.5, 37.25),
+        1e-6,
+    );
+    assert!(before != positioned.subpaths[0].nodes[1].point);
+
+    // toggle_smooth cycle coin → lisse → poignées indépendantes → coin.
     let mut corner = shape_path(ShapeKind::Triangle, Rect::new(0, 0, 100, 100));
     assert!(corner.toggle_smooth(0, 0));
     let node = &corner.subpaths[0].nodes[0];
     assert!(node.smooth);
     assert_close(node.out_handle.unwrap(), Vec2::new(12.0, 0.0), 1e-5);
     assert_close(node.in_handle.unwrap(), Vec2::new(-12.0, 0.0), 1e-5);
-    // Conserve la colinéarité en repassant angulaire puis lisse.
+    // Lisse → poignées indépendantes : les poignées sont conservées.
     assert!(corner.toggle_smooth(0, 0));
     assert!(!corner.subpaths[0].nodes[0].smooth);
     assert!(corner.subpaths[0].nodes[0].out_handle.is_some());
+    // Poignées indépendantes → coin net : les poignées sont supprimées.
+    assert!(corner.toggle_smooth(0, 0));
+    assert!(!corner.subpaths[0].nodes[0].smooth);
+    assert!(corner.subpaths[0].nodes[0].in_handle.is_none());
+    assert!(corner.subpaths[0].nodes[0].out_handle.is_none());
+    // Coin → lisse : de nouvelles poignées sont recréées.
     assert!(corner.toggle_smooth(0, 0));
     assert!(corner.subpaths[0].nodes[0].smooth);
     assert!(!corner.toggle_smooth(0, 99));
     assert!(!corner.toggle_smooth(9, 0));
 
-    // Un nœud avec une seule poignée existante la symétrise.
+    // Un nœud avec une seule poignée est indépendant puis redevient un coin.
     let mut one_handle = manual_path(vec![Subpath {
         nodes: vec![PathNode {
             point: Vec2::new(0.0, 0.0),
@@ -640,11 +665,50 @@ fn edition_de_noeuds_et_poignees() {
         closed: false,
     }]);
     assert!(one_handle.toggle_smooth(0, 0));
+    assert!(one_handle.subpaths[0].nodes[0].in_handle.is_none());
+    assert!(one_handle.subpaths[0].nodes[0].out_handle.is_none());
+
+    // round_corner remplace un coin droit par deux nœuds tangents et leurs
+    // poignées d'arc (arrondi de rayon 20 sur un carré 100 × 100).
+    let mut rounded = shape_path(ShapeKind::Rectangle, Rect::new(0, 0, 100, 100));
+    assert!(rounded.round_corner(0, 1, 20.0));
+    let nodes = &rounded.subpaths[0].nodes;
+    assert_eq!(nodes.len(), 5);
+    assert_close(nodes[1].point, Vec2::new(80.0, 0.0), 1e-5);
+    assert_close(nodes[2].point, Vec2::new(100.0, 20.0), 1e-5);
+    let handle = 20.0 * 0.552_284_8;
+    assert!(nodes[1].in_handle.is_none());
+    assert_close(nodes[1].out_handle.unwrap(), Vec2::new(handle, 0.0), 1e-4);
+    assert_close(nodes[2].in_handle.unwrap(), Vec2::new(0.0, -handle), 1e-4);
+    assert!(nodes[2].out_handle.is_none());
+    assert!(!nodes[1].smooth && !nodes[2].smooth);
+    // Un rayon démesuré est borné à la moitié des segments adjacents.
+    let mut clamped = shape_path(ShapeKind::Rectangle, Rect::new(0, 0, 100, 100));
+    assert!(clamped.round_corner(0, 0, 10_000.0));
     assert_close(
-        one_handle.subpaths[0].nodes[0].in_handle.unwrap(),
-        Vec2::new(0.0, -5.0),
+        clamped.subpaths[0].nodes[0].point,
+        Vec2::new(0.0, 50.0),
         1e-5,
     );
+    assert_close(
+        clamped.subpaths[0].nodes[1].point,
+        Vec2::new(50.0, 0.0),
+        1e-5,
+    );
+    // Refus sans mutation sur extrémité ouverte, courbe ou segment dégénéré.
+    let mut open = manual_path(vec![Subpath {
+        nodes: vec![
+            PathNode::corner(Vec2::new(0.0, 0.0)),
+            PathNode::corner(Vec2::new(50.0, 0.0)),
+            PathNode::corner(Vec2::new(50.0, 50.0)),
+        ],
+        closed: false,
+    }]);
+    assert!(!open.round_corner(0, 0, 10.0));
+    assert!(!open.round_corner(0, 2, 10.0));
+    open.subpaths[0].nodes[1].smooth = true;
+    assert!(!open.round_corner(0, 1, 10.0));
+    assert_eq!(open.subpaths[0].nodes.len(), 3);
 
     // insert_node borne l'index et refuse les coordonnées non finies.
     let mut square = shape_path(ShapeKind::Rectangle, Rect::new(0, 0, 10, 10));

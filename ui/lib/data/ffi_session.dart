@@ -908,6 +908,38 @@ class FfiSession extends PixelitySessionBase {
   );
 
   @override
+  void setNodePosition(
+    String layerId,
+    int subpath,
+    int node,
+    double x,
+    double y,
+  ) => unawaited(
+    _enqueue(
+      () => _handle.setNodePosition(
+        layerId: layerId,
+        subpath: subpath,
+        node: node,
+        x: x,
+        y: y,
+      ),
+    ),
+  );
+
+  @override
+  void roundNodeCorner(String layerId, int subpath, int node, double radius) =>
+      unawaited(
+        _enqueue(
+          () => _handle.roundNodeCorner(
+            layerId: layerId,
+            subpath: subpath,
+            node: node,
+            radius: radius,
+          ),
+        ),
+      );
+
+  @override
   void booleanVectorLayers(String baseId, String otherId, String operation) =>
       unawaited(
         _enqueue(

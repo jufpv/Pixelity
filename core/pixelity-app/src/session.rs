@@ -1629,6 +1629,25 @@ impl SessionState {
                 self.set_node_smooth(&layer_id, subpath as usize, node as usize)?;
                 Ok(EventKind::Layers)
             }
+            C::SetNodePosition {
+                layer_id,
+                subpath,
+                node,
+                x,
+                y,
+            } => {
+                self.set_node_position(&layer_id, subpath as usize, node as usize, x, y)?;
+                Ok(EventKind::Layers)
+            }
+            C::RoundNodeCorner {
+                layer_id,
+                subpath,
+                node,
+                radius,
+            } => {
+                self.round_node_corner(&layer_id, subpath as usize, node as usize, radius)?;
+                Ok(EventKind::Layers)
+            }
             C::AppendShapeToVectorLayer {
                 layer_id,
                 shape,
@@ -6558,6 +6577,86 @@ impl SessionState {
         let region = self.node_change_region(layer_id, old_bounds);
         let name = self.layers[index].name.clone();
         self.push_history_region(format!("Modifier le tracé — {name}"), "timeline", region);
+        Ok(())
+    }
+
+    fn set_node_position(
+        &mut self,
+        layer_id: &str,
+        subpath: usize,
+        node: usize,
+        x: f32,
+        y: f32,
+    ) -> Result<(), SessionError> {
+        let index = self.validate_vector_layer(layer_id)?;
+        if !x.is_finite() || !y.is_finite() {
+            return Err(Self::vector_error(
+                "invalid_node_position",
+                "Position de nœud non finie.",
+            ));
+        }
+        let target = Vec2::new(x, y);
+        let old_bounds = self.layer_world_bounds(layer_id);
+        let changed = {
+            let data = self.layers[index].vector.as_mut().expect("validé");
+            let resolved = data.resolved_path();
+            let Some(sp) = resolved.subpaths.get(subpath) else {
+                return Err(Self::vector_error(
+                    "invalid_node_index",
+                    format!("Sous-tracé introuvable : {subpath}"),
+                ));
+            };
+            let Some(existing) = sp.nodes.get(node) else {
+                return Err(Self::vector_error(
+                    "invalid_node_index",
+                    format!("Nœud introuvable : {node}"),
+                ));
+            };
+            if existing.point == target {
+                false
+            } else {
+                Self::vector_data_for_node_edit(data);
+                data.path.set_node_position(subpath, node, target)
+            }
+        };
+        if !changed {
+            return Ok(());
+        }
+        self.update_vector_subtitle(index);
+        let region = self.node_change_region(layer_id, old_bounds);
+        let name = self.layers[index].name.clone();
+        self.push_history_region(format!("Déplacer le nœud — {name}"), "open_with", region);
+        Ok(())
+    }
+
+    fn round_node_corner(
+        &mut self,
+        layer_id: &str,
+        subpath: usize,
+        node: usize,
+        radius: f32,
+    ) -> Result<(), SessionError> {
+        let index = self.validate_vector_layer(layer_id)?;
+        let old_bounds = self.layer_world_bounds(layer_id);
+        let changed = {
+            let data = self.layers[index].vector.as_mut().expect("validé");
+            Self::vector_data_for_node_edit(data);
+            data.path.round_corner(subpath, node, radius)
+        };
+        if !changed {
+            return Err(Self::vector_error(
+                "invalid_corner",
+                "Le nœud sélectionné ne peut pas être arrondi.",
+            ));
+        }
+        self.update_vector_subtitle(index);
+        let region = self.node_change_region(layer_id, old_bounds);
+        let name = self.layers[index].name.clone();
+        self.push_history_region(
+            format!("Arrondir le coin — {name}"),
+            "rounded_corner",
+            region,
+        );
         Ok(())
     }
 

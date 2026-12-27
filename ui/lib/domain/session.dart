@@ -710,8 +710,23 @@ abstract class PixelitySession extends ChangeNotifier {
   /// Insère un nœud au milieu du segment qui suit [node].
   void insertNode(String layerId, int subpath, int node);
 
-  /// Bascule un nœud entre lisse et angulaire.
+  /// Fait tourner un nœud entre coin, lisse symétrique et poignées
+  /// indépendantes.
   void setNodeSmooth(String layerId, int subpath, int node);
+
+  /// Positionne précisément l'ancre d'un nœud en coordonnées locales du
+  /// calque.
+  void setNodePosition(
+    String layerId,
+    int subpath,
+    int node,
+    double x,
+    double y,
+  );
+
+  /// Convertit un coin droit en arrondi (deux nœuds tangents) avec le rayon
+  /// donné en pixels locaux.
+  void roundNodeCorner(String layerId, int subpath, int node, double radius);
 
   /// Vrai quand la prévisualisation canvas du dégradé de remplissage doit
   /// être visible (popup couleur affiché en mode dégradé).
@@ -1813,9 +1828,24 @@ abstract class PixelitySessionBase extends PixelitySession {
   @override
   void insertNode(String layerId, int subpath, int node) {}
 
-  /// Bascule un nœud entre lisse et angulaire.
+  /// Fait tourner un nœud entre coin, lisse symétrique et poignées
+  /// indépendantes.
   @override
   void setNodeSmooth(String layerId, int subpath, int node) {}
+
+  /// Positionne précisément l'ancre d'un nœud en coordonnées locales.
+  @override
+  void setNodePosition(
+    String layerId,
+    int subpath,
+    int node,
+    double x,
+    double y,
+  ) {}
+
+  /// Convertit un coin droit en arrondi (deux nœuds tangents).
+  @override
+  void roundNodeCorner(String layerId, int subpath, int node, double radius) {}
 
   ShapeFillGradientData? _shapeFillGradient;
 

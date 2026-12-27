@@ -559,6 +559,104 @@ fn edition_de_noeuds_met_a_jour_anneaux_insertion_suppression_et_lissage() {
 }
 
 #[test]
+fn arrondir_un_coin_droit_remplace_un_noeud_par_deux_noeuds_tangents() {
+    let mut state = document_state();
+    let id = add_three_node_vector(&mut state);
+    state
+        .apply(SessionCommand::RoundNodeCorner {
+            layer_id: id.clone(),
+            subpath: 0,
+            node: 1,
+            radius: 5.0,
+        })
+        .expect("coin arrondi");
+    let layer = state
+        .snapshot()
+        .layers
+        .into_iter()
+        .find(|l| l.id == id)
+        .unwrap();
+    let nodes = layer.vector.unwrap().path.subpaths[0].nodes.clone();
+    assert_eq!(nodes.len(), 4);
+    assert_eq!(nodes[1].point, Vec2::new(25.0, 10.0));
+    assert_eq!(nodes[2].point, Vec2::new(30.0, 15.0));
+    assert!(nodes[1].in_handle.is_none());
+    assert!(nodes[1].out_handle.is_some());
+    assert!(nodes[2].in_handle.is_some());
+    assert!(nodes[2].out_handle.is_none());
+    assert_eq!(
+        state.snapshot().history.last().unwrap().label,
+        "Arrondir le coin — Tracé"
+    );
+
+    let error = state
+        .apply(SessionCommand::RoundNodeCorner {
+            layer_id: id,
+            subpath: 0,
+            node: 0,
+            radius: 5.0,
+        })
+        .expect_err("extrémité ouverte refusée");
+    assert_eq!(error.code, "invalid_corner");
+}
+
+#[test]
+fn position_precise_d_un_noeud_met_a_jour_historique_et_refuse_les_donnees_invalides() {
+    let mut state = document_state();
+    let id = add_three_node_vector(&mut state);
+    state
+        .apply(SessionCommand::SetNodePosition {
+            layer_id: id.clone(),
+            subpath: 0,
+            node: 1,
+            x: 42.5,
+            y: 17.25,
+        })
+        .expect("position précise");
+    let snapshot = state.snapshot();
+    let layer = snapshot.layers.into_iter().find(|l| l.id == id).unwrap();
+    let nodes = layer.vector.unwrap().path.subpaths[0].nodes.clone();
+    assert_eq!(nodes[1].point, Vec2::new(42.5, 17.25));
+    let entry = snapshot.history.last().unwrap();
+    assert_eq!(entry.label, "Déplacer le nœud — Tracé");
+    assert_eq!(entry.icon, "open_with");
+
+    // Position inchangée : aucune nouvelle entrée d'historique.
+    let history_len = state.snapshot().history.len();
+    state
+        .apply(SessionCommand::SetNodePosition {
+            layer_id: id.clone(),
+            subpath: 0,
+            node: 1,
+            x: 42.5,
+            y: 17.25,
+        })
+        .expect("no-op");
+    assert_eq!(state.snapshot().history.len(), history_len);
+
+    let error = state
+        .apply(SessionCommand::SetNodePosition {
+            layer_id: id.clone(),
+            subpath: 0,
+            node: 1,
+            x: f32::NAN,
+            y: 0.0,
+        })
+        .expect_err("position non finie refusée");
+    assert_eq!(error.code, "invalid_node_position");
+    let error = state
+        .apply(SessionCommand::SetNodePosition {
+            layer_id: id,
+            subpath: 0,
+            node: 99,
+            x: 1.0,
+            y: 1.0,
+        })
+        .expect_err("nœud introuvable refusé");
+    assert_eq!(error.code, "invalid_node_index");
+}
+
+#[test]
 fn ajout_de_forme_convertit_repere_et_degrade_document_en_local() {
     let mut state = SessionState::seeded().with_geometry_kernel(Arc::new(CapturingKernel::new(
         VectorPath::new(),

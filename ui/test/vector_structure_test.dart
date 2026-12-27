@@ -25,6 +25,8 @@ void main() {
           'deleteNode',
           'insertNode',
           'setNodeSmooth',
+          'setNodePosition',
+          'roundNodeCorner',
         ]) {
           expect(contract, contains('void $method('), reason: method);
         }
@@ -37,6 +39,8 @@ void main() {
         expect(ffi, contains('_handle.beginNodeEdit('));
         expect(ffi, contains('_handle.endNodeEdit('));
         expect(ffi, contains('_handle.cancelNodeEdit'));
+        expect(ffi, contains('_handle.setNodePosition('));
+        expect(ffi, contains('_handle.roundNodeCorner('));
         expect(ffi, contains('_liveSignal.emit()'));
 
         final mock = read('test/support/mock_session.dart');
@@ -65,6 +69,11 @@ void main() {
         expect(tools, isNot(contains('updateVectorLayer')));
         expect(tools, contains('session.deleteNode('));
         expect(tools, contains('session.insertNode('));
+        expect(tools, contains('session.setNodePosition('));
+        expect(
+          read('lib/features/editor/bottom_nodes_controls.dart'),
+          contains('node-position-x'),
+        );
       },
     );
   });

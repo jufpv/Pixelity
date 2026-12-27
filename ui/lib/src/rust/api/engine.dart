@@ -8,7 +8,7 @@ import 'dto.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `autosave_wal_path`, `build_psd_export_nodes`, `create_session_with_renderer`, `dispatch`, `emit_psd_export_leaf`, `emit_psd_export_nodes`, `export_document_bytes_impl`, `export_psd_document_impl`, `extract_mask_pixels`, `extract_tile_pixels`, `invalid_import_policy`, `latest_generation`, `layer_has_enabled_effects`, `layer_needs_proxy`, `layer_proxy_reason`, `legacy_autosave_wal_path`, `no_document`, `normalize_psd_blend`, `persist_recents`, `prepare_viewport_frame`, `psd_import_report_dto`, `psd_kind_label`, `registered_surface_size`, `render_adjustment_proxy`, `render_archive_thumbnail`, `render_layer_proxy`, `renderer_dto`, `restore_persisted_recents`, `session_closed`, `viewport_surface_target`
+// These functions are ignored because they are not marked as `pub`: `autosave_wal_path`, `build_psd_export_nodes`, `create_session_with_renderer`, `dispatch`, `emit_psd_export_leaf`, `emit_psd_export_nodes`, `export_document_bytes_impl`, `export_psd_document_impl`, `extract_mask_pixels`, `extract_tile_pixels`, `invalid_import_policy`, `latest_generation`, `layer_has_enabled_effects`, `layer_needs_proxy`, `layer_proxy_reason`, `legacy_autosave_wal_path`, `no_document`, `normalize_psd_blend`, `persist_preferences`, `persist_recents`, `preferences_path`, `prepare_viewport_frame`, `psd_import_report_dto`, `psd_kind_label`, `registered_surface_size`, `render_adjustment_proxy`, `render_archive_thumbnail`, `render_layer_proxy`, `renderer_dto`, `restore_persisted_preferences`, `restore_persisted_recents`, `session_closed`, `viewport_surface_target`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AttachedSurfaceState`, `PsdExportContext`, `PsdExportNode`, `RenderCpuGeometryKernel`, `ViewportCache`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `boolean_paths`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `merge_subpaths`, `rasterize_vector`, `render_model`, `text_to_path`
 
@@ -540,6 +540,15 @@ abstract class SessionHandle implements RustOpaqueInterface {
   /// Tourne un calque autour de son centre.
   Future<void> rotateLayer({required String id, required double degrees});
 
+  /// Convertit un coin droit en arrondi : le nœud est remplacé par deux
+  /// nœuds tangents portant les poignées de Bézier de l'arc.
+  Future<void> roundNodeCorner({
+    required String layerId,
+    required int subpath,
+    required int node,
+    required double radius,
+  });
+
   /// Sérialise le document courant au format natif `.pixelity`.
   Future<Uint8List> saveNativeDocument();
 
@@ -679,7 +688,17 @@ abstract class SessionHandle implements RustOpaqueInterface {
     required bool visible,
   });
 
-  /// Bascule un nœud entre lisse et angulaire.
+  /// Positionne précisément l'ancre d'un nœud (coordonnées locales).
+  Future<void> setNodePosition({
+    required String layerId,
+    required int subpath,
+    required int node,
+    required double x,
+    required double y,
+  });
+
+  /// Fait tourner un nœud entre coin, lisse symétrique et poignées
+  /// indépendantes.
   Future<void> setNodeSmooth({
     required String layerId,
     required int subpath,

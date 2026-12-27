@@ -563,7 +563,7 @@ void main() {
     expect(nodes.width, 46);
     expect(validate.width, 46);
     expect(style.height, 3 * 40 + 6);
-    expect(nodes.height, 3 * 40 + 6);
+    expect(nodes.height, 5 * 40 + 6);
     expect(validate.height, 1 * 40 + 6);
     expect(shapes.height, 2 * 40);
     expect(shapes.bottom, lessThanOrEqualTo(style.top + 0.5));

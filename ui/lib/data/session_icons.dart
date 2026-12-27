@@ -41,6 +41,8 @@ const Map<String, IconData> _iconsByName = {
   'exposure': Icons.exposure,
   'cleaning_services_outlined': Icons.cleaning_services_outlined,
   'format_color_fill': Icons.format_color_fill,
+  'timeline': Icons.timeline,
+  'rounded_corner': Icons.rounded_corner,
   'photo_outlined': Icons.photo_outlined,
 };
 

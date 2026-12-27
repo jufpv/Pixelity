@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -191,6 +192,135 @@ ui.Path buildVectorPath(VectorData data) {
     path.addPath(buildSubpathPath(subpath), Offset.zero);
   }
   return path;
+}
+
+({String layerId, int subpath, int node, double radius})?
+_roundableSelectedCorner(PixelitySession session) {
+  final layer = session.selectedLayer;
+  if (layer == null || layer.kind != LayerKind.vector) return null;
+  final data = layer.vector;
+  final ref = selectedNodeRef.value;
+  if (data == null || ref == null) return null;
+  final path = data.shape?.toPathData() ?? data.path;
+  final subpaths = path.subpaths;
+  if (ref.subpathIndex < 0 || ref.subpathIndex >= subpaths.length) {
+    return null;
+  }
+  final sp = subpaths[ref.subpathIndex];
+  final len = sp.nodes.length;
+  if (len < 3 || ref.nodeIndex < 0 || ref.nodeIndex >= len) return null;
+  final prevIndex = ref.nodeIndex > 0
+      ? ref.nodeIndex - 1
+      : (sp.closed ? len - 1 : -1);
+  final nextIndex = ref.nodeIndex + 1 < len
+      ? ref.nodeIndex + 1
+      : (sp.closed ? 0 : -1);
+  if (prevIndex < 0 || nextIndex < 0 || prevIndex == nextIndex) return null;
+  bool validHandle(VectorPointData? handle) =>
+      handle != null &&
+      handle.x.isFinite &&
+      handle.y.isFinite &&
+      (handle.x != 0 || handle.y != 0);
+  final corner = sp.nodes[ref.nodeIndex];
+  final prev = sp.nodes[prevIndex];
+  final next = sp.nodes[nextIndex];
+  if (corner.smooth ||
+      validHandle(corner.inHandle) ||
+      validHandle(corner.outHandle) ||
+      validHandle(prev.outHandle) ||
+      validHandle(next.inHandle)) {
+    return null;
+  }
+  final ux = prev.point.x - corner.point.x;
+  final uy = prev.point.y - corner.point.y;
+  final vx = next.point.x - corner.point.x;
+  final vy = next.point.y - corner.point.y;
+  final uLen = math.sqrt(ux * ux + uy * uy);
+  final vLen = math.sqrt(vx * vx + vy * vy);
+  if (!uLen.isFinite || !vLen.isFinite || uLen <= 1e-6 || vLen <= 1e-6) {
+    return null;
+  }
+  final uxNorm = ux / uLen;
+  final uyNorm = uy / uLen;
+  final vxNorm = vx / vLen;
+  final vyNorm = vy / vLen;
+  final cosTheta = (uxNorm * vxNorm + uyNorm * vyNorm).clamp(-1.0, 1.0);
+  final sinTheta = math.sqrt(math.max(0.0, 1.0 - cosTheta * cosTheta));
+  if (sinTheta < 0.05) return null;
+  return (
+    layerId: layer.id,
+    subpath: ref.subpathIndex,
+    node: ref.nodeIndex,
+    radius: math.min(uLen, vLen) * 0.25,
+  );
+}
+
+/// Vrai si le nœud sélectionné peut être converti en coin arrondi.
+bool canRoundSelectedNode(PixelitySession session) =>
+    _roundableSelectedCorner(session) != null;
+
+/// Convertit le coin sélectionné en arrondi (deux nœuds tangents).
+bool roundSelectedNodeCorner(PixelitySession session) {
+  final corner = _roundableSelectedCorner(session);
+  if (corner == null) return false;
+  session.roundNodeCorner(
+    corner.layerId,
+    corner.subpath,
+    corner.node,
+    corner.radius,
+  );
+  return true;
+}
+
+/// Position document du nœud sélectionné, ou `null` si aucun nœud valide
+/// n'est sélectionné.
+({String layerId, int subpath, int node, double x, double y})?
+selectedNodeDocumentPosition(PixelitySession session) {
+  final layer = session.selectedLayer;
+  if (layer == null || layer.kind != LayerKind.vector) return null;
+  final data = layer.vector;
+  final ref = selectedNodeRef.value;
+  if (data == null || ref == null) return null;
+  final path = data.shape?.toPathData() ?? data.path;
+  final subpaths = path.subpaths;
+  if (ref.subpathIndex < 0 || ref.subpathIndex >= subpaths.length) {
+    return null;
+  }
+  final nodes = subpaths[ref.subpathIndex].nodes;
+  if (ref.nodeIndex < 0 || ref.nodeIndex >= nodes.length) return null;
+  final point = nodes[ref.nodeIndex].point;
+  final world = layerWorldTransform(session.layers, layer.id);
+  final doc = world.applyPoint(ui.Offset(point.x, point.y));
+  if (!doc.dx.isFinite || !doc.dy.isFinite) return null;
+  return (
+    layerId: layer.id,
+    subpath: ref.subpathIndex,
+    node: ref.nodeIndex,
+    x: doc.dx,
+    y: doc.dy,
+  );
+}
+
+/// Positionne le nœud sélectionné à partir de coordonnées document.
+///
+/// Retourne `false` si la position n'est pas finie ou si la transformation du
+/// calque n'est pas inversible.
+bool setSelectedNodeDocumentPosition(
+  PixelitySession session, {
+  required String layerId,
+  required int subpath,
+  required int node,
+  required double x,
+  required double y,
+}) {
+  if (!x.isFinite || !y.isFinite) return false;
+  final world = layerWorldTransform(session.layers, layerId);
+  final local = world.inversePoint(ui.Offset(x, y));
+  if (local == null || !local.dx.isFinite || !local.dy.isFinite) {
+    return false;
+  }
+  session.setNodePosition(layerId, subpath, node, local.dx, local.dy);
+  return true;
 }
 
 /// Supprime le nœud sélectionné s'il reste au moins deux nœuds.
