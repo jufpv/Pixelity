@@ -747,13 +747,15 @@ fn run<F>(
                 ActorRequest::Apply { command, reply } => {
                     let relevant = command_needs_journal(&command);
                     // Les mises à jour transitoires d'un glissement de nœud
-                    // modifient l'état pour le rendu mais ne publient ni
-                    // instantané, ni événement, ni journal : seule la fin du
-                    // geste (End/Cancel) devient observable.
+                    // ou d'un trait pixel modifient l'état pour le rendu mais
+                    // ne publient ni instantané, ni événement, ni journal :
+                    // seule la fin du geste (End/Cancel) devient observable.
                     let transient_node = matches!(
                         &*command,
                         SessionCommand::BeginNodeEdit { .. }
                             | SessionCommand::UpdateNodeDrag { .. }
+                            | SessionCommand::BeginStroke { .. }
+                            | SessionCommand::UpdateStroke { .. }
                     );
                     let affects_autosave = matches!(
                         &*command,

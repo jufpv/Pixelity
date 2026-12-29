@@ -1301,7 +1301,8 @@ impl RetouchStroke {
                                 continue;
                             }
                             let previous = accum_tile[index];
-                            let accumulated = if candidate > previous {
+                            let increased = candidate > previous;
+                            let accumulated = if increased {
                                 accum_tile[index] = candidate;
                                 candidate
                             } else {
@@ -1311,6 +1312,13 @@ impl RetouchStroke {
                             // multiple liée à la vitesse), multipliée par la
                             // sélection active.
                             let effective = (accumulated * selection_coverage).clamp(0.0, 1.0);
+                            // Hors étalement séquentiel, la cible est une
+                            // fonction pure de la base et de la couverture :
+                            // une touche qui n'augmente pas la couverture ne
+                            // peut pas modifier le pixel déjà composé.
+                            if !increased && kind != RetouchKind::Smudge {
+                                continue;
+                            }
 
                             let base_pixel = match base_tile {
                                 Some(bytes) => read_rgba(bytes, offset),

@@ -31,7 +31,7 @@ use crate::raster::blend_pixel;
 use crate::render::{compose_document, Frame};
 use crate::retouch::{CloneSource, RetouchSettings, RetouchStroke};
 use crate::selection;
-use crate::tile::{Tile, TileGrid, TileId, TILE_SIZE};
+use crate::tile::{read_rgba, write_rgba, Tile, TileGrid, TileId, TILE_SIZE};
 use crate::tree::DocModel;
 use crate::vector::{BooleanOp, Vec2};
 
@@ -176,6 +176,9 @@ pub struct FloodFillRequest {
     pub contiguous: bool,
     /// Composite visible servant d'échantillon à la place du calque cible.
     pub sample_source: Option<Arc<TileGrid>>,
+    /// Source dense pré-échantillonnée du remplissage interactif (réutilisée
+    /// entre les changements de tolérance sans recopier les tuiles).
+    pub sample_dense: Option<Arc<selection::ColorSelectionSource>>,
     /// Sélection active dans le repère local du calque.
     pub selection: Option<Arc<TileGrid>>,
     /// Largeur du canevas source (document).
@@ -277,15 +280,29 @@ impl PixelResolver {
                 .as_deref()
                 .map_or(255, |mask| mask.get(x, y).r)
         };
+        // Source dense une seule fois par appel (ou réutilisée par le geste
+        // interactif) : le flood-fill ne fait plus de lookup de tuile par pixel.
+        let owned_dense = if identity && request.sample_dense.is_none() {
+            let grid = request.sample_source.as_deref().unwrap_or(base_ref);
+            Some(selection::ColorSelectionSource::from_grid(
+                grid, width, height,
+            ))
+        } else {
+            None
+        };
+        let dense_source = if identity {
+            request.sample_dense.as_deref().or(owned_dense.as_ref())
+        } else {
+            None
+        };
         let sample_at = |x: i32, y: i32| -> Rgba8 {
+            if let Some(dense) = dense_source {
+                return dense.pixel_rgba(x, y);
+            }
             match request.sample_source.as_deref() {
                 Some(source) => {
-                    if identity {
-                        source.get(x, y)
-                    } else {
-                        let (sx, sy) = transform.apply(x as f32 + 0.5, y as f32 + 0.5);
-                        source.get(sx.floor() as i32, sy.floor() as i32)
-                    }
+                    let (sx, sy) = transform.apply(x as f32 + 0.5, y as f32 + 0.5);
+                    source.get(sx.floor() as i32, sy.floor() as i32)
                 }
                 None => base_ref.get(x, y),
             }
@@ -303,8 +320,7 @@ impl PixelResolver {
             if tolerance_all {
                 true
             } else {
-                crate::selection::color_distance_percent(sample_at(x, y), seed_color)
-                    <= tolerance + 1e-6
+                crate::selection::color_within_tolerance(sample_at(x, y), seed_color, tolerance)
             }
         };
         let eligible = |x: i32, y: i32| -> bool {
@@ -395,8 +411,11 @@ impl PixelResolver {
         }
 
         let base_alpha = request.color.a as f32 * opacity;
-        let mut dirty: Option<Rect> = None;
         let mut changed = false;
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        let mut max_x = i32::MIN;
+        let mut max_y = i32::MIN;
         for (y, x0, x1) in spans {
             let mut x = x0;
             while x < x1 {
@@ -408,13 +427,25 @@ impl PixelResolver {
                     x = end;
                     continue;
                 };
+                let selection_tile = match request.selection.as_deref() {
+                    Some(mask) => match mask.tile(tile_id) {
+                        Some(tile) => Some(tile.as_bytes()),
+                        None => {
+                            x = end;
+                            continue;
+                        }
+                    },
+                    None => None,
+                };
+                let (_, local_y) = TileId::local_pixel(x, y);
+                let row_offset = local_y as usize * TILE_SIZE as usize * 4;
+                let bytes = tile.as_bytes_mut();
                 for px in x..end {
-                    let (local_x, ly) = TileId::local_pixel(px, y);
-                    let dst = tile.get(local_x, ly);
-                    let coverage = if request.selection.is_some() {
-                        selection_coverage(px, y)
-                    } else {
-                        255
+                    let (local_x, _) = TileId::local_pixel(px, y);
+                    let offset = row_offset + local_x as usize * 4;
+                    let coverage = match selection_tile {
+                        Some(mask) => mask[offset],
+                        None => 255,
                     };
                     if coverage == 0 {
                         continue;
@@ -427,17 +458,17 @@ impl PixelResolver {
                     }
                     let source =
                         Rgba8::new(request.color.r, request.color.g, request.color.b, alpha);
+                    let dst = read_rgba(bytes, offset);
                     let blended = blend_pixel(dst, source);
                     if blended == dst {
                         continue;
                     }
-                    tile.set(local_x, ly, blended);
+                    write_rgba(bytes, offset, blended);
                     changed = true;
-                    let rect = Rect::new(px, y, 1, 1);
-                    dirty = Some(match dirty {
-                        Some(existing) => existing.union(&rect),
-                        None => rect,
-                    });
+                    min_x = min_x.min(px);
+                    max_x = max_x.max(px);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
                 }
                 x = end;
             }
@@ -445,7 +476,7 @@ impl PixelResolver {
         if !changed {
             return None;
         }
-        let dirty = dirty?;
+        let dirty = Rect::new(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1);
         if grid.is_unbounded() {
             grid.include_content_bounds(dirty);
         }

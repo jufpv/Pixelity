@@ -465,8 +465,8 @@ impl TileGrid {
         let mut grid = Self::new(width, height);
         for tile_y in 0..grid.tile_rows() {
             for tile_x in 0..grid.tile_columns() {
-                let mut tile = Tile::transparent();
-                let mut any = false;
+                let mut tile: Option<Tile> = None;
+                let mut any_alpha = false;
                 for local_y in 0..TILE_SIZE {
                     let y = tile_y * TILE_SIZE + local_y;
                     if y >= height {
@@ -478,15 +478,19 @@ impl TileGrid {
                             break;
                         }
                         let color = pixel(x, y);
-                        if color.a != 0 {
-                            any = true;
+                        if color == Rgba8::TRANSPARENT {
+                            continue;
                         }
-                        tile.set(local_x, local_y, color);
+                        any_alpha = any_alpha || color.a != 0;
+                        tile.get_or_insert_with(Tile::transparent)
+                            .set(local_x, local_y, color);
                     }
                 }
-                if any {
-                    grid.tiles
-                        .insert(TileId::new(tile_x, tile_y), Arc::new(tile));
+                if any_alpha {
+                    if let Some(tile) = tile {
+                        grid.tiles
+                            .insert(TileId::new(tile_x, tile_y), Arc::new(tile));
+                    }
                 }
             }
         }

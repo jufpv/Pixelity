@@ -19,7 +19,9 @@ use pixelity_core::crop::CropSpec;
 use pixelity_core::effects::is_known_effect;
 use pixelity_core::paint::{BrushSettings, PointerSample};
 use pixelity_core::retouch::{CloneSource, RetouchKind, RetouchSettings};
-use pixelity_core::selection::{self, SelectionMode};
+use pixelity_core::selection::{
+    self, ColorSelectionSource, ColorSelectionWorkspace, SelectionMode,
+};
 use pixelity_core::{
     layer_frame_in, AdjustmentInfo, AdjustmentOp, Affine, AppliedAdjustment, BooleanOp,
     ColorProfile, ContentMap, ControlStore, ControlValue, CoreError, DirtyRegion, DocHistory,
@@ -299,10 +301,9 @@ struct ActiveStroke {
 /// sélection de base, sans toucher à l'historique.
 #[derive(Clone, Debug)]
 struct ActiveColorSelection {
-    x: i32,
-    y: i32,
     seed: (i32, i32),
-    source: Option<TileGrid>,
+    source: Option<ColorSelectionSource>,
+    workspace: ColorSelectionWorkspace,
     base_selection: Option<Arc<TileGrid>>,
     mode: String,
     tolerance: f32,
@@ -316,6 +317,7 @@ struct ActiveFill {
     layer_name: String,
     base_content: ContentMap,
     base: Option<Arc<TileGrid>>,
+    dense_source: Option<Arc<ColorSelectionSource>>,
     transform: Affine,
     seed: (i32, i32),
     color: Rgba8,
@@ -3285,10 +3287,11 @@ impl SessionState {
         }
         let width = self.source_width;
         let height = self.source_height;
+        let seed = active.seed;
         let shape = match active.source.as_ref() {
-            Some(source) => {
-                selection::from_magic_wand(source, width, height, active.seed, tolerance, true)
-            }
+            Some(source) => active
+                .workspace
+                .from_magic_wand(source, seed, tolerance, true),
             None => TileGrid::new(width, height),
         };
         let combined = selection::combine(
@@ -3296,13 +3299,14 @@ impl SessionState {
             &shape,
             SelectionMode::parse(&active.mode),
         );
-        let summary = selection::summary(&combined);
-        self.selection = if summary.bounds.is_empty() {
-            None
-        } else {
-            Some(Arc::new(combined))
-        };
+        self.selection = Some(Arc::new(combined));
         *self.selection_cache.borrow_mut() = None;
+        // Calcule et met en cache le résumé/contour une seule fois ; le
+        // snapshot qui suit réutilise ce cache au lieu de refaire `summary`.
+        if self.selection_info().is_none() {
+            self.selection = None;
+            *self.selection_cache.borrow_mut() = None;
+        }
         active.tolerance = tolerance;
         self.active_color_selection = Some(active);
     }
@@ -3316,13 +3320,16 @@ impl SessionState {
         }
         let (sx, sy) = self.output_to_source_point(x as f32, y as f32);
         let seed = (sx.floor() as i32, sy.floor() as i32);
-        let source = self.sample_source_grid(false);
+        let width = self.source_width;
+        let height = self.source_height;
+        let source = self
+            .sample_source_grid(false)
+            .map(|grid| ColorSelectionSource::from_grid(&grid, width, height));
         let base_selection = self.selection.clone();
         self.active_color_selection = Some(ActiveColorSelection {
-            x,
-            y,
             seed,
             source,
+            workspace: ColorSelectionWorkspace::new(),
             base_selection,
             mode: mode.to_string(),
             tolerance: f32::NAN,
@@ -3341,17 +3348,37 @@ impl SessionState {
         let Some(active) = self.active_color_selection.take() else {
             return;
         };
-        self.selection = active.base_selection;
-        *self.selection_cache.borrow_mut() = None;
-        self.magic_wand(
-            active.x,
-            active.y,
-            tolerance,
-            true,
-            false,
-            0.0,
-            &active.mode,
-        );
+        let tolerance = if tolerance.is_finite() {
+            tolerance.clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        let needs_recompute =
+            !active.tolerance.is_finite() || (active.tolerance - tolerance).abs() >= f32::EPSILON;
+        if needs_recompute {
+            let width = self.source_width;
+            let height = self.source_height;
+            let seed = active.seed;
+            let mut active = active;
+            let shape = match active.source.as_ref() {
+                Some(source) => active
+                    .workspace
+                    .from_magic_wand(source, seed, tolerance, true),
+                None => TileGrid::new(width, height),
+            };
+            let combined = selection::combine(
+                active.base_selection.as_deref(),
+                &shape,
+                SelectionMode::parse(&active.mode),
+            );
+            self.selection = Some(Arc::new(combined));
+            *self.selection_cache.borrow_mut() = None;
+            if self.selection_info().is_none() {
+                self.selection = None;
+                *self.selection_cache.borrow_mut() = None;
+            }
+        }
+        self.push_history_plain("Sélection — Baguette magique", "auto_fix_high");
     }
 
     fn cancel_color_selection(&mut self) {
@@ -3973,6 +4000,7 @@ impl SessionState {
             tolerance,
             contiguous: true,
             sample_source: None,
+            sample_dense: None,
             selection: selection_mask,
             source_width: self.source_width,
             source_height: self.source_height,
@@ -4031,11 +4059,23 @@ impl SessionState {
         let base_content = self.content.clone();
         let base = base_content.tiles(&layer_id).cloned();
         let selection_mask = self.selection_for_layer(&layer_id);
+        let dense_source = if transform.is_identity() {
+            let empty = TileGrid::new(self.source_width, self.source_height);
+            let grid = base.as_deref().unwrap_or(&empty);
+            Some(Arc::new(ColorSelectionSource::from_grid(
+                grid,
+                self.source_width,
+                self.source_height,
+            )))
+        } else {
+            None
+        };
         let mut active = ActiveFill {
             layer_id,
             layer_name,
             base_content,
             base,
+            dense_source,
             transform,
             seed,
             color: self.fill_color(),
@@ -4069,6 +4109,7 @@ impl SessionState {
             tolerance,
             contiguous: true,
             sample_source: None,
+            sample_dense: active.dense_source.clone(),
             selection: active.selection.clone(),
             source_width: active.source_width,
             source_height: active.source_height,

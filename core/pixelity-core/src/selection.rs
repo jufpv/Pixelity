@@ -10,11 +10,11 @@
 //! aléatoire) et ne paniquent jamais sur des coordonnées hors bornes ou des
 //! dimensions nulles.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 
 use crate::color::Rgba8;
 use crate::geom::Rect;
-use crate::tile::TileGrid;
+use crate::tile::{Tile, TileGrid, TileId, TILE_SIZE};
 use crate::vector::Vec2;
 
 /// Nombre d'échantillons par axe pour l'anticrénelage des formes.
@@ -138,15 +138,16 @@ fn coverage_buffer(mask: &TileGrid) -> Vec<u8> {
         if area.is_empty() {
             continue;
         }
-        let origin_x = tile_rect.x;
-        let origin_y = tile_rect.y;
+        let bytes = tile.as_bytes();
         for y in area.y..area.bottom() {
-            let local_y = (y - origin_y) as u32;
+            let local_y = (y - tile_rect.y) as usize;
+            let row_offset = local_y * TILE_SIZE as usize * 4;
+            let dest_row = y as usize * w;
             for x in area.x..area.right() {
-                let local_x = (x - origin_x) as u32;
-                let value = tile.get(local_x, local_y).r;
+                let local_x = (x - tile_rect.x) as usize;
+                let value = bytes[row_offset + local_x * 4];
                 if value > 0 {
-                    buffer[y as usize * w + x as usize] = value;
+                    buffer[dest_row + x as usize] = value;
                 }
             }
         }
@@ -155,15 +156,63 @@ fn coverage_buffer(mask: &TileGrid) -> Vec<u8> {
 }
 
 /// Construit une grille à partir d'un tampon dense de couvertures.
+///
+/// Écrit directement les octets des tuiles (une ligne source par ligne de
+/// tuile) au lieu de passer par `TileGrid::from_fn` : aucun appel `Tile::set`
+/// ni calcul de coordonnée par pixel.
 fn grid_from_buffer(width: u32, height: u32, buffer: &[u8]) -> TileGrid {
+    if width == 0 || height == 0 {
+        return TileGrid::new(width, height);
+    }
     let w = width as usize;
-    TileGrid::from_fn(width, height, |x, y| {
-        let value = buffer
-            .get(y as usize * w + x as usize)
-            .copied()
-            .unwrap_or(0);
-        coverage_pixel(value)
-    })
+    let mut grid = TileGrid::new(width, height);
+    let columns = width.div_ceil(TILE_SIZE);
+    let rows = height.div_ceil(TILE_SIZE);
+    for tile_y in 0..rows {
+        let y0 = tile_y * TILE_SIZE;
+        let usable_height = (height - y0).min(TILE_SIZE) as usize;
+        for tile_x in 0..columns {
+            let x0 = tile_x * TILE_SIZE;
+            let usable_width = (width - x0).min(TILE_SIZE) as usize;
+            let mut any = false;
+            for local_y in 0..usable_height {
+                let y = y0 as usize + local_y;
+                let source_start = y * w + x0 as usize;
+                if buffer[source_start..source_start + usable_width]
+                    .iter()
+                    .any(|&value| value != 0)
+                {
+                    any = true;
+                    break;
+                }
+            }
+            if !any {
+                continue;
+            }
+            let mut tile = Tile::transparent();
+            let bytes = tile.as_bytes_mut();
+            for local_y in 0..usable_height {
+                let y = y0 as usize + local_y;
+                let source_start = y * w + x0 as usize;
+                let source = &buffer[source_start..source_start + usable_width];
+                let destination_start = local_y * TILE_SIZE as usize * 4;
+                let destination =
+                    &mut bytes[destination_start..destination_start + usable_width * 4];
+                for (local_x, &value) in source.iter().enumerate() {
+                    if value == 0 {
+                        continue;
+                    }
+                    let offset = local_x * 4;
+                    destination[offset] = value;
+                    destination[offset + 1] = value;
+                    destination[offset + 2] = value;
+                    destination[offset + 3] = 255;
+                }
+            }
+            grid.set_tile(TileId::new(tile_x, tile_y), Arc::new(tile));
+        }
+    }
+    grid
 }
 
 /// Rectangle de sélection, rogné au document.
@@ -174,13 +223,46 @@ fn grid_from_buffer(width: u32, height: u32, buffer: &[u8]) -> TileGrid {
 /// l'homogénéité de l'API mais n'a aucun effet sur un rectangle entier.
 pub fn from_rect(width: u32, height: u32, rect: Rect, _antialias: bool) -> TileGrid {
     let clipped = rect.clip(width, height);
+    let mut grid = TileGrid::new(width, height);
     if clipped.is_empty() || width == 0 || height == 0 {
-        return TileGrid::new(width, height);
+        return grid;
     }
-    TileGrid::from_fn(width, height, |x, y| {
-        let inside = clipped.contains(x as i32, y as i32);
-        coverage_pixel(if inside { 255 } else { 0 })
-    })
+    let first_column = clipped.x.div_euclid(TILE_SIZE as i32);
+    let last_column = (clipped.right() - 1).div_euclid(TILE_SIZE as i32);
+    let first_row = clipped.y.div_euclid(TILE_SIZE as i32);
+    let last_row = (clipped.bottom() - 1).div_euclid(TILE_SIZE as i32);
+    for row in first_row..=last_row {
+        for column in first_column..=last_column {
+            let tile_rect = Rect::new(
+                column * TILE_SIZE as i32,
+                row * TILE_SIZE as i32,
+                TILE_SIZE as i32,
+                TILE_SIZE as i32,
+            );
+            let sub = clipped.intersection(&tile_rect);
+            if sub.is_empty() {
+                continue;
+            }
+            let mut tile = Tile::transparent();
+            let bytes = tile.as_bytes_mut();
+            let width_px = (sub.right() - sub.x) as usize;
+            let pattern_len = width_px * 4;
+            for y in sub.y..sub.bottom() {
+                let local_y = (y - tile_rect.y) as usize;
+                let local_x = (sub.x - tile_rect.x) as usize;
+                let start = local_y * TILE_SIZE as usize * 4 + local_x * 4;
+                let row = &mut bytes[start..start + pattern_len];
+                for pixel in row.chunks_exact_mut(4) {
+                    pixel[0] = 255;
+                    pixel[1] = 255;
+                    pixel[2] = 255;
+                    pixel[3] = 255;
+                }
+            }
+            grid.set_tile(TileId::new(column as u32, row as u32), Arc::new(tile));
+        }
+    }
+    grid
 }
 
 /// Ellipse inscrite dans `rect`, rognée au document.
@@ -207,34 +289,70 @@ pub fn from_ellipse(width: u32, height: u32, rect: Rect, antialias: bool) -> Til
         dx * dx + dy * dy <= 1.0 + EPSILON
     };
     let step = 1.0 / SUPERSAMPLE as f32;
-    TileGrid::from_fn(width, height, |x, y| {
-        if !clipped.contains(x as i32, y as i32) {
-            return Rgba8::TRANSPARENT;
-        }
-        let value = if antialias {
-            let mut hits = 0u32;
-            for sample_y in 0..SUPERSAMPLE {
-                let py = y as f32 + (sample_y as f32 + 0.5) * step;
-                for sample_x in 0..SUPERSAMPLE {
-                    let px = x as f32 + (sample_x as f32 + 0.5) * step;
-                    if inside(px, py) {
-                        hits += 1;
+    let samples = (SUPERSAMPLE * SUPERSAMPLE) as f32;
+    let mut grid = TileGrid::new(width, height);
+    let first_column = clipped.x.div_euclid(TILE_SIZE as i32);
+    let last_column = (clipped.right() - 1).div_euclid(TILE_SIZE as i32);
+    let first_row = clipped.y.div_euclid(TILE_SIZE as i32);
+    let last_row = (clipped.bottom() - 1).div_euclid(TILE_SIZE as i32);
+    for row in first_row..=last_row {
+        for column in first_column..=last_column {
+            let tile_rect = Rect::new(
+                column * TILE_SIZE as i32,
+                row * TILE_SIZE as i32,
+                TILE_SIZE as i32,
+                TILE_SIZE as i32,
+            );
+            let sub = clipped.intersection(&tile_rect);
+            if sub.is_empty() {
+                continue;
+            }
+            let mut tile = Tile::transparent();
+            let bytes = tile.as_bytes_mut();
+            let mut any = false;
+            for y in sub.y..sub.bottom() {
+                let local_y = (y - tile_rect.y) as usize;
+                let row_offset = local_y * TILE_SIZE as usize * 4;
+                for x in sub.x..sub.right() {
+                    let value = if antialias {
+                        let mut hits = 0u32;
+                        for sample_y in 0..SUPERSAMPLE {
+                            let py = y as f32 + (sample_y as f32 + 0.5) * step;
+                            for sample_x in 0..SUPERSAMPLE {
+                                let px = x as f32 + (sample_x as f32 + 0.5) * step;
+                                if inside(px, py) {
+                                    hits += 1;
+                                }
+                            }
+                        }
+                        (hits as f32 * 255.0 / samples).round() as u8
+                    } else {
+                        let px = x as f32 + 0.5;
+                        let py = y as f32 + 0.5;
+                        if inside(px, py) {
+                            255
+                        } else {
+                            0
+                        }
+                    };
+                    if value == 0 {
+                        continue;
                     }
+                    any = true;
+                    let local_x = (x - tile_rect.x) as usize;
+                    let offset = row_offset + local_x * 4;
+                    bytes[offset] = value;
+                    bytes[offset + 1] = value;
+                    bytes[offset + 2] = value;
+                    bytes[offset + 3] = 255;
                 }
             }
-            let samples = (SUPERSAMPLE * SUPERSAMPLE) as f32;
-            (hits as f32 * 255.0 / samples).round() as u8
-        } else {
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            if inside(px, py) {
-                255
-            } else {
-                0
+            if any {
+                grid.set_tile(TileId::new(column as u32, row as u32), Arc::new(tile));
             }
-        };
-        coverage_pixel(value)
-    })
+        }
+    }
+    grid
 }
 
 /// Lasso libre : polygone fermé implicite, éventuellement lissé.
@@ -443,6 +561,296 @@ fn clamp_percent(value: f32) -> f32 {
     }
 }
 
+/// Source dense mise en cache pour les sélections par couleur interactives.
+///
+/// Le canevas est échantillonné une seule fois en RGBA8 compact : les mises à
+/// jour de tolérance ne refont plus de lookup `BTreeMap` par pixel.
+#[derive(Clone, Debug)]
+pub struct ColorSelectionSource {
+    width: u32,
+    height: u32,
+    pixels: Vec<u32>,
+}
+
+impl ColorSelectionSource {
+    /// Échantillonne `source` dans le rectangle document `width × height`.
+    ///
+    /// Les tuiles absentes ou hors canevas valent transparent (0).
+    pub fn from_grid(source: &TileGrid, width: u32, height: u32) -> Self {
+        let total = (width as usize).saturating_mul(height as usize);
+        let mut pixels = vec![0u32; total];
+        if width == 0 || height == 0 {
+            return Self {
+                width,
+                height,
+                pixels,
+            };
+        }
+        let document = Rect::from_size(width, height);
+        let w = width as usize;
+        for (id, tile) in source.iter_tiles() {
+            let tile_rect = id.rect();
+            let area = tile_rect.intersection(&document);
+            if area.is_empty() {
+                continue;
+            }
+            let bytes = tile.as_bytes();
+            for y in area.y..area.bottom() {
+                let local_y = (y - tile_rect.y) as usize;
+                let row_offset = local_y * TILE_SIZE as usize * 4;
+                let destination_y = y as usize * w;
+                for x in area.x..area.right() {
+                    let local_x = (x - tile_rect.x) as usize;
+                    let offset = row_offset + local_x * 4;
+                    let packed = u32::from(bytes[offset])
+                        | (u32::from(bytes[offset + 1]) << 8)
+                        | (u32::from(bytes[offset + 2]) << 16)
+                        | (u32::from(bytes[offset + 3]) << 24);
+                    pixels[destination_y + x as usize] = packed;
+                }
+            }
+        }
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
+
+    /// Largeur du canevas échantillonné.
+    pub const fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// Hauteur du canevas échantillonné.
+    pub const fn height(&self) -> u32 {
+        self.height
+    }
+
+    #[inline]
+    fn pixel(&self, x: usize, y: usize) -> u32 {
+        self.pixels[y * self.width as usize + x]
+    }
+
+    /// Lit un pixel échantillonné ; hors canevas vaut transparent.
+    #[inline]
+    pub fn pixel_rgba(&self, x: i32, y: i32) -> Rgba8 {
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return Rgba8::TRANSPARENT;
+        }
+        unpack_rgba(self.pixel(x as usize, y as usize))
+    }
+}
+
+#[inline]
+fn unpack_rgba(packed: u32) -> Rgba8 {
+    Rgba8::new(
+        (packed & 0xFF) as u8,
+        ((packed >> 8) & 0xFF) as u8,
+        ((packed >> 16) & 0xFF) as u8,
+        ((packed >> 24) & 0xFF) as u8,
+    )
+}
+
+#[inline]
+fn pack_rgba(color: Rgba8) -> u32 {
+    u32::from(color.r)
+        | (u32::from(color.g) << 8)
+        | (u32::from(color.b) << 16)
+        | (u32::from(color.a) << 24)
+}
+
+/// Vrai si deux couleurs sont dans la tolérance normalisée `0..=100`.
+///
+/// Même formule que [`color_distance_percent`], avec un chemin entier sans
+/// racine carrée loin du seuil et un repli flottant exact au voisinage.
+#[inline]
+pub fn color_within_tolerance(color: Rgba8, reference: Rgba8, tolerance: f32) -> bool {
+    color_matches_packed(pack_rgba(color), pack_rgba(reference), tolerance)
+}
+
+#[inline]
+fn color_matches_packed(pixel: u32, seed: u32, tolerance: f32) -> bool {
+    let dr = (pixel & 0xFF) as i64 - (seed & 0xFF) as i64;
+    let dg = ((pixel >> 8) & 0xFF) as i64 - ((seed >> 8) & 0xFF) as i64;
+    let db = ((pixel >> 16) & 0xFF) as i64 - ((seed >> 16) & 0xFF) as i64;
+    let da = ((pixel >> 24) & 0xFF) as i64 - ((seed >> 24) & 0xFF) as i64;
+    let sum_sq = (dr * dr + dg * dg + db * db + da * da) as f64;
+    // distance = sqrt(sum_sq) * 100 / 510 = sqrt(sum_sq) / 5.1
+    let limit = (f64::from(tolerance) + 1e-6) * 5.1;
+    let limit_sq = limit * limit;
+    // Loin du seuil, le carré entier suffit. À moins d'une unité du seuil,
+    // on retombe sur la formule flottante d'origine pour une égalité exacte.
+    if sum_sq <= limit_sq - 1.0 {
+        return true;
+    }
+    if sum_sq >= limit_sq + 1.0 {
+        return false;
+    }
+    color_distance_percent(unpack_rgba(pixel), unpack_rgba(seed)) <= tolerance + 1e-6
+}
+
+/// Tampon de travail réutilisable d'une sélection couleur interactive.
+///
+/// Le masque dense est conservé entre deux tolérances afin d'éviter de
+/// réallouer plusieurs mégaoctets à chaque mouvement du pointeur.
+#[derive(Clone, Debug, Default)]
+pub struct ColorSelectionWorkspace {
+    selected: Vec<u8>,
+    stack: Vec<(usize, usize)>,
+}
+
+impl ColorSelectionWorkspace {
+    /// Crée un espace de travail vide.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Baguette magique sur une source dense mise en cache.
+    ///
+    /// Même sémantique que [`from_magic_wand`] ; le flood-fill 4-connexe
+    /// utilise un remplissage par plages (piles de runs horizontaux) et le
+    /// tampon `selected` de l'espace de travail.
+    pub fn from_magic_wand(
+        &mut self,
+        source: &ColorSelectionSource,
+        seed: (i32, i32),
+        tolerance: f32,
+        contiguous: bool,
+    ) -> TileGrid {
+        let width = source.width;
+        let height = source.height;
+        if width == 0 || height == 0 {
+            return TileGrid::new(width, height);
+        }
+        let tolerance = clamp_percent(tolerance);
+        let seed_in_bounds =
+            seed.0 >= 0 && seed.1 >= 0 && (seed.0 as u32) < width && (seed.1 as u32) < height;
+        if contiguous && !seed_in_bounds {
+            return TileGrid::new(width, height);
+        }
+        let seed_color = if seed_in_bounds {
+            source.pixel(seed.0 as usize, seed.1 as usize)
+        } else {
+            0
+        };
+        let w = width as usize;
+        let h = height as usize;
+        let Some(total) = w.checked_mul(h) else {
+            return TileGrid::new(width, height);
+        };
+        let selected = &mut self.selected;
+        selected.clear();
+        selected.resize(total, 0);
+        if !contiguous {
+            for y in 0..h {
+                let row = y * w;
+                for x in 0..w {
+                    if color_matches_packed(source.pixels[row + x], seed_color, tolerance) {
+                        selected[row + x] = 255;
+                    }
+                }
+            }
+        } else {
+            let matches = |x: usize, y: usize| -> bool {
+                color_matches_packed(source.pixels[y * w + x], seed_color, tolerance)
+            };
+            let stack = &mut self.stack;
+            stack.clear();
+            let seed_x = seed.0 as usize;
+            let seed_y = seed.1 as usize;
+            if matches(seed_x, seed_y) {
+                stack.push((seed_x, seed_y));
+            }
+            while let Some((x, y)) = stack.pop() {
+                let row = y * w;
+                if selected[row + x] != 0 || !matches(x, y) {
+                    continue;
+                }
+                let mut left = x;
+                while left > 0 && selected[row + left - 1] == 0 && matches(left - 1, y) {
+                    left -= 1;
+                }
+                let mut right = x;
+                while right + 1 < w && selected[row + right + 1] == 0 && matches(right + 1, y) {
+                    right += 1;
+                }
+                selected[row + left..=row + right].fill(255);
+                for ny in [y.checked_sub(1), (y + 1 < h).then_some(y + 1)] {
+                    let Some(ny) = ny else { continue };
+                    let neighbor_row = ny * w;
+                    let mut nx = left;
+                    while nx <= right {
+                        let index = neighbor_row + nx;
+                        if selected[index] == 0 && matches(nx, ny) {
+                            stack.push((nx, ny));
+                            while nx <= right && selected[neighbor_row + nx] == 0 && matches(nx, ny)
+                            {
+                                nx += 1;
+                            }
+                        } else {
+                            nx += 1;
+                        }
+                    }
+                }
+            }
+        }
+        grid_from_buffer(width, height, selected)
+    }
+}
+
+/// Raccourci sans réutilisation de tampon pour la baguette magique dense.
+pub fn from_magic_wand_source(
+    source: &ColorSelectionSource,
+    seed: (i32, i32),
+    tolerance: f32,
+    contiguous: bool,
+) -> TileGrid {
+    ColorSelectionWorkspace::new().from_magic_wand(source, seed, tolerance, contiguous)
+}
+
+/// Sélection par plage de couleurs sur une source dense mise en cache.
+pub fn from_color_range_source(
+    source: &ColorSelectionSource,
+    target: Rgba8,
+    range: f32,
+    smoothness: f32,
+) -> TileGrid {
+    let width = source.width;
+    let height = source.height;
+    if width == 0 || height == 0 {
+        return TileGrid::new(width, height);
+    }
+    let range = clamp_percent(range);
+    let smoothness = clamp_percent(smoothness);
+    let target_packed = u32::from(target.r)
+        | (u32::from(target.g) << 8)
+        | (u32::from(target.b) << 16)
+        | (u32::from(target.a) << 24);
+    let w = width as usize;
+    let h = height as usize;
+    let mut buffer = vec![0u8; w.saturating_mul(h)];
+    for y in 0..h {
+        let row = y * w;
+        for x in 0..w {
+            let distance = color_distance_percent(
+                unpack_rgba(source.pixels[row + x]),
+                unpack_rgba(target_packed),
+            );
+            let value = if distance <= range {
+                255
+            } else if smoothness <= 0.0 {
+                0
+            } else {
+                let t = (1.0 - (distance - range) / smoothness).clamp(0.0, 1.0);
+                (t * 255.0).round() as u8
+            };
+            buffer[row + x] = value;
+        }
+    }
+    grid_from_buffer(width, height, &buffer)
+}
+
 /// Baguette magique : sélectionne les pixels proches de la couleur du germe.
 ///
 /// Le canevas fait `width × height` ; les couleurs sont lues dans `source`
@@ -464,54 +872,8 @@ pub fn from_magic_wand(
     if width == 0 || height == 0 {
         return TileGrid::new(width, height);
     }
-    let tolerance = clamp_percent(tolerance);
-    let seed_in_bounds =
-        seed.0 >= 0 && seed.1 >= 0 && (seed.0 as u32) < width && (seed.1 as u32) < height;
-    if contiguous && !seed_in_bounds {
-        return TileGrid::new(width, height);
-    }
-    let seed_color = source.get(seed.0, seed.1);
-    let matches =
-        |color: Rgba8| -> bool { color_distance_percent(color, seed_color) <= tolerance + 1e-6 };
-
-    if !contiguous {
-        return TileGrid::from_fn(width, height, |x, y| {
-            let color = source.get(x as i32, y as i32);
-            coverage_pixel(if matches(color) { 255 } else { 0 })
-        });
-    }
-
-    let Some(total) = (width as usize).checked_mul(height as usize) else {
-        return TileGrid::new(width, height);
-    };
-    let w = width as usize;
-    let h = height as usize;
-    let mut selected = vec![0u8; total];
-    let mut visited = vec![false; total];
-    let mut queue: VecDeque<(i32, i32)> = VecDeque::new();
-    queue.push_back(seed);
-    while let Some((x, y)) = queue.pop_front() {
-        if x < 0 || y < 0 || x >= width as i32 || y >= height as i32 {
-            continue;
-        }
-        let index = y as usize * w + x as usize;
-        if visited[index] {
-            continue;
-        }
-        visited[index] = true;
-        if !matches(source.get(x, y)) {
-            continue;
-        }
-        selected[index] = 255;
-        queue.push_back((x + 1, y));
-        queue.push_back((x - 1, y));
-        queue.push_back((x, y + 1));
-        queue.push_back((x, y - 1));
-    }
-    if selected.len() != w * h {
-        return TileGrid::new(width, height);
-    }
-    grid_from_buffer(width, height, &selected)
+    let dense = ColorSelectionSource::from_grid(source, width, height);
+    from_magic_wand_source(&dense, seed, tolerance, contiguous)
 }
 
 /// Sélection par plage de couleurs globale autour de `target`.
@@ -532,21 +894,8 @@ pub fn from_color_range(
     if width == 0 || height == 0 {
         return TileGrid::new(width, height);
     }
-    let range = clamp_percent(range);
-    let smoothness = clamp_percent(smoothness);
-    TileGrid::from_fn(width, height, |x, y| {
-        let color = source.get(x as i32, y as i32);
-        let distance = color_distance_percent(color, target);
-        let value = if distance <= range {
-            255
-        } else if smoothness <= 0.0 {
-            0
-        } else {
-            let t = (1.0 - (distance - range) / smoothness).clamp(0.0, 1.0);
-            (t * 255.0).round() as u8
-        };
-        coverage_pixel(value)
-    })
+    let dense = ColorSelectionSource::from_grid(source, width, height);
+    from_color_range_source(&dense, target, range, smoothness)
 }
 
 /// Combine une forme avec une sélection existante selon `mode`.
@@ -568,19 +917,36 @@ pub fn combine(base: Option<&TileGrid>, shape: &TileGrid, mode: SelectionMode) -
         return TileGrid::new(shape.width(), shape.height());
     }
     let base = base.expect("base vérifiée non nulle");
-    TileGrid::from_fn(shape.width(), shape.height(), |x, y| {
-        let x = x as i32;
-        let y = y as i32;
-        let source = get_coverage(shape, x, y) as f32;
-        let backdrop = get_coverage(base, x, y) as f32;
-        let value = match mode {
-            SelectionMode::Replace => source,
-            SelectionMode::Add => source.max(backdrop),
-            SelectionMode::Subtract => (backdrop * (1.0 - source / 255.0)).round(),
-            SelectionMode::Intersect => source.min(backdrop),
-        };
-        coverage_pixel(value.clamp(0.0, 255.0) as u8)
-    })
+    let width = shape.width();
+    let height = shape.height();
+    let shape_buffer = coverage_buffer(shape);
+    let same_dimensions = base.width() == width && base.height() == height;
+    let base_buffer = if same_dimensions {
+        coverage_buffer(base)
+    } else {
+        Vec::new()
+    };
+    let w = width as usize;
+    let mut output = vec![0u8; w.saturating_mul(height as usize)];
+    for y in 0..height as usize {
+        let row = y * w;
+        for x in 0..width as usize {
+            let source = shape_buffer[row + x] as f32;
+            let backdrop = if same_dimensions {
+                base_buffer[row + x] as f32
+            } else {
+                get_coverage(base, x as i32, y as i32) as f32
+            };
+            let value = match mode {
+                SelectionMode::Replace => source,
+                SelectionMode::Add => source.max(backdrop),
+                SelectionMode::Subtract => (backdrop * (1.0 - source / 255.0)).round(),
+                SelectionMode::Intersect => source.min(backdrop),
+            };
+            output[row + x] = value.clamp(0.0, 255.0) as u8;
+        }
+    }
+    grid_from_buffer(width, height, &output)
 }
 
 /// Contours fermés de la sélection, en coordonnées document.
@@ -611,76 +977,119 @@ pub fn outline_in_bounds(mask: &TileGrid, bounds: Rect) -> Vec<Vec<Vec2>> {
     let y0 = clipped.y;
     let w = clipped.width as usize;
     let h = clipped.height as usize;
-    let mut inside = vec![false; w * h];
-    for j in 0..h {
-        for i in 0..w {
-            inside[j * w + i] = mask.get(x0 + i as i32, y0 + j as i32).r >= 128;
+    let mut inside = vec![0u8; w * h];
+    let clipped_rect = Rect::new(x0, y0, clipped.width, clipped.height);
+    for (id, tile) in mask.iter_tiles() {
+        let tile_rect = id.rect();
+        let area = tile_rect.intersection(&clipped_rect);
+        if area.is_empty() {
+            continue;
+        }
+        let bytes = tile.as_bytes();
+        for y in area.y..area.bottom() {
+            let local_y = (y - tile_rect.y) as usize;
+            let row_offset = local_y * TILE_SIZE as usize * 4;
+            let dest_row = (y - y0) as usize * w;
+            for x in area.x..area.right() {
+                let local_x = (x - tile_rect.x) as usize;
+                if bytes[row_offset + local_x * 4] >= 128 {
+                    inside[dest_row + (x - x0) as usize] = 1;
+                }
+            }
         }
     }
     let at = |i: isize, j: isize| -> bool {
         if i < 0 || j < 0 || i >= w as isize || j >= h as isize {
             return false;
         }
-        inside[j as usize * w + i as usize]
+        inside[j as usize * w + i as usize] != 0
     };
-    let mut edges: BTreeMap<(i32, i32), Vec<(i32, i32)>> = BTreeMap::new();
-    let mut add_edge = |from: (i32, i32), to: (i32, i32)| {
-        edges.entry(from).or_default().push(to);
-    };
+    // Une case par sommet de la grille de la sélection. Les bits indiquent
+    // les arêtes sortantes orientées (intérieur à droite) :
+    // E=1, S=2, W=4, N=8. Indexation colonne-major pour retrouver l'ordre
+    // déterministe de l'ancienne BTreeMap (x puis y).
+    let vertex_columns = w + 1;
+    let vertex_rows = h + 1;
+    let mut out_edges = vec![0u8; vertex_columns * vertex_rows];
     for j in 0..h {
         for i in 0..w {
-            if !inside[j * w + i] {
+            if inside[j * w + i] == 0 {
                 continue;
             }
-            let x = x0 + i as i32;
-            let y = y0 + j as i32;
             let ii = i as isize;
             let jj = j as isize;
             if !at(ii, jj - 1) {
-                add_edge((x, y), (x + 1, y));
+                out_edges[i * vertex_rows + j] |= 1;
             }
             if !at(ii + 1, jj) {
-                add_edge((x + 1, y), (x + 1, y + 1));
+                out_edges[(i + 1) * vertex_rows + j] |= 2;
             }
             if !at(ii, jj + 1) {
-                add_edge((x + 1, y + 1), (x, y + 1));
+                out_edges[(i + 1) * vertex_rows + j + 1] |= 4;
             }
             if !at(ii - 1, jj) {
-                add_edge((x, y + 1), (x, y));
+                out_edges[i * vertex_rows + j + 1] |= 8;
             }
         }
     }
-
-    let mut contours = Vec::new();
-    while !edges.is_empty() {
-        let start = *edges.keys().next().expect("carte non vide");
-        let mut current = edges
-            .get_mut(&start)
-            .and_then(|ends| ends.pop())
-            .expect("arête sortante");
-        if edges.get(&start).is_some_and(Vec::is_empty) {
-            edges.remove(&start);
+    let take_direction = |bits: &mut u8| -> u8 {
+        for direction in [1u8, 2, 4, 8] {
+            if *bits & direction != 0 {
+                *bits &= !direction;
+                return direction;
+            }
         }
-        let mut loop_points = vec![start];
-        let limit = w.saturating_mul(h).saturating_mul(4).saturating_add(16);
+        0
+    };
+    let mut contours = Vec::new();
+    let total_vertices = out_edges.len();
+    let mut cursor = 0usize;
+    let limit = w.saturating_mul(h).saturating_mul(4).saturating_add(16);
+    while cursor < total_vertices {
+        while cursor < total_vertices && out_edges[cursor] == 0 {
+            cursor += 1;
+        }
+        if cursor >= total_vertices {
+            break;
+        }
+        let start_index = cursor;
+        let start_i = start_index / vertex_rows;
+        let start_j = start_index % vertex_rows;
+        let mut direction = take_direction(&mut out_edges[start_index]);
+        if direction == 0 {
+            cursor += 1;
+            continue;
+        }
+        let mut current_i = start_i;
+        let mut current_j = start_j;
+        let mut loop_points = vec![(x0 + start_i as i32, y0 + start_j as i32)];
         let mut guard = 0usize;
-        while current != start && guard < limit {
+        while guard < limit {
             guard += 1;
-            loop_points.push(current);
-            let Some(ends) = edges.get_mut(&current) else {
+            match direction {
+                1 => current_i += 1,
+                2 => current_j += 1,
+                4 => current_i -= 1,
+                8 => current_j -= 1,
+                _ => break,
+            }
+            if current_i == start_i && current_j == start_j {
+                break;
+            }
+            loop_points.push((x0 + current_i as i32, y0 + current_j as i32));
+            let index = current_i * vertex_rows + current_j;
+            let Some(bits) = out_edges.get_mut(index) else {
                 break;
             };
-            let next = ends.pop().expect("arête sortante");
-            if ends.is_empty() {
-                edges.remove(&current);
+            let next = take_direction(bits);
+            if next == 0 {
+                break;
             }
-            current = next;
+            direction = next;
         }
         if loop_points.len() < 3 {
             continue;
         }
-        // Supprime les sommets intermédiaires alignés (arêtes de pixels
-        // successives dans la même direction).
         let n = loop_points.len();
         let mut simplified = Vec::with_capacity(n);
         for i in 0..n {
@@ -969,8 +1378,7 @@ pub fn summary(mask: &TileGrid) -> SelectionSummary {
             covered: 0.0,
         };
     }
-    let buffer = coverage_buffer(mask);
-    let w = width as usize;
+    let document = Rect::from_size(width, height);
     let mut min_x = u32::MAX;
     let mut min_y = u32::MAX;
     let mut max_x = 0u32;
@@ -978,18 +1386,41 @@ pub fn summary(mask: &TileGrid) -> SelectionSummary {
     let mut found = false;
     let mut non_zero = 0u64;
     let mut coverage_sum = 0u64;
-    for y in 0..height {
-        let row = &buffer[y as usize * w..(y as usize + 1) * w];
-        for (x, &value) in row.iter().enumerate() {
-            if value > 0 {
-                let x = x as u32;
+    for (id, tile) in mask.iter_tiles() {
+        let tile_rect = id.rect();
+        let area = tile_rect.intersection(&document);
+        if area.is_empty() {
+            continue;
+        }
+        let bytes = tile.as_bytes();
+        for y in area.y..area.bottom() {
+            let local_y = (y - tile_rect.y) as usize;
+            let row_offset = local_y * TILE_SIZE as usize * 4;
+            let row = &bytes[row_offset..row_offset + TILE_SIZE as usize * 4];
+            let mut row_non_zero = 0u64;
+            let mut row_sum = 0u64;
+            let mut row_min_x = u32::MAX;
+            let mut row_max_x = 0u32;
+            for x in area.x..area.right() {
+                let local_x = (x - tile_rect.x) as usize;
+                let value = row[local_x * 4];
+                if value > 0 {
+                    row_non_zero += 1;
+                    row_sum += u64::from(value);
+                    let ux = x as u32;
+                    row_min_x = row_min_x.min(ux);
+                    row_max_x = row_max_x.max(ux);
+                }
+            }
+            if row_non_zero > 0 {
                 found = true;
-                non_zero += 1;
-                coverage_sum += value as u64;
-                min_x = min_x.min(x);
-                min_y = min_y.min(y);
-                max_x = max_x.max(x);
-                max_y = max_y.max(y);
+                non_zero += row_non_zero;
+                coverage_sum += row_sum;
+                let uy = y as u32;
+                min_y = min_y.min(uy);
+                max_y = max_y.max(uy);
+                min_x = min_x.min(row_min_x);
+                max_x = max_x.max(row_max_x);
             }
         }
     }

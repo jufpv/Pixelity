@@ -22,6 +22,7 @@ fn request(seed: (i32, i32), color: Rgba8, tolerance: f32) -> FloodFillRequest {
         tolerance,
         contiguous: true,
         sample_source: None,
+        sample_dense: None,
         selection: None,
         source_width: 8,
         source_height: 8,

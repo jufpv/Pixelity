@@ -66,6 +66,7 @@ class FfiSession extends PixelitySessionBase {
     _hadSnapshot = true;
     _snapshot = snapshot;
     _viewCache = null;
+    _liveStrokeRevision = null;
   }
 
   /// Cache associé à l'instantané courant, créé paresseusement.
@@ -138,6 +139,22 @@ class FfiSession extends PixelitySessionBase {
   /// recalculs de flood fill.
   double? _pendingFloodFillTolerance;
   bool _floodFillDrainScheduled = false;
+
+  /// Dernière tolérance de sélection par couleur en attente (latest-wins) :
+  /// un glissement ne doit pas empiler les recalculs de baguette magique.
+  double? _pendingColorSelectionTolerance;
+  bool _colorSelectionDrainScheduled = false;
+
+  /// Échantillons de trait en attente : le pointeur peut produire plusieurs
+  /// événements entre deux commandes FFI ; ils sont envoyés dans l'ordre par
+  /// un seul drain de file, sans empiler un Future par événement.
+  final List<_PendingStrokeSample> _pendingStrokeSamples = [];
+  bool _strokeDrainScheduled = false;
+
+  /// Révision locale pendant un trait : l'acteur ne publie pas de snapshot
+  /// complet à chaque échantillon, mais le canevas doit voir la révision
+  /// avancer pour demander la frame GPU suivante.
+  int? _liveStrokeRevision;
 
   /// Dernière erreur typée ou technique observée, pour les tests et le journal.
   Object? get lastError => _lastError;
@@ -323,6 +340,9 @@ class FfiSession extends PixelitySessionBase {
     _warpGestureEpoch = null;
     _pendingNodeDrag = null;
     _pendingFloodFillTolerance = null;
+    _pendingColorSelectionTolerance = null;
+    _pendingStrokeSamples.clear();
+    _liveStrokeRevision = null;
     _pendingViewportRequest = null;
     _viewportSurfaceAttached = false;
     final subscription = _subscription;
@@ -2231,7 +2251,13 @@ class FfiSession extends PixelitySessionBase {
   // --- outils M4 ----------------------------------------------------------
 
   @override
-  int get contentRevision => _snapshot.renderRevision.toInt();
+  int get contentRevision =>
+      _liveStrokeRevision ?? _snapshot.renderRevision.toInt();
+
+  void _bumpLiveStrokeRevision() {
+    final current = _liveStrokeRevision ?? _snapshot.renderRevision.toInt();
+    _liveStrokeRevision = current + 1;
+  }
 
   @override
   SelectionSummary? get selection => _view.selection;
@@ -2375,30 +2401,51 @@ class FfiSession extends PixelitySessionBase {
     required double y,
     double tolerance = 0,
     String mode = 'Nouveau',
-  }) => unawaited(
-    _enqueue(
-      () => _handle.beginColorSelection(
-        x: x.round(),
-        y: y.round(),
-        tolerance: tolerance,
-        mode: mode,
+  }) {
+    _pendingColorSelectionTolerance = null;
+    unawaited(
+      _enqueue(
+        () => _handle.beginColorSelection(
+          x: x.round(),
+          y: y.round(),
+          tolerance: tolerance,
+          mode: mode,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   @override
-  void updateColorSelection(double tolerance) => unawaited(
-    _enqueue(() => _handle.updateColorSelection(tolerance: tolerance)),
-  );
+  void updateColorSelection(double tolerance) {
+    _pendingColorSelectionTolerance = tolerance;
+    if (_colorSelectionDrainScheduled) return;
+    _colorSelectionDrainScheduled = true;
+    unawaited(
+      _enqueue(() async {
+        try {
+          while (_pendingColorSelectionTolerance != null && !_disposed) {
+            final value = _pendingColorSelectionTolerance!;
+            _pendingColorSelectionTolerance = null;
+            await _handle.updateColorSelection(tolerance: value);
+          }
+        } finally {
+          _colorSelectionDrainScheduled = false;
+        }
+      }),
+    );
+  }
 
   @override
-  void endColorSelection(double tolerance) => unawaited(
-    _enqueue(() => _handle.endColorSelection(tolerance: tolerance)),
-  );
+  void endColorSelection(double tolerance) {
+    _pendingColorSelectionTolerance = null;
+    unawaited(_enqueue(() => _handle.endColorSelection(tolerance: tolerance)));
+  }
 
   @override
-  void cancelColorSelection() =>
-      unawaited(_enqueue(_handle.cancelColorSelection));
+  void cancelColorSelection() {
+    _pendingColorSelectionTolerance = null;
+    unawaited(_enqueue(_handle.cancelColorSelection));
+  }
 
   @override
   void invertSelection() => unawaited(_enqueue(_handle.invertSelection));
@@ -2464,17 +2511,22 @@ class FfiSession extends PixelitySessionBase {
     double tiltX = 0,
     double tiltY = 0,
   }) {
+    _pendingStrokeSamples.clear();
+    _liveStrokeRevision = _snapshot.renderRevision.toInt();
     _beginGesture();
     unawaited(
-      _enqueue(
-        () => _handle.beginStroke(
+      _enqueue(() async {
+        await _handle.beginStroke(
           x: x,
           y: y,
           pressure: pressure,
           tiltX: tiltX,
           tiltY: tiltY,
-        ),
-      ),
+        );
+        if (_disposed) return;
+        _bumpLiveStrokeRevision();
+        _liveSignal.emit();
+      }),
     );
   }
 
@@ -2485,17 +2537,34 @@ class FfiSession extends PixelitySessionBase {
     double pressure = 1,
     double tiltX = 0,
     double tiltY = 0,
-  }) => unawaited(
-    _enqueue(
-      () => _handle.updateStroke(
-        x: x,
-        y: y,
-        pressure: pressure,
-        tiltX: tiltX,
-        tiltY: tiltY,
-      ),
-    ),
-  );
+  }) {
+    _pendingStrokeSamples.add(
+      _PendingStrokeSample(x, y, pressure, tiltX, tiltY),
+    );
+    if (_strokeDrainScheduled) return;
+    _strokeDrainScheduled = true;
+    unawaited(
+      _enqueue(() async {
+        try {
+          while (_pendingStrokeSamples.isNotEmpty && !_disposed) {
+            final sample = _pendingStrokeSamples.removeAt(0);
+            await _handle.updateStroke(
+              x: sample.x,
+              y: sample.y,
+              pressure: sample.pressure,
+              tiltX: sample.tiltX,
+              tiltY: sample.tiltY,
+            );
+            if (_disposed) return;
+            _bumpLiveStrokeRevision();
+            _liveSignal.emit();
+          }
+        } finally {
+          _strokeDrainScheduled = false;
+        }
+      }),
+    );
+  }
 
   @override
   void endStroke() => _enqueueGestureEnd(_handle.endStroke);
@@ -3297,6 +3366,22 @@ class _PendingNodeDrag {
   final String part;
   final double x;
   final double y;
+}
+
+class _PendingStrokeSample {
+  const _PendingStrokeSample(
+    this.x,
+    this.y,
+    this.pressure,
+    this.tiltX,
+    this.tiltY,
+  );
+
+  final double x;
+  final double y;
+  final double pressure;
+  final double tiltX;
+  final double tiltY;
 }
 
 class _Signal extends ChangeNotifier {
