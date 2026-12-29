@@ -367,10 +367,7 @@ impl PaintStroke {
                 let base_tile = base.tile(id).map(|tile| tile.as_bytes());
                 let accum_tile = self.accum.get(&id).map(|tile| tile.as_slice());
                 let selection_tile = if preview.is_some() {
-                    match selection {
-                        Some(mask) => Some(mask.tile(id).map(|tile| tile.as_bytes())),
-                        None => None,
-                    }
+                    selection.map(|mask| mask.tile(id).map(|tile| tile.as_bytes()))
                 } else {
                     None
                 };
