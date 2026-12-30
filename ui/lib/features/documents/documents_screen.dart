@@ -242,6 +242,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final isPsd = _looksLikePsdNameOrBytes(picked.name, picked.bytes);
     PsdImportReport? inspected;
     var allowPsdDestructive = true;
+    var psdConfirmed = false;
     if (isPsd) {
       inspected = await session.inspectPsdImport(
         picked.bytes,
@@ -250,12 +251,9 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       );
       if (!context.mounted) return;
       if (inspected != null && inspected.requiresConfirmation) {
-        final confirmed = await _confirmPsdImport(
-          context,
-          l10n,
-          inspected,
-        );
+        final confirmed = await _confirmPsdImport(context, l10n, inspected);
         if (!context.mounted || !confirmed) return;
+        psdConfirmed = true;
       }
       allowPsdDestructive = inspected?.requiresConfirmation ?? true;
     }
@@ -285,12 +283,50 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     }
     final report = session.lastImportReport ?? inspected;
     if (isPsd && report != null) {
-      await _showPsdImportReport(context, l10n, report);
-      if (!context.mounted) return;
+      // La confirmation pré-import présente déjà les avertissements du même
+      // rapport : ne pas réafficher un second dialogue identique après import.
+      final alreadyShown =
+          psdConfirmed &&
+          inspected != null &&
+          _samePsdImportReport(inspected, report);
+      if (!alreadyShown) {
+        await _showPsdImportReport(context, l10n, report);
+        if (!context.mounted) return;
+      }
     }
     showToast(context, l10n.format('imported', {'name': picked.name}));
     _openEditor(context, waitForCanvasFrame: true);
   }
+}
+
+bool _samePsdImportReport(PsdImportReport a, PsdImportReport b) {
+  if (a.fileName != b.fileName ||
+      a.version != b.version ||
+      a.width != b.width ||
+      a.height != b.height ||
+      a.bitDepth != b.bitDepth ||
+      a.colorMode != b.colorMode ||
+      a.layersRead != b.layersRead ||
+      a.groupsRead != b.groupsRead ||
+      a.compositeUsed != b.compositeUsed ||
+      a.policy != b.policy ||
+      a.destructiveAllowed != b.destructiveAllowed ||
+      a.sourceIntact != b.sourceIntact ||
+      a.issues.length != b.issues.length) {
+    return false;
+  }
+  for (var i = 0; i < a.issues.length; i++) {
+    final left = a.issues[i];
+    final right = b.issues[i];
+    if (left.feature != right.feature ||
+        left.layerName != right.layerName ||
+        left.action != right.action ||
+        left.message != right.message ||
+        left.severity != right.severity) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool _isNativeArchiveName(String name) {
@@ -939,7 +975,8 @@ class _RecentRow extends StatelessWidget {
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
-                              AppStrings.of(context).t('recentTemporaryWarning'),
+                              AppStrings.of(context)
+                                  .t('recentTemporaryWarning'),
                               style: const TextStyle(
                                 fontFamily: UiFont.family,
                                 fontSize: 10.5,

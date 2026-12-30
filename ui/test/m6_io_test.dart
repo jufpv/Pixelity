@@ -373,7 +373,7 @@ void main() {
     });
 
     testWidgets(
-      'importer un PSD demande confirmation et affiche le rapport d\'import',
+      'importer un PSD demande confirmation sans réafficher le même rapport',
       (tester) async {
         final session = _TrackingSession()
           ..mockPsdImportReport = const PsdImportReport(
@@ -427,10 +427,57 @@ void main() {
         expect(session.lastAllowPsdDestructive, isTrue);
         expect(
           find.byKey(const ValueKey('psd-import-report-dialog')),
+          findsNothing,
+          reason: 'les avertissements déjà confirmés ne sont pas réaffichés',
+        );
+        expect(find.byType(EditorScreen), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'importer un PSD sans confirmation affiche le rapport une seule fois',
+      (tester) async {
+        final session = _TrackingSession()
+          ..mockPsdImportReport = const PsdImportReport(
+            fileName: 'affiche.psd',
+            version: 1,
+            width: 64,
+            height: 48,
+            bitDepth: 8,
+            colorMode: 3,
+            layersRead: 2,
+            groupsRead: 1,
+            compositeUsed: false,
+            issues: [
+              PsdImportIssue(
+                feature: 'calque',
+                layerName: 'Fond',
+                action: 'preserved',
+                message: 'Calque « Fond » importé en pixel.',
+                severity: 'info',
+              ),
+            ],
+            policy: 'visual',
+            destructiveAllowed: false,
+            sourceIntact: true,
+          );
+        fake.picked = PickedDocument(
+          name: 'affiche.psd',
+          bytes: Uint8List.fromList([0x38, 0x42, 0x50, 0x53]),
+        );
+        await tester.pumpWidget(PixelityApp(session: session));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Ouvrir'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('psd-import-confirm-dialog')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('psd-import-report-dialog')),
           findsOneWidget,
         );
-        expect(find.textContaining('calque texte PSD'), findsOneWidget);
-
         await tester.tap(find.byKey(const ValueKey('psd-import-report-close')));
         await tester.pumpAndSettle();
         expect(find.byType(EditorScreen), findsOneWidget);
