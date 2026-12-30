@@ -12,9 +12,16 @@ import 'sidebar_fade.dart';
 /// Ses contrôles suivent l'axe du [BottomPillAxisScope] parent : en ligne
 /// dans l'aperçu horizontal historique, en colonne dans la barre verticale.
 class BottomPill extends StatelessWidget {
-  const BottomPill({super.key, required this.child});
+  const BottomPill({
+    super.key,
+    required this.child,
+    this.tint,
+    this.borderColor,
+  });
 
   final Widget child;
+  final Color? tint;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +30,8 @@ class BottomPill extends StatelessWidget {
       builder: (context, fadeMask, blurFactor) => GlassPanel(
         radius: 28,
         blur: Pal.pillBlur,
-        tint: Pal.pillTint,
+        tint: tint ?? Pal.pillTint,
+        borderColor: borderColor,
         fadeMask: fadeMask,
         blurFactor: blurFactor,
         grouped: true,

@@ -134,10 +134,19 @@ void main() {
       expect(row.top, closeTo(24 + 8 + 48 + 6, 1));
       expect(row.bottom, closeTo(390 - 20 - 8, 1));
       expect(pill.width, 46);
-      expect(pill.height, 8 * 40 + 6);
+      // 7 proportions dans la pilule Rognage ; la validation est dans une
+      // pilule indépendante en dessous.
+      expect(pill.height, 7 * 40 + 6);
       expect(pill.left, greaterThanOrEqualTo(row.left - 0.5));
       expect(pill.right, lessThanOrEqualTo(row.right + 0.5));
       expect(pill.center.dx, closeTo(row.center.dx, 1));
+      final validatePill = tester.getRect(
+        find.byKey(const ValueKey('bottom-pill-crop-validate')),
+      );
+      expect(validatePill.top, greaterThan(pill.bottom));
+      expect(validatePill.width, 46);
+      expect(validatePill.height, 40 + 6);
+      expect(validatePill.center.dx, closeTo(row.center.dx, 1));
       // Le défilement vertical occupe toute la zone du dock, croix de
       // fermeture comprise : elle reste en tête du contenu scrollable.
       expect(viewport.top, closeTo(row.top, 1));

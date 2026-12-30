@@ -8,28 +8,24 @@ import '../../domain/controls.dart';
 import '../../domain/session.dart';
 import 'bottom_pill_layout.dart';
 
-/// Contrôles de l'outil Rognage dans la pilule du bas : boutons standard de
-/// pilule (40 × 40), proportions en icônes ou texte court puis validation.
+/// Teinte verte de la pilule dédiée à la validation du rognage.
+const Color cropValidatePillTint = Color(0x6B2DD4BF);
+const Color cropValidatePillBorder = Color(0x8C2DD4BF);
+
+/// Contrôles de l'outil Rognage dans la pilule du bas : proportions en
+/// icônes ou texte court. La validation vit dans sa propre pilule verte.
 class BottomCropControls extends StatelessWidget {
-  const BottomCropControls({
-    super.key,
-    required this.session,
-    required this.onValidate,
-  });
+  const BottomCropControls({super.key, required this.session});
 
   final PixelitySession session;
-  final VoidCallback onValidate;
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final validateLabel = strings.t('cropValidate');
     final tool = toolById('crop') ?? session.activeTool;
     final ratio = controlById(tool.options, 'ratio');
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
-        final canValidate = session.canCropSelectedLayer;
         final ratioValue = ratio == null
             ? ''
             : session.choiceValue('tool:crop', ratio);
@@ -69,6 +65,34 @@ class BottomCropControls extends StatelessWidget {
                     ),
                 ],
               ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Bouton « Valider le rognage » isolé dans sa propre pilule verte, placée en
+/// bas de la colonne d'options de Rognage.
+class BottomCropValidateControls extends StatelessWidget {
+  const BottomCropValidateControls({
+    super.key,
+    required this.session,
+    required this.onValidate,
+  });
+
+  final PixelitySession session;
+  final VoidCallback onValidate;
+
+  @override
+  Widget build(BuildContext context) {
+    final validateLabel = AppStrings.of(context).t('cropValidate');
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final canValidate = session.canCropSelectedLayer;
+        return BottomPillLayout(
+          children: [
             SizedBox(
               width: 40,
               child: PillButton(

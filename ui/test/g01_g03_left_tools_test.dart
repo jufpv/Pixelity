@@ -6,6 +6,7 @@ import 'support/mock_session.dart';
 
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
+import 'package:pixelity/features/editor/bottom_crop_controls.dart';
 import 'package:pixelity/features/editor/bottom_tool_controls.dart';
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
@@ -130,8 +131,29 @@ void main() {
 
         final ratioKey = const ValueKey('control-choice-tool:crop-ratio');
         expect(find.byKey(ratioKey), findsOneWidget);
+        final ratioPill = find.byKey(const ValueKey('bottom-pill-crop'));
+        final validatePill = find.byKey(
+          const ValueKey('bottom-pill-crop-validate'),
+        );
+        expect(ratioPill, findsOneWidget);
+        expect(validatePill, findsOneWidget);
+        expect(
+          tester.getTopLeft(validatePill).dy,
+          greaterThan(tester.getTopLeft(ratioPill).dy),
+        );
+        final validateSurface = tester.widget<BottomPill>(validatePill);
+        expect(validateSurface.tint, cropValidatePillTint);
+        expect(validateSurface.borderColor, cropValidatePillBorder);
         final validateButton = find.byKey(
           const ValueKey('crop-validate-button'),
+        );
+        expect(
+          find.descendant(of: validatePill, matching: validateButton),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: ratioPill, matching: validateButton),
+          findsNothing,
         );
         expect(validateButton, findsOneWidget);
         expect(

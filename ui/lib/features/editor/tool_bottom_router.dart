@@ -103,7 +103,13 @@ Widget? buildBottomToolPill(
     return zone([
       BottomPill(
         key: const ValueKey('bottom-pill-crop'),
-        child: BottomCropControls(
+        child: BottomCropControls(session: session),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-crop-validate'),
+        tint: cropValidatePillTint,
+        borderColor: cropValidatePillBorder,
+        child: BottomCropValidateControls(
           session: session,
           onValidate: onValidateCrop ?? () {},
         ),

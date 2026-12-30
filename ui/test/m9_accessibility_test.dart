@@ -188,7 +188,10 @@ void main() {
               alignment: Alignment.bottomCenter,
               child: BottomToolPill(
                 children: [
-                  BottomCropControls(session: session, onValidate: () {}),
+                  BottomCropValidateControls(
+                    session: session,
+                    onValidate: () {},
+                  ),
                 ],
               ),
             ),
