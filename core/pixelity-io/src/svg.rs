@@ -11,6 +11,9 @@
 use std::collections::BTreeMap;
 use std::f32::consts::PI;
 
+use i_overlay::core::fill_rule::FillRule as OverlayFillRule;
+use i_overlay::core::overlay_rule::OverlayRule;
+use i_overlay::float::overlay::FloatOverlay;
 use pixelity_core::{
     Affine, Fill, FillRule, GradientStop, LineCap, LineJoin, PathNode, PathStroke, Rgba8, Subpath,
     Vec2, VectorData, VectorPath,
@@ -88,10 +91,18 @@ pub fn parse_svg(bytes: &[u8]) -> IoResult<SvgImport> {
     let root_style = resolve_style(root, &Style::default());
     let root_transform =
         view_transform * parse_transform_list(root.attribute("transform").unwrap_or(""));
-    let gradients = collect_gradients(root, width, height);
+    let defs = collect_defs(root, width, height);
     let mut shapes = Vec::new();
     for child in root.children().filter(|node| node.is_element()) {
-        walk(child, &root_style, root_transform, &gradients, &mut shapes);
+        walk(
+            child,
+            &root_style,
+            root_transform,
+            &[],
+            &defs,
+            &mut shapes,
+            0,
+        );
     }
 
     if shapes.is_empty() {
@@ -776,6 +787,334 @@ fn collect_gradients(root: Node, width: f32, height: f32) -> BTreeMap<String, Gr
     gradients
 }
 
+#[derive(Clone, Debug)]
+struct ClipDef {
+    path: VectorPath,
+    rule: FillRule,
+}
+
+#[derive(Clone, Debug)]
+struct ActiveClip {
+    path: VectorPath,
+    rule: FillRule,
+}
+
+struct SvgDefs<'a, 'input> {
+    gradients: BTreeMap<String, GradientDef>,
+    patterns: BTreeMap<String, Rgba8>,
+    clips: BTreeMap<String, ClipDef>,
+    ids: BTreeMap<String, Node<'a, 'input>>,
+}
+
+fn collect_defs<'a, 'input>(
+    root: Node<'a, 'input>,
+    width: f32,
+    height: f32,
+) -> SvgDefs<'a, 'input> {
+    let mut ids = BTreeMap::new();
+    for node in root.descendants().filter(|node| node.is_element()) {
+        if let Some(id) = node
+            .attribute("id")
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
+            ids.entry(id.to_string()).or_insert(node);
+        }
+    }
+    let gradients = collect_gradients(root, width, height);
+    let patterns = collect_patterns(root, &ids);
+    let mut clips = BTreeMap::new();
+    for node in root.descendants().filter(|node| node.is_element()) {
+        if !node.tag_name().name().eq_ignore_ascii_case("clipPath") {
+            continue;
+        }
+        let Some(id) = node
+            .attribute("id")
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        else {
+            continue;
+        };
+        if let Some(def) = parse_clip_def(node, &ids) {
+            clips.insert(id.to_string(), def);
+        }
+    }
+    SvgDefs {
+        gradients,
+        patterns,
+        clips,
+        ids,
+    }
+}
+
+fn parse_clip_def(node: Node, ids: &BTreeMap<String, Node<'_, '_>>) -> Option<ClipDef> {
+    let mut path = VectorPath::new();
+    let mut rule = FillRule::NonZero;
+    let mut any = false;
+    let base_transform = parse_transform_list(node.attribute("transform").unwrap_or(""));
+    for child in node.children().filter(|child| child.is_element()) {
+        if collect_clip_node(
+            child,
+            ids,
+            base_transform,
+            &mut path,
+            &mut rule,
+            &mut any,
+            0,
+        ) {
+            any = true;
+        }
+    }
+    if !any || path.subpaths.is_empty() {
+        return None;
+    }
+    Some(ClipDef { path, rule })
+}
+
+fn collect_clip_node(
+    node: Node,
+    ids: &BTreeMap<String, Node<'_, '_>>,
+    parent_transform: Affine,
+    path: &mut VectorPath,
+    rule: &mut FillRule,
+    any: &mut bool,
+    depth: usize,
+) -> bool {
+    if depth > 16 || is_hidden(node) {
+        return false;
+    }
+    let tag = node.tag_name().name().to_ascii_lowercase();
+    if matches!(
+        tag.as_str(),
+        "defs"
+            | "clipPath"
+            | "mask"
+            | "pattern"
+            | "lineargradient"
+            | "radialgradient"
+            | "filter"
+            | "style"
+            | "title"
+            | "desc"
+    ) {
+        return false;
+    }
+    if node_rule_is_evenodd(node) {
+        *rule = FillRule::EvenOdd;
+    }
+    let local = parse_transform_list(node.attribute("transform").unwrap_or(""));
+    let world = parent_transform * local;
+    if tag == "use" {
+        let Some(target) = resolve_use_target(node, ids) else {
+            return false;
+        };
+        let x = node.attribute("x").and_then(parse_length).unwrap_or(0.0);
+        let y = node.attribute("y").and_then(parse_length).unwrap_or(0.0);
+        let offset = Affine {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: x,
+            f: y,
+        };
+        return collect_clip_node(target, ids, world * offset, path, rule, any, depth + 1);
+    }
+    if matches!(tag.as_str(), "g" | "a" | "switch" | "svg") {
+        let mut used = false;
+        for child in node.children().filter(|child| child.is_element()) {
+            used |= collect_clip_node(child, ids, world, path, rule, any, depth + 1);
+        }
+        return used;
+    }
+    let Some(geometry) = shape_local_path(node, &tag) else {
+        return false;
+    };
+    let transformed = geometry.transformed(world);
+    if !transformed.subpaths.is_empty() {
+        path.subpaths.extend(transformed.subpaths);
+        *any = true;
+        return true;
+    }
+    false
+}
+
+fn node_rule_is_evenodd(node: Node) -> bool {
+    if node
+        .attribute("fill-rule")
+        .or_else(|| node.attribute("clip-rule"))
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("evenodd"))
+    {
+        return true;
+    }
+    if let Some(declarations) = node.attribute("style") {
+        for declaration in declarations.split(';') {
+            let Some((name, value)) = declaration.split_once(':') else {
+                continue;
+            };
+            let name = name.trim();
+            let value = value.trim();
+            if (name.eq_ignore_ascii_case("fill-rule") || name.eq_ignore_ascii_case("clip-rule"))
+                && value.eq_ignore_ascii_case("evenodd")
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn resolve_use_target<'a, 'input>(
+    node: Node<'a, 'input>,
+    ids: &BTreeMap<String, Node<'a, 'input>>,
+) -> Option<Node<'a, 'input>> {
+    let href = node
+        .attribute("href")
+        .or_else(|| node.attribute("xlink:href"))
+        .map(str::trim)?;
+    let id = href.strip_prefix('#')?;
+    ids.get(id).copied()
+}
+
+fn clip_path_id(node: Node) -> Option<String> {
+    let raw = node
+        .attribute("clip-path")
+        .map(str::to_string)
+        .or_else(|| {
+            node.attribute("style").and_then(|declarations| {
+                declarations.split(';').find_map(|declaration| {
+                    let (name, value) = declaration.split_once(':')?;
+                    name.trim()
+                        .eq_ignore_ascii_case("clip-path")
+                        .then(|| value.trim().to_string())
+                })
+            })
+        })?;
+    let raw = raw.trim();
+    let open = raw.find("url(")?;
+    let close = raw[open..].find(')')? + open;
+    let target = raw[open + 4..close]
+        .trim()
+        .trim_matches(|ch| ch == '"' || ch == '\'');
+    target
+        .strip_prefix('#')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+}
+
+fn clips_with_node(
+    node: Node,
+    world: Affine,
+    clips: &[ActiveClip],
+    defs: &SvgDefs<'_, '_>,
+) -> Vec<ActiveClip> {
+    let mut next = clips.to_vec();
+    if let Some(id) = clip_path_id(node) {
+        if let Some(def) = defs.clips.get(&id) {
+            next.push(ActiveClip {
+                path: def.path.transformed(world),
+                rule: def.rule,
+            });
+        }
+    }
+    next
+}
+
+fn collect_patterns(root: Node, ids: &BTreeMap<String, Node<'_, '_>>) -> BTreeMap<String, Rgba8> {
+    let mut patterns = BTreeMap::new();
+    for node in root.descendants().filter(|node| node.is_element()) {
+        if !node.tag_name().name().eq_ignore_ascii_case("pattern") {
+            continue;
+        }
+        let Some(id) = node
+            .attribute("id")
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        else {
+            continue;
+        };
+        let width = node
+            .attribute("width")
+            .and_then(parse_length)
+            .unwrap_or(0.0);
+        let height = node
+            .attribute("height")
+            .and_then(parse_length)
+            .unwrap_or(0.0);
+        let tile_area = (width * height).max(1.0);
+        let mut weighted = [0.0f64; 4];
+        let mut weight_sum = 0.0f64;
+        for child in node.children().filter(|child| child.is_element()) {
+            let tag = child.tag_name().name().to_ascii_lowercase();
+            if tag != "rect" {
+                continue;
+            }
+            let w = child
+                .attribute("width")
+                .and_then(parse_length)
+                .unwrap_or(0.0);
+            let h = child
+                .attribute("height")
+                .and_then(parse_length)
+                .unwrap_or(0.0);
+            let coverage = ((w * h) as f64 / tile_area as f64).clamp(0.0, 1.0);
+            let fill = child.attribute("fill").map(str::to_string).or_else(|| {
+                child.attribute("style").and_then(|declarations| {
+                    declarations.split(';').find_map(|declaration| {
+                        let (name, value) = declaration.split_once(':')?;
+                        name.trim()
+                            .eq_ignore_ascii_case("fill")
+                            .then(|| value.trim().to_string())
+                    })
+                })
+            });
+            let Some(color) = parse_color(fill.as_deref().unwrap_or("#000000"), Rgba8::BLACK)
+            else {
+                continue;
+            };
+            let opacity = child
+                .attribute("fill-opacity")
+                .and_then(parse_opacity)
+                .or_else(|| {
+                    child.attribute("style").and_then(|declarations| {
+                        declarations.split(';').find_map(|declaration| {
+                            let (name, value) = declaration.split_once(':')?;
+                            name.trim()
+                                .eq_ignore_ascii_case("fill-opacity")
+                                .then(|| parse_opacity(value.trim()))
+                                .flatten()
+                        })
+                    })
+                })
+                .unwrap_or(1.0);
+            let alpha = f64::from(color.a) / 255.0 * f64::from(opacity.clamp(0.0, 1.0));
+            let w_alpha = coverage * alpha;
+            if w_alpha <= 0.0 {
+                continue;
+            }
+            weighted[0] += f64::from(color.r) * w_alpha;
+            weighted[1] += f64::from(color.g) * w_alpha;
+            weighted[2] += f64::from(color.b) * w_alpha;
+            weighted[3] += w_alpha;
+            weight_sum += w_alpha;
+        }
+        if weight_sum > 0.0 {
+            let color = Rgba8::new(
+                (weighted[0] / weight_sum).round().clamp(0.0, 255.0) as u8,
+                (weighted[1] / weight_sum).round().clamp(0.0, 255.0) as u8,
+                (weighted[2] / weight_sum).round().clamp(0.0, 255.0) as u8,
+                (weighted[3] * 255.0).round().clamp(0.0, 255.0) as u8,
+            );
+            patterns.insert(id.to_string(), color);
+        } else if ids.contains_key(id) {
+            // Motif non approchable : mieux vaut ne rien peindre qu'un aplat noir.
+            patterns.insert(id.to_string(), Rgba8::TRANSPARENT);
+        }
+    }
+    patterns
+}
+
 fn gradient_attr(node: Node, root: Node, name: &str, depth: usize) -> Option<String> {
     if let Some(value) = node.attribute(name) {
         return Some(value.to_string());
@@ -959,12 +1298,11 @@ fn path_local_bounds(path: &VectorPath) -> Option<(f32, f32, f32, f32)> {
 
 fn resolve_gradient_fill(
     def: &GradientDef,
-    style: &Style,
-    opacity: f32,
+    factor: f32,
     local_bounds: Option<(f32, f32, f32, f32)>,
     world: Affine,
 ) -> Option<Fill> {
-    let factor = style.fill_opacity.clamp(0.0, 1.0) * opacity.clamp(0.0, 1.0);
+    let factor = factor.clamp(0.0, 1.0);
     let stops: Vec<GradientStop> = def
         .stops
         .iter()
@@ -1588,13 +1926,70 @@ fn shape_name(node: Node, tag: &str) -> String {
     .to_string()
 }
 
+fn shape_local_path(node: Node, tag: &str) -> Option<VectorPath> {
+    match tag {
+        "path" => node.attribute("d").map(parse_path_data),
+        "rect" => {
+            let x = node.attribute("x").and_then(parse_length).unwrap_or(0.0);
+            let y = node.attribute("y").and_then(parse_length).unwrap_or(0.0);
+            let width = node
+                .attribute("width")
+                .and_then(parse_length)
+                .unwrap_or(0.0);
+            let height = node
+                .attribute("height")
+                .and_then(parse_length)
+                .unwrap_or(0.0);
+            let rx_attr = node.attribute("rx").and_then(parse_length);
+            let ry_attr = node.attribute("ry").and_then(parse_length);
+            let rx = rx_attr.or(ry_attr).unwrap_or(0.0);
+            let ry = ry_attr.or(rx_attr).unwrap_or(0.0);
+            Some(rect_path(x, y, width, height, rx, ry))
+        }
+        "circle" => {
+            let cx = node.attribute("cx").and_then(parse_length).unwrap_or(0.0);
+            let cy = node.attribute("cy").and_then(parse_length).unwrap_or(0.0);
+            let r = node.attribute("r").and_then(parse_length).unwrap_or(0.0);
+            Some(ellipse_path(cx, cy, r, r))
+        }
+        "ellipse" => {
+            let cx = node.attribute("cx").and_then(parse_length).unwrap_or(0.0);
+            let cy = node.attribute("cy").and_then(parse_length).unwrap_or(0.0);
+            let rx = node.attribute("rx").and_then(parse_length).unwrap_or(0.0);
+            let ry = node.attribute("ry").and_then(parse_length).unwrap_or(0.0);
+            Some(ellipse_path(cx, cy, rx, ry))
+        }
+        "line" => {
+            let x1 = node.attribute("x1").and_then(parse_length).unwrap_or(0.0);
+            let y1 = node.attribute("y1").and_then(parse_length).unwrap_or(0.0);
+            let x2 = node.attribute("x2").and_then(parse_length).unwrap_or(0.0);
+            let y2 = node.attribute("y2").and_then(parse_length).unwrap_or(0.0);
+            Some(poly_path(&[Vec2::new(x1, y1), Vec2::new(x2, y2)], false))
+        }
+        "polyline" | "polygon" => node.attribute("points").map(|points| {
+            let values = parse_number_list(points);
+            let points: Vec<Vec2> = values
+                .chunks_exact(2)
+                .map(|pair| Vec2::new(pair[0], pair[1]))
+                .collect();
+            poly_path(&points, tag == "polygon")
+        }),
+        _ => None,
+    }
+}
+
 fn walk(
     node: Node,
     parent_style: &Style,
     parent_transform: Affine,
-    gradients: &BTreeMap<String, GradientDef>,
+    clips: &[ActiveClip],
+    defs: &SvgDefs<'_, '_>,
     out: &mut Vec<RawShape>,
+    depth: usize,
 ) {
+    if depth > 32 {
+        return;
+    }
     let tag = node.tag_name().name().to_ascii_lowercase();
     if matches!(
         tag.as_str(),
@@ -1624,104 +2019,44 @@ fn walk(
     let style = resolve_style(node, parent_style);
     let local_transform = parse_transform_list(node.attribute("transform").unwrap_or(""));
     let world = parent_transform * local_transform;
+    if tag == "use" {
+        let Some(target) = resolve_use_target(node, &defs.ids) else {
+            return;
+        };
+        let x = node.attribute("x").and_then(parse_length).unwrap_or(0.0);
+        let y = node.attribute("y").and_then(parse_length).unwrap_or(0.0);
+        let offset = Affine {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: x,
+            f: y,
+        };
+        let next_clips = clips_with_node(node, world, clips, defs);
+        walk(
+            target,
+            &style,
+            world * offset,
+            &next_clips,
+            defs,
+            out,
+            depth + 1,
+        );
+        return;
+    }
     match tag.as_str() {
         "g" | "a" | "switch" | "svg" => {
+            let next_clips = clips_with_node(node, world, clips, defs);
             for child in node.children().filter(|child| child.is_element()) {
-                walk(child, &style, world, gradients, out);
+                walk(child, &style, world, &next_clips, defs, out, depth + 1);
             }
         }
-        "path" => {
-            if let Some(data) = node.attribute("d") {
-                let path = parse_path_data(data);
+        "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" => {
+            if let Some(path) = shape_local_path(node, &tag) {
+                let shape_clips = clips_with_node(node, world, clips, defs);
                 let name = shape_name(node, &tag);
-                push_shape(path, &style, world, gradients, &name, out);
-            }
-        }
-        "rect" => {
-            let x = node.attribute("x").and_then(parse_length).unwrap_or(0.0);
-            let y = node.attribute("y").and_then(parse_length).unwrap_or(0.0);
-            let width = node
-                .attribute("width")
-                .and_then(parse_length)
-                .unwrap_or(0.0);
-            let height = node
-                .attribute("height")
-                .and_then(parse_length)
-                .unwrap_or(0.0);
-            let rx_attr = node.attribute("rx").and_then(parse_length);
-            let ry_attr = node.attribute("ry").and_then(parse_length);
-            let rx = rx_attr.or(ry_attr).unwrap_or(0.0);
-            let ry = ry_attr.or(rx_attr).unwrap_or(0.0);
-            let name = shape_name(node, &tag);
-            push_shape(
-                rect_path(x, y, width, height, rx, ry),
-                &style,
-                world,
-                gradients,
-                &name,
-                out,
-            );
-        }
-        "circle" => {
-            let cx = node.attribute("cx").and_then(parse_length).unwrap_or(0.0);
-            let cy = node.attribute("cy").and_then(parse_length).unwrap_or(0.0);
-            let r = node.attribute("r").and_then(parse_length).unwrap_or(0.0);
-            let name = shape_name(node, &tag);
-            push_shape(
-                ellipse_path(cx, cy, r, r),
-                &style,
-                world,
-                gradients,
-                &name,
-                out,
-            );
-        }
-        "ellipse" => {
-            let cx = node.attribute("cx").and_then(parse_length).unwrap_or(0.0);
-            let cy = node.attribute("cy").and_then(parse_length).unwrap_or(0.0);
-            let rx = node.attribute("rx").and_then(parse_length).unwrap_or(0.0);
-            let ry = node.attribute("ry").and_then(parse_length).unwrap_or(0.0);
-            let name = shape_name(node, &tag);
-            push_shape(
-                ellipse_path(cx, cy, rx, ry),
-                &style,
-                world,
-                gradients,
-                &name,
-                out,
-            );
-        }
-        "line" => {
-            let x1 = node.attribute("x1").and_then(parse_length).unwrap_or(0.0);
-            let y1 = node.attribute("y1").and_then(parse_length).unwrap_or(0.0);
-            let x2 = node.attribute("x2").and_then(parse_length).unwrap_or(0.0);
-            let y2 = node.attribute("y2").and_then(parse_length).unwrap_or(0.0);
-            let name = shape_name(node, &tag);
-            push_shape(
-                poly_path(&[Vec2::new(x1, y1), Vec2::new(x2, y2)], false),
-                &style,
-                world,
-                gradients,
-                &name,
-                out,
-            );
-        }
-        "polyline" | "polygon" => {
-            if let Some(points) = node.attribute("points") {
-                let values = parse_number_list(points);
-                let points: Vec<Vec2> = values
-                    .chunks_exact(2)
-                    .map(|pair| Vec2::new(pair[0], pair[1]))
-                    .collect();
-                let name = shape_name(node, &tag);
-                push_shape(
-                    poly_path(&points, tag == "polygon"),
-                    &style,
-                    world,
-                    gradients,
-                    &name,
-                    out,
-                );
+                push_shape(path, &style, world, &shape_clips, defs, &name, out);
             }
         }
         _ => {}
@@ -1745,7 +2080,8 @@ fn push_shape(
     path: VectorPath,
     style: &Style,
     world: Affine,
-    gradients: &BTreeMap<String, GradientDef>,
+    clips: &[ActiveClip],
+    defs: &SvgDefs<'_, '_>,
     name: &str,
     out: &mut Vec<RawShape>,
 ) {
@@ -1763,25 +2099,52 @@ fn push_shape(
     let fill = match &style.fill {
         Paint::None => None,
         Paint::Color(color) => solid_fill(*color, fill_factor),
-        Paint::Reference(id) => gradients
-            .get(id)
-            .and_then(|def| resolve_gradient_fill(def, style, opacity, local_bounds, world))
-            .or_else(|| solid_fill(style.color, fill_factor)),
+        Paint::Reference(id) => {
+            if let Some(def) = defs.gradients.get(id) {
+                resolve_gradient_fill(def, fill_factor, local_bounds, world)
+                    .or_else(|| solid_fill(style.color, fill_factor))
+            } else if let Some(color) = defs.patterns.get(id) {
+                solid_fill(*color, fill_factor)
+            } else {
+                solid_fill(style.color, fill_factor)
+            }
+        }
     };
-    let stroke_color = match &style.stroke {
-        Paint::None => None,
-        Paint::Color(color) => Some(*color),
-        Paint::Reference(id) => gradients
-            .get(id)
-            .and_then(|def| def.stops.first().map(|stop| stop.color))
-            .or(Some(Rgba8::BLACK)),
+    let clipped_fill_path = if fill.is_some() && !clips.is_empty() {
+        Some(clip_path_to_fill(&transformed, style.fill_rule, clips))
+    } else {
+        None
+    };
+    let fill = match (&fill, &clipped_fill_path) {
+        (Some(_), Some(path)) if path.subpaths.is_empty() => None,
+        _ => fill,
+    };
+    let stroke_factor = style.stroke_opacity.clamp(0.0, 1.0) * opacity;
+    let (stroke_color, stroke_gradient) = match &style.stroke {
+        Paint::None => (None, None),
+        Paint::Color(color) => (Some(*color), None),
+        Paint::Reference(id) => {
+            if let Some(def) = defs.gradients.get(id) {
+                let gradient = resolve_gradient_fill(def, stroke_factor, local_bounds, world);
+                let color = gradient
+                    .as_ref()
+                    .and_then(fill_first_stop_color)
+                    .or_else(|| def.stops.first().map(|stop| stop.color))
+                    .unwrap_or(style.color);
+                (Some(color), gradient)
+            } else if let Some(color) = defs.patterns.get(id) {
+                (Some(*color), None)
+            } else {
+                (Some(Rgba8::BLACK), None)
+            }
+        }
     };
     let stroke = stroke_color.and_then(|color| {
         let alpha = (color.a as f32 * style.stroke_opacity.clamp(0.0, 1.0) * opacity)
             .round()
             .clamp(0.0, 255.0);
         let width = style.stroke_width * scale;
-        if alpha <= 0.0 || !width.is_finite() || width <= 0.0 {
+        if (alpha <= 0.0 && stroke_gradient.is_none()) || !width.is_finite() || width <= 0.0 {
             None
         } else {
             Some(PathStroke {
@@ -1796,7 +2159,7 @@ fn push_shape(
                     .filter(|value| value.is_finite() && *value >= 0.0)
                     .collect(),
 
-                gradient: None,
+                gradient: stroke_gradient,
 
                 opacity: 1.0,
             })
@@ -1805,13 +2168,128 @@ fn push_shape(
     if fill.is_none() && stroke.is_none() {
         return;
     }
+    let final_path = clipped_fill_path
+        .filter(|path| !path.subpaths.is_empty())
+        .unwrap_or(transformed);
+    let fill_rule = if fill.is_some() && !clips.is_empty() {
+        FillRule::NonZero
+    } else {
+        style.fill_rule
+    };
     out.push(RawShape {
-        path: transformed,
+        path: final_path,
         fill,
         stroke,
-        fill_rule: style.fill_rule,
+        fill_rule,
         name: name.to_string(),
     });
+}
+
+fn fill_first_stop_color(fill: &Fill) -> Option<Rgba8> {
+    match fill {
+        Fill::Solid(color) => Some(*color),
+        Fill::LinearGradient { stops, .. } | Fill::RadialGradient { stops, .. } => {
+            stops.first().map(|stop| stop.color)
+        }
+    }
+}
+
+fn flatten_fill_contours(path: &VectorPath) -> Vec<Vec<[f32; 2]>> {
+    let mut contours = Vec::new();
+    for points in path.flatten(0.3) {
+        let mut cleaned: Vec<[f32; 2]> = Vec::with_capacity(points.len());
+        for point in points {
+            if !point.x.is_finite() || !point.y.is_finite() {
+                continue;
+            }
+            let next = [point.x, point.y];
+            if cleaned.last().is_some_and(|last| {
+                (last[0] - next[0]).abs() <= 1e-5 && (last[1] - next[1]).abs() <= 1e-5
+            }) {
+                continue;
+            }
+            cleaned.push(next);
+        }
+        if cleaned.len() >= 2 {
+            let first = cleaned[0];
+            let last = cleaned[cleaned.len() - 1];
+            if (first[0] - last[0]).abs() <= 1e-5 && (first[1] - last[1]).abs() <= 1e-5 {
+                cleaned.pop();
+            }
+        }
+        if cleaned.len() >= 3 {
+            contours.push(cleaned);
+        }
+    }
+    contours
+}
+
+fn contours_from_shapes(shapes: Vec<Vec<Vec<[f32; 2]>>>) -> Vec<Vec<[f32; 2]>> {
+    let mut contours = Vec::new();
+    for shape in shapes {
+        for contour in shape {
+            let points: Vec<[f32; 2]> = contour
+                .into_iter()
+                .filter(|point| point[0].is_finite() && point[1].is_finite())
+                .collect();
+            if points.len() >= 3 {
+                contours.push(points);
+            }
+        }
+    }
+    contours
+}
+
+fn normalized_clip_contours(contours: Vec<Vec<[f32; 2]>>, rule: FillRule) -> Vec<Vec<[f32; 2]>> {
+    if rule == FillRule::NonZero || contours.is_empty() {
+        return contours;
+    }
+    let empty: Vec<Vec<[f32; 2]>> = Vec::new();
+    let mut overlay = FloatOverlay::<[f32; 2]>::from_subj_and_clip(&contours, &empty);
+    contours_from_shapes(overlay.overlay(OverlayRule::Subject, OverlayFillRule::EvenOdd))
+}
+
+fn intersect_paths(
+    subject: &VectorPath,
+    subject_rule: FillRule,
+    clip: &VectorPath,
+    clip_rule: FillRule,
+) -> VectorPath {
+    let subject_contours = normalized_clip_contours(flatten_fill_contours(subject), subject_rule);
+    let clip_contours = normalized_clip_contours(flatten_fill_contours(clip), clip_rule);
+    if subject_contours.is_empty() || clip_contours.is_empty() {
+        return VectorPath::new();
+    }
+    let mut overlay =
+        FloatOverlay::<[f32; 2]>::from_subj_and_clip(&subject_contours, &clip_contours);
+    let contours =
+        contours_from_shapes(overlay.overlay(OverlayRule::Intersect, OverlayFillRule::NonZero));
+    VectorPath {
+        subpaths: contours
+            .into_iter()
+            .filter(|contour| contour.len() >= 3)
+            .map(|contour| Subpath {
+                nodes: contour
+                    .into_iter()
+                    .map(|point| PathNode::corner(Vec2::new(point[0], point[1])))
+                    .collect(),
+                closed: true,
+            })
+            .collect(),
+    }
+}
+
+fn clip_path_to_fill(path: &VectorPath, rule: FillRule, clips: &[ActiveClip]) -> VectorPath {
+    let mut clipped = path.clone();
+    let mut current_rule = rule;
+    for clip in clips {
+        clipped = intersect_paths(&clipped, current_rule, &clip.path, clip.rule);
+        if clipped.subpaths.is_empty() {
+            return clipped;
+        }
+        current_rule = FillRule::NonZero;
+    }
+    clipped
 }
 
 #[cfg(test)]
@@ -1956,6 +2434,60 @@ mod tests {
         let path = &imported.layers[1].data.path.subpaths[0];
         assert!((path.nodes[0].point.x - 298.0 * scale).abs() < 1e-2);
         assert!((path.nodes[0].point.y - 54.0 * scale).abs() < 1e-2);
+    }
+
+    #[test]
+    fn resout_use_clippath_degrade_de_contour_et_motif() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+            <defs>
+                <path id="sq" d="M10 10H90V90H10Z"/>
+                <clipPath id="clip"><use href="#sq"/></clipPath>
+                <linearGradient id="g">
+                    <stop offset="0" stop-color="#ff0000"/>
+                    <stop offset="1" stop-color="#0000ff"/>
+                </linearGradient>
+                <pattern id="pat" width="10" height="10">
+                    <rect width="5" height="5" fill="#00ff00" fill-opacity="0.5"/>
+                </pattern>
+            </defs>
+            <use href="#sq" fill="#ff0000"/>
+            <g clip-path="url(#clip)">
+                <rect width="100" height="100" fill="url(#pat)"/>
+            </g>
+            <path d="M0 0L10 10" fill="none" stroke="url(#g)" stroke-width="2"/>
+        </svg>"##;
+        let imported = parse(svg);
+        assert!(imported.layers.len() >= 3);
+
+        let use_layer = imported
+            .layers
+            .iter()
+            .find(|layer| layer.data.fill == Some(Fill::Solid(Rgba8::rgb(255, 0, 0))))
+            .expect("la forme <use> doit être résolue avec son remplissage");
+        let use_bounds = use_layer.data.path.bounds();
+        assert!((use_bounds.x as f32 - 10.0).abs() < 0.01);
+        assert!((use_bounds.width as f32 - 80.0).abs() < 0.01);
+
+        let clipped = imported
+            .layers
+            .iter()
+            .find(|layer| layer.name == "Rectangle")
+            .expect("le rectangle clippé doit être présent");
+        let clipped_bounds = clipped.data.path.bounds();
+        assert!((clipped_bounds.x as f32 - 10.0).abs() < 0.01);
+        assert!((clipped_bounds.y as f32 - 10.0).abs() < 0.01);
+        assert!((clipped_bounds.width as f32 - 80.0).abs() < 0.01);
+        assert!((clipped_bounds.height as f32 - 80.0).abs() < 0.01);
+        let pattern_fill = clipped.data.fill.as_ref().expect("remplissage motif");
+        assert!(pattern_fill.has_visible_color());
+
+        let stroke_layer = imported
+            .layers
+            .iter()
+            .find(|layer| layer.data.stroke.is_some())
+            .expect("le tracé avec contour dégradé");
+        let stroke = stroke_layer.data.stroke.as_ref().unwrap();
+        assert!(stroke.gradient.is_some());
     }
 
     #[test]

@@ -1448,6 +1448,7 @@ dependencies = [
  "crc32fast",
  "flate2",
  "heif-oxide",
+ "i_overlay",
  "image",
  "kamadak-exif",
  "pixelity-app",

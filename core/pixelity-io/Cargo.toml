@@ -18,6 +18,7 @@ pixelity-app = { workspace = true }
 pixelity-core = { workspace = true }
 crc32fast = "1.4"
 flate2 = "1"
+i_overlay = "9.3"
 heif-oxide = "0.2.0"
 image = { version = "=0.25.8", default-features = false, features = ["jpeg", "png", "webp", "tiff"] }
 kamadak-exif = "0.6"
