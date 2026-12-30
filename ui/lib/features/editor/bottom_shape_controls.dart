@@ -10,8 +10,8 @@ import '../../domain/session.dart';
 import 'bottom_pill_layout.dart';
 import 'vector_tools.dart';
 
-/// Pilule « Formes » du mode Formes de la Plume : le carré, puis un bouton
-/// « … » ouvrant toutes les autres formes.
+/// Pilule « Formes » du mode Formes de la Plume : un bouton « Formes »
+/// ouvrant toute la bibliothèque, Carré compris.
 class BottomShapeShapesControls extends StatelessWidget {
   const BottomShapeShapesControls({super.key});
 
@@ -86,7 +86,7 @@ class _ShapeMoreButtonState extends State<_ShapeMoreButton> {
       windowKey: const ValueKey('shape-more-window'),
       surfaceBuilder: (context, child) => child,
       child: FloatingCard(
-        title: 'Plus de formes',
+        title: 'Formes',
         width: sizing.width,
         maxHeight: maxHeight,
         dragHandleKey: const ValueKey('shape-more-window-drag-handle'),
@@ -132,8 +132,8 @@ class _ShapeMoreButtonState extends State<_ShapeMoreButton> {
             width: 40,
             child: PillButton(
               key: const ValueKey('shape-more-button'),
-              icon: Icons.more_horiz,
-              tooltip: 'Plus de formes',
+              icon: Icons.category_outlined,
+              tooltip: 'Formes',
               active: _open || selectedMore,
               onTap: _toggle,
             ),

@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
@@ -52,16 +54,68 @@ void main() {
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byType(BottomPill), findsNWidgets(4));
+      final clearPill = find.byKey(const ValueKey('bottom-pill-select-clear'));
       final shapePill = find.byKey(const ValueKey('bottom-pill-select-shape'));
       final optionsPill = find.byKey(const ValueKey('bottom-pill-select'));
+      final invertPill = find.byKey(
+        const ValueKey('bottom-pill-select-invert'),
+      );
+      expect(clearPill, findsOneWidget);
       expect(shapePill, findsOneWidget);
       expect(optionsPill, findsOneWidget);
+      expect(invertPill, findsOneWidget);
+      expect(tester.getSize(clearPill).width, 46);
+      expect(tester.getSize(clearPill).height, 40 + 6);
       expect(tester.getSize(shapePill).width, 46);
       expect(tester.getSize(shapePill).height, 2 * 40 + 6);
       expect(
+        tester.getTopLeft(clearPill).dy,
+        greaterThan(
+          tester
+              .getTopLeft(find.byKey(const ValueKey('bottom-options-close')))
+              .dy,
+        ),
+      );
+      expect(
+        tester.getTopLeft(shapePill).dy,
+        greaterThan(tester.getTopLeft(clearPill).dy),
+      );
+      expect(
         tester.getTopLeft(shapePill).dy,
         lessThan(tester.getTopLeft(optionsPill).dy),
+      );
+      expect(
+        tester.getTopLeft(optionsPill).dy,
+        lessThan(tester.getTopLeft(invertPill).dy),
+      );
+      expect(tester.widget<BottomPill>(clearPill), isA<BottomPill>());
+      expect(
+        find.descendant(
+          of: clearPill,
+          matching: find.byKey(
+            const ValueKey('control-action-tool:select-clearSelection'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-pill-select')),
+          matching: find.byKey(
+            const ValueKey('control-action-tool:select-clearSelection'),
+          ),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: invertPill,
+          matching: find.byKey(
+            const ValueKey('control-action-tool:select-invert'),
+          ),
+        ),
+        findsOneWidget,
       );
       expect(
         find.descendant(
@@ -101,7 +155,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('select-shape-Couleur')));
       await tester.pumpAndSettle();
       expect(session.choiceValue('tool:select', shapeSpec), 'Couleur');
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byType(BottomPill), findsNWidgets(4));
 
       // La forme Couleur ne garde que les options déjà présentes pour
       // Sélection : modes (=, +, -) et actions Inverser / Effacer.

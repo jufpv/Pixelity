@@ -100,6 +100,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('shape-more-button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('shape-chip-rectangle')));
     await tester.pumpAndSettle();
 

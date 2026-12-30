@@ -51,14 +51,14 @@ class VectorShapeSpec {
   final IconData icon;
 }
 
-/// Seule forme affichée directement dans la pilule de la Plume.
-const List<VectorShapeSpec> primaryShapeLibrary = [
-  VectorShapeSpec('rectangle', 'Carré', Icons.crop_square),
-];
+/// Aucune forme n'est affichée directement dans la pilule de la Plume :
+/// toutes les formes sont regroupées dans « Formes ».
+const List<VectorShapeSpec> primaryShapeLibrary = [];
 
-/// Autres formes, disponibles dans la fenêtre flottante du bouton « … ».
+/// Formes disponibles dans la fenêtre flottante « Formes ».
 const List<VectorShapeSpec> moreShapeLibrary = [
   VectorShapeSpec('line', 'Ligne', Icons.horizontal_rule),
+  VectorShapeSpec('rectangle', 'Carré', Icons.crop_square),
   VectorShapeSpec('ellipse', 'Rond', Icons.circle_outlined),
   VectorShapeSpec('triangle', 'Triangle', Icons.change_history),
   VectorShapeSpec('pentagon', 'Pentagone', Icons.hexagon_outlined),

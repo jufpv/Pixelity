@@ -56,16 +56,13 @@ class BottomSelectShapeSwitch extends StatelessWidget {
 }
 
 /// Contrôles de l'outil Sélection dans la pilule du bas : modes Blender
-/// (select_set, select_extend, select_subtract) et actions contextuelles en
-/// boutons standard de pilule, icônes seules.
+/// (select_set, select_extend, select_subtract) en icônes seules.
 class BottomSelectControls extends StatelessWidget {
   const BottomSelectControls({super.key, required this.session});
 
   final PixelitySession session;
 
   static const String _ownerId = 'tool:$selectToolId';
-
-  static const List<String> _actionIds = ['invert', 'clearSelection'];
 
   @override
   Widget build(BuildContext context) {
@@ -74,13 +71,7 @@ class BottomSelectControls extends StatelessWidget {
       builder: (context, _) {
         final controls =
             toolById(selectToolId)?.options ?? session.activeTool.options;
-        final byId = <String, ControlSpec>{for (final c in controls) c.id: c};
-        final actions = <ControlSpec>[
-          for (final id in _actionIds)
-            if (byId[id] != null) byId[id]!,
-        ];
-        final mode = byId['mode'];
-
+        final mode = controlById(controls, 'mode');
         return BottomPillLayout(
           children: [
             if (mode != null)
@@ -91,25 +82,95 @@ class BottomSelectControls extends StatelessWidget {
                 icons: const {},
                 iconBuilders: _blenderSelectModeIconBuilders(),
               ),
-            for (final spec in actions)
-              SizedBox(
-                width: 40,
-                child: PillButton(
-                  key: ValueKey('control-action-$_ownerId-${spec.id}'),
-                  icon: spec.icon ?? Icons.play_circle_outline,
-                  tooltip: spec.label,
-                  active: false,
-                  onTap: session.hasSelection
-                      ? () {
-                          session.runToolAction(_ownerId, spec.id);
-                          showToast(context, spec.label);
-                        }
-                      : null,
-                ),
-              ),
           ],
         );
       },
+    );
+  }
+}
+
+/// Bouton d'action contextuelle de l'outil Sélection dans sa propre pilule.
+class _BottomSelectActionControls extends StatelessWidget {
+  const _BottomSelectActionControls({
+    required this.session,
+    required this.controlId,
+    required this.fallbackIcon,
+    required this.fallbackLabel,
+  });
+
+  final PixelitySession session;
+  final String controlId;
+  final IconData fallbackIcon;
+  final String fallbackLabel;
+
+  static const String _ownerId = 'tool:$selectToolId';
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final spec = controlById(
+          toolById(selectToolId)?.options ?? session.activeTool.options,
+          controlId,
+        );
+        final label = spec?.label ?? fallbackLabel;
+        return BottomPillLayout(
+          children: [
+            SizedBox(
+              width: PillButton.width,
+              child: PillButton(
+                key: ValueKey('control-action-tool:select-$controlId'),
+                icon: spec?.icon ?? fallbackIcon,
+                tooltip: label,
+                active: false,
+                onTap: session.hasSelection
+                    ? () {
+                        session.runToolAction(_ownerId, controlId);
+                        showToast(context, label);
+                      }
+                    : null,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Bouton « Effacer la sélection » isolé dans sa propre pilule standard,
+/// placée sous le bouton rouge « Fermer » de la colonne d'options.
+class BottomSelectClearSelectionControls extends StatelessWidget {
+  const BottomSelectClearSelectionControls({super.key, required this.session});
+
+  final PixelitySession session;
+
+  @override
+  Widget build(BuildContext context) {
+    return _BottomSelectActionControls(
+      session: session,
+      controlId: 'clearSelection',
+      fallbackIcon: Icons.deselect,
+      fallbackLabel: 'Effacer la sélection',
+    );
+  }
+}
+
+/// Bouton « Inverser la sélection » isolé dans sa propre pilule standard,
+/// placée tout en bas de la colonne d'options.
+class BottomSelectInvertControls extends StatelessWidget {
+  const BottomSelectInvertControls({super.key, required this.session});
+
+  final PixelitySession session;
+
+  @override
+  Widget build(BuildContext context) {
+    return _BottomSelectActionControls(
+      session: session,
+      controlId: 'invert',
+      fallbackIcon: Icons.swap_horiz,
+      fallbackLabel: 'Inverser la sélection',
     );
   }
 }

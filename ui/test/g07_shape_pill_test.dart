@@ -36,6 +36,8 @@ Future<MockSession> _pumpShapeEditor(
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
   await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('shape-more-button')));
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('shape-chip-rectangle')));
   await tester.pumpAndSettle();
   return session;
@@ -81,10 +83,10 @@ void main() {
       findsNothing,
     );
 
-    // Par défaut : uniquement le Carré puis le bouton « … ».
-    // Toutes les autres formes sont dans la fenêtre « Plus de formes ».
+    // Toutes les formes, Carré compris, sont dans « Formes ».
     expect(vectorShapeLibrary, hasLength(8));
-    expect(primaryShapeLibrary, hasLength(1));
+    expect(primaryShapeLibrary, isEmpty);
+    expect(moreShapeLibrary.any((spec) => spec.kind == 'rectangle'), isTrue);
     expect(
       find.byKey(const ValueKey('shape-chip-roundedRectangle')),
       findsNothing,
@@ -102,32 +104,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.descendant(of: modePill, matching: shapesPill), findsOneWidget);
-    expect(
-      [
-        for (final spec in primaryShapeLibrary)
-          if (find
-              .descendant(
-                of: shapesPill,
-                matching: find.byKey(ValueKey('shape-chip-${spec.kind}')),
-              )
-              .evaluate()
-              .isNotEmpty)
-            spec.kind,
-      ],
-      ['rectangle'],
-    );
-    for (final spec in primaryShapeLibrary) {
-      final button = find.descendant(
-        of: shapesPill,
-        matching: find.byKey(ValueKey('shape-chip-${spec.kind}')),
-      );
-      expect(button, findsOneWidget, reason: spec.kind);
-      expect(tester.getSize(button), const Size(40, 40), reason: spec.kind);
-      expect(find.byTooltip(spec.label), findsOneWidget);
-    }
-    expect(find.byTooltip('Carré'), findsOneWidget);
+    expect(find.byTooltip('Carré'), findsNothing);
     expect(find.byTooltip('Rond'), findsNothing);
-    expect(find.byTooltip('Plus de formes'), findsOneWidget);
+    expect(find.byTooltip('Formes'), findsOneWidget);
     for (final spec in moreShapeLibrary) {
       expect(
         find.byKey(ValueKey('shape-chip-${spec.kind}')),
@@ -136,13 +115,21 @@ void main() {
       );
     }
 
-    // Le bouton « … » ouvre la fenêtre avec toutes les autres formes.
+    // Le bouton « Formes » utilise l'icône catégorie regroupant
+    // carré, triangle et rond, et ouvre toute la bibliothèque.
     final moreButton = find.byKey(const ValueKey('shape-more-button'));
-    final moreRect = tester.getRect(moreButton);
-    final squareRect = tester.getRect(
-      find.byKey(const ValueKey('shape-chip-rectangle')),
+    expect(
+      find.descendant(
+        of: moreButton,
+        matching: find.byIcon(Icons.category_outlined),
+      ),
+      findsOneWidget,
     );
-    expect(moreRect.top, greaterThanOrEqualTo(squareRect.bottom));
+    expect(
+      find.descendant(of: moreButton, matching: find.byIcon(Icons.more_horiz)),
+      findsNothing,
+    );
+    expect(tester.getSize(moreButton), const Size(40, 40));
     await tester.tap(moreButton);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shape-more-window')), findsOneWidget);
@@ -153,6 +140,7 @@ void main() {
         reason: spec.kind,
       );
     }
+    expect(find.text('Carré'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('shape-more-window-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shape-more-window')), findsNothing);
@@ -313,13 +301,6 @@ void main() {
       expect(find.byKey(const ValueKey('pen-mode-Plume')), findsOneWidget);
       expect(find.byKey(const ValueKey('pen-mode-Formes')), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsOneWidget);
-      for (final spec in primaryShapeLibrary) {
-        expect(
-          find.byKey(ValueKey('shape-chip-${spec.kind}')),
-          findsOneWidget,
-          reason: spec.kind,
-        );
-      }
       expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
       for (final spec in moreShapeLibrary) {
         expect(
@@ -328,7 +309,18 @@ void main() {
           reason: spec.kind,
         );
       }
+      await tester.tap(find.byKey(const ValueKey('shape-more-button')));
+      await tester.pumpAndSettle();
+      for (final spec in moreShapeLibrary) {
+        expect(
+          find.byKey(ValueKey('shape-chip-${spec.kind}')),
+          findsOneWidget,
+          reason: spec.kind,
+        );
+      }
       expect(find.byKey(const ValueKey('shape-chip-diamond')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('shape-more-window-close')));
+      await tester.pumpAndSettle();
     },
   );
 
@@ -470,7 +462,7 @@ void main() {
         find.descendant(of: shapes, matching: find.byType(Scrollable)),
         findsNothing,
       );
-      expect(tester.getSize(shapes).height, 2 * 40);
+      expect(tester.getSize(shapes).height, 40);
 
       // Même sur un petit écran, le bouton ouvre le curseur à droite et reste
       // manipulable.
@@ -565,7 +557,7 @@ void main() {
     expect(style.height, 3 * 40 + 6);
     expect(nodes.height, 5 * 40 + 6);
     expect(validate.height, 1 * 40 + 6);
-    expect(shapes.height, 2 * 40);
+    expect(shapes.height, 40);
     expect(shapes.bottom, lessThanOrEqualTo(style.top + 0.5));
     expect(
       find.descendant(

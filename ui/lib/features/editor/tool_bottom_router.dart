@@ -169,12 +169,20 @@ Widget? buildBottomToolPill(
   if (tool.id == 'select') {
     return zone([
       BottomPill(
+        key: const ValueKey('bottom-pill-select-clear'),
+        child: BottomSelectClearSelectionControls(session: session),
+      ),
+      BottomPill(
         key: const ValueKey('bottom-pill-select-shape'),
         child: BottomSelectShapeSwitch(session: session),
       ),
       BottomPill(
         key: const ValueKey('bottom-pill-select'),
         child: BottomSelectControls(session: session),
+      ),
+      BottomPill(
+        key: const ValueKey('bottom-pill-select-invert'),
+        child: BottomSelectInvertControls(session: session),
       ),
     ]);
   }

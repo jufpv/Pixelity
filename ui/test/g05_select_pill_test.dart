@@ -42,14 +42,18 @@ void _useSurface(WidgetTester tester, Size size) {
   addTearDown(tester.view.reset);
 }
 
-Future<void> _pumpStandalone(WidgetTester tester, MockSession session) async {
+Future<void> _pumpStandalone(
+  WidgetTester tester,
+  MockSession session, {
+  Widget? child,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: buildTheme(),
       home: Scaffold(
         body: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: BottomSelectControls(session: session),
+          child: child ?? BottomSelectControls(session: session),
         ),
       ),
     ),
@@ -61,122 +65,182 @@ void main() {
   final select = catalog.toolById('select')!;
   ControlSpec spec(String id) => select.options.firstWhere((o) => o.id == id);
 
-  const actionIds = <String>['invert', 'clearSelection'];
-
   group('BottomSelectControls', () {
-    testWidgets(
-      'n\'affiche que le mode en icônes Blender et les actions restantes',
-      (tester) async {
-        _useSurface(tester, const Size(2200, 1000));
-        final session = MockSession();
-        addTearDown(session.dispose);
-        session.selectTool('select');
+    testWidgets('n\'affiche que le mode en icônes Blender', (tester) async {
+      _useSurface(tester, const Size(2200, 1000));
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectTool('select');
 
-        await _pumpStandalone(tester, session);
+      await _pumpStandalone(tester, session);
 
-        // Forme et libellés retirés.
+      // Forme et libellés retirés.
+      expect(
+        find.byKey(const ValueKey('control-choice-tool:select-shape')),
+        findsNothing,
+      );
+      expect(find.text('Forme'), findsNothing);
+      expect(find.text('Mode'), findsNothing);
+      expect(find.text('Modes'), findsNothing);
+
+      // Mode : trois icônes seules, sans texte visible.
+      final modeKey = const ValueKey('control-choice-tool:select-mode');
+      expect(find.byKey(modeKey), findsOneWidget);
+      final modeControl = find.byKey(modeKey);
+      for (final hidden in const ['Nouveau', 'Ajouter', 'Soustraire']) {
         expect(
-          find.byKey(const ValueKey('control-choice-tool:select-shape')),
+          find.descendant(of: modeControl, matching: find.text(hidden)),
           findsNothing,
         );
-        expect(find.text('Forme'), findsNothing);
-        expect(find.text('Mode'), findsNothing);
-        expect(find.text('Modes'), findsNothing);
+        expect(find.byTooltip(hidden), findsOneWidget);
+      }
+      final modeIcons = {
+        'Nouveau': BlenderSelectIconKind.selectSet,
+        'Ajouter': BlenderSelectIconKind.selectExtend,
+        'Soustraire': BlenderSelectIconKind.selectSubtract,
+      };
+      for (final entry in modeIcons.entries) {
+        final icon = tester.widget<BlenderSelectIcon>(
+          find
+              .descendant(
+                of: modeControl,
+                matching: find.byType(BlenderSelectIcon),
+              )
+              .at(modeIcons.keys.toList().indexOf(entry.key)),
+        );
+        expect(icon.kind, entry.value, reason: 'Icône du mode ${entry.key}');
+      }
+      final modeSpec = spec('mode');
+      expect(modeSpec.options, ['Nouveau', 'Ajouter', 'Soustraire']);
+      expect(session.choiceValue('tool:select', modeSpec), 'Nouveau');
+      final addIcon = find
+          .descendant(of: modeControl, matching: find.byType(BlenderSelectIcon))
+          .at(1);
+      await tester.ensureVisible(addIcon);
+      await tester.pumpAndSettle();
+      await tester.tap(addIcon);
+      await tester.pumpAndSettle();
+      expect(session.choiceValue('tool:select', modeSpec), 'Ajouter');
+      final removeIcon = find
+          .descendant(of: modeControl, matching: find.byType(BlenderSelectIcon))
+          .at(2);
+      await tester.tap(removeIcon);
+      await tester.pumpAndSettle();
+      expect(session.choiceValue('tool:select', modeSpec), 'Soustraire');
 
-        // Mode : trois icônes seules, sans texte visible.
-        final modeKey = const ValueKey('control-choice-tool:select-mode');
-        expect(find.byKey(modeKey), findsOneWidget);
-        final modeControl = find.byKey(modeKey);
-        for (final hidden in const ['Nouveau', 'Ajouter', 'Soustraire']) {
-          expect(
-            find.descendant(of: modeControl, matching: find.text(hidden)),
-            findsNothing,
-          );
-          expect(find.byTooltip(hidden), findsOneWidget);
-        }
-        final modeIcons = {
-          'Nouveau': BlenderSelectIconKind.selectSet,
-          'Ajouter': BlenderSelectIconKind.selectExtend,
-          'Soustraire': BlenderSelectIconKind.selectSubtract,
-        };
-        for (final entry in modeIcons.entries) {
-          final icon = tester.widget<BlenderSelectIcon>(
-            find
-                .descendant(
-                  of: modeControl,
-                  matching: find.byType(BlenderSelectIcon),
-                )
-                .at(modeIcons.keys.toList().indexOf(entry.key)),
-          );
-          expect(icon.kind, entry.value, reason: 'Icône du mode ${entry.key}');
-        }
-        final modeSpec = spec('mode');
-        expect(modeSpec.options, ['Nouveau', 'Ajouter', 'Soustraire']);
-        expect(session.choiceValue('tool:select', modeSpec), 'Nouveau');
-        final addIcon = find
-            .descendant(
-              of: modeControl,
-              matching: find.byType(BlenderSelectIcon),
-            )
-            .at(1);
-        await tester.ensureVisible(addIcon);
-        await tester.pumpAndSettle();
-        await tester.tap(addIcon);
-        await tester.pumpAndSettle();
-        expect(session.choiceValue('tool:select', modeSpec), 'Ajouter');
-        final removeIcon = find
-            .descendant(
-              of: modeControl,
-              matching: find.byType(BlenderSelectIcon),
-            )
-            .at(2);
-        await tester.tap(removeIcon);
-        await tester.pumpAndSettle();
-        expect(session.choiceValue('tool:select', modeSpec), 'Soustraire');
+      // Réglages et actions supprimés.
+      for (final removedKey in const [
+        'control-slider-tool:select-feather',
+        'control-toggle-tool:select-antialias',
+        'control-slider-tool:select-smooth',
+        'control-slider-tool:select-growRadius',
+        'control-action-tool:select-grow',
+        'control-action-tool:select-shrink',
+        'control-action-tool:select-featherSelection',
+        'control-action-tool:select-mask',
+      ]) {
+        expect(find.byKey(ValueKey(removedKey)), findsNothing);
+      }
+      expect(
+        find.descendant(
+          of: find.byType(BottomSelectControls),
+          matching: find.byType(Slider),
+        ),
+        findsNothing,
+      );
 
-        // Réglages et actions supprimés.
-        for (final removedKey in const [
-          'control-slider-tool:select-feather',
-          'control-toggle-tool:select-antialias',
-          'control-slider-tool:select-smooth',
-          'control-slider-tool:select-growRadius',
-          'control-action-tool:select-grow',
-          'control-action-tool:select-shrink',
-          'control-action-tool:select-featherSelection',
-          'control-action-tool:select-mask',
-        ]) {
-          expect(find.byKey(ValueKey(removedKey)), findsNothing);
-        }
+      expect(tester.getSize(modeControl), const Size(120, 40));
+      expect(find.byType(BottomControlDivider), findsNothing);
+      // Les deux actions vivent dans leurs propres pilules standard.
+      for (final id in const ['invert', 'clearSelection']) {
         expect(
           find.descendant(
             of: find.byType(BottomSelectControls),
-            matching: find.byType(Slider),
+            matching: find.byKey(ValueKey('control-action-tool:select-$id')),
           ),
           findsNothing,
+          reason: 'Action $id hors de la pilule des modes',
+        );
+      }
+    });
+
+    testWidgets(
+      'la pilule dédiée Effacer la sélection est séparée et standard',
+      (tester) async {
+        _useSurface(tester, const Size(390, 844));
+        final session = _SelectingSession();
+        addTearDown(session.dispose);
+        session.selectLayer('l-bg');
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(),
+            home: Scaffold(body: EditorScreen(session: session)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
+        await tester.pumpAndSettle();
+
+        final clearPill = find.byKey(
+          const ValueKey('bottom-pill-select-clear'),
+        );
+        final shapePill = find.byKey(
+          const ValueKey('bottom-pill-select-shape'),
+        );
+        final optionsPill = find.byKey(const ValueKey('bottom-pill-select'));
+        final invertPill = find.byKey(
+          const ValueKey('bottom-pill-select-invert'),
+        );
+        expect(clearPill, findsOneWidget);
+        expect(shapePill, findsOneWidget);
+        expect(optionsPill, findsOneWidget);
+        expect(invertPill, findsOneWidget);
+        final clearTop = tester.getTopLeft(clearPill).dy;
+        final shapeTop = tester.getTopLeft(shapePill).dy;
+        final optionsTop = tester.getTopLeft(optionsPill).dy;
+        final invertTop = tester.getTopLeft(invertPill).dy;
+        expect(
+          clearTop,
+          greaterThan(
+            tester
+                .getTopLeft(find.byKey(const ValueKey('bottom-options-close')))
+                .dy,
+          ),
+        );
+        expect(clearTop, lessThan(shapeTop));
+        expect(shapeTop, lessThan(optionsTop));
+        expect(optionsTop, lessThan(invertTop));
+        expect(tester.widget<BottomPill>(clearPill), isA<BottomPill>());
+        expect(
+          tester.widget<BottomPill>(clearPill).child,
+          isA<BottomSelectClearSelectionControls>(),
+        );
+        expect(
+          tester.widget<BottomPill>(invertPill).child,
+          isA<BottomSelectInvertControls>(),
         );
 
-        final standardSize = const Size(40, 40);
-        expect(tester.getSize(modeControl), const Size(120, 40));
-        for (final id in actionIds) {
-          final button = find.byKey(ValueKey('control-action-tool:select-$id'));
-          expect(button, findsOneWidget, reason: 'Action $id');
-          expect(tester.getSize(button), standardSize);
-          expect(
-            find.descendant(
-              of: button,
-              matching: find.text('Inverser la sélection'),
-            ),
-            findsNothing,
-          );
-          expect(
-            find.descendant(
-              of: button,
-              matching: find.text('Effacer la sélection'),
-            ),
-            findsNothing,
-          );
-        }
-        expect(find.byType(BottomControlDivider), findsNothing);
+        final clearButton = find.descendant(
+          of: clearPill,
+          matching: find.byKey(
+            const ValueKey('control-action-tool:select-clearSelection'),
+          ),
+        );
+        expect(clearButton, findsOneWidget);
+        await tester.tap(clearButton);
+        await tester.pump();
+        expect(session.actions, contains('tool:select/clearSelection'));
+
+        final invertButton = find.descendant(
+          of: invertPill,
+          matching: find.byKey(
+            const ValueKey('control-action-tool:select-invert'),
+          ),
+        );
+        expect(invertButton, findsOneWidget);
+        await tester.tap(invertButton);
+        await tester.pump();
+        expect(session.actions, contains('tool:select/invert'));
       },
     );
 
@@ -188,7 +252,11 @@ void main() {
         final plain = MockSession();
         addTearDown(plain.dispose);
         plain.selectTool('select');
-        await _pumpStandalone(tester, plain);
+        await _pumpStandalone(
+          tester,
+          plain,
+          child: BottomSelectInvertControls(session: plain),
+        );
 
         final invertKey = const ValueKey('control-action-tool:select-invert');
         expect(find.byKey(invertKey), findsOneWidget);
@@ -204,7 +272,11 @@ void main() {
         final selecting = _SelectingSession();
         addTearDown(selecting.dispose);
         selecting.selectTool('select');
-        await _pumpStandalone(tester, selecting);
+        await _pumpStandalone(
+          tester,
+          selecting,
+          child: BottomSelectInvertControls(session: selecting),
+        );
 
         expect(selecting.hasSelection, isTrue);
         await tester.ensureVisible(find.byKey(invertKey));
@@ -266,13 +338,33 @@ void main() {
         find.byKey(const ValueKey('control-choice-tool:select-mode')),
         findsOneWidget,
       );
-      for (final id in actionIds) {
-        expect(
-          find.byKey(ValueKey('control-action-tool:select-$id')),
-          findsOneWidget,
-          reason: 'Action $id',
-        );
-      }
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-pill-select-clear')),
+          matching: find.byKey(
+            const ValueKey('control-action-tool:select-clearSelection'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-pill-select-invert')),
+          matching: find.byKey(
+            const ValueKey('control-action-tool:select-invert'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bottom-pill-select')),
+          matching: find.byKey(
+            const ValueKey('control-action-tool:select-invert'),
+          ),
+        ),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     });
 

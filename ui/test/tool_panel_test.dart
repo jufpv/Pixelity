@@ -43,58 +43,59 @@ void main() {
     penShapeMode.value = false;
   });
 
-  testWidgets('les outils sont à droite en vertical et les calques en bas à gauche', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1200, 900);
-    addTearDown(tester.view.reset);
+  testWidgets(
+    'les outils sont à droite en vertical et les calques en bas à gauche',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
 
-    final session = MockSession();
-    addTearDown(session.dispose);
-    session.selectTool(catalog.layerSelectToolId);
-    session.selectLayer('l-bg');
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectTool(catalog.layerSelectToolId);
+      session.selectLayer('l-bg');
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: EditorScreen(session: session),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
-    final layers = tester.getRect(
-      find.byKey(const ValueKey('editor-layers-panel')),
-    );
-    expect(rail.right, closeTo(1200 - 8, 0.5));
-    expect(rail.left, closeTo(1200 - 8 - 46, 0.5));
-    expect(rail.width, closeTo(46, 0.5));
-    expect(rail.top, closeTo(62, 0.5));
-    expect(rail.bottom, closeTo(900 - 8, 0.5));
-    // Sur grand écran, le panneau Calques est une colonne ancrée en bas à
-    // gauche, en-tête replié visible en permanence.
-    expect(layers.left, closeTo(8, 0.5));
-    expect(layers.width, closeTo(300, 0.5));
-    expect(layers.bottom, closeTo(900 - 8, 0.5));
-    expect(layers.top, closeTo(layers.bottom - 58, 0.5));
-    // La pilule d'en-tête Calques et son ajout ont été retirés.
-    expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
-    expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
+      final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
+      final layers = tester.getRect(
+        find.byKey(const ValueKey('editor-layers-panel')),
+      );
+      expect(rail.right, closeTo(1200 - 8, 0.5));
+      expect(rail.left, closeTo(1200 - 8 - 46, 0.5));
+      expect(rail.width, closeTo(46, 0.5));
+      expect(rail.top, closeTo(62, 0.5));
+      expect(rail.bottom, closeTo(900 - 8, 0.5));
+      // Sur grand écran, le panneau Calques est une colonne ancrée en bas à
+      // gauche, en-tête replié visible en permanence.
+      expect(layers.left, closeTo(8, 0.5));
+      expect(layers.width, closeTo(300, 0.5));
+      expect(layers.bottom, closeTo(900 - 8, 0.5));
+      expect(layers.top, closeTo(layers.bottom - 58, 0.5));
+      // La pilule d'en-tête Calques et son ajout ont été retirés.
+      expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
+      expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
 
-    // Photo est une option de l'outil Photo : le sélectionner masque les
-    // calques et ouvre son panneau dans la même fenêtre flottante que la
-    // couleur et le type de pinceau.
-    await _openPhotoPanel(tester, 'Réglages');
-    final panel = tester.getRect(
-      find.byKey(const ValueKey('photo-panel-Réglages')),
-    );
-    expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
-    expect(panel.left, greaterThanOrEqualTo(8 - 0.5));
-    expect(panel.right, lessThanOrEqualTo(rail.left));
-    expect(panel.top, greaterThanOrEqualTo(62 - 0.5));
-    expect(panel.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
-  });
+      // Photo est une option de l'outil Photo : le sélectionner masque les
+      // calques et ouvre son panneau dans la même fenêtre flottante que la
+      // couleur et le type de pinceau.
+      await _openPhotoPanel(tester, 'Réglages');
+      final panel = tester.getRect(
+        find.byKey(const ValueKey('photo-panel-Réglages')),
+      );
+      expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
+      expect(panel.left, greaterThanOrEqualTo(8 - 0.5));
+      expect(panel.right, lessThanOrEqualTo(rail.left));
+      expect(panel.top, greaterThanOrEqualTo(62 - 0.5));
+      expect(panel.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
+    },
+  );
 
   testWidgets('les outils pilotent seuls le volet de détails', (tester) async {
     tester.view.devicePixelRatio = 1;
@@ -1507,6 +1508,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shape-more-button')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('shape-chip-rectangle')));
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
@@ -1515,8 +1518,12 @@ void main() {
         find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('shape-chip-rectangle')),
+        find.descendant(
+          of: find.byKey(const ValueKey('shape-more-button')),
+          matching: find.byIcon(Icons.category_outlined),
+        ),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
@@ -1540,10 +1547,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('vector-boolean-union')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
       expect(find.byKey(const ValueKey('shape-chip-rectangle')), findsNothing);
     },
   );
@@ -1839,7 +1843,10 @@ void main() {
       // replié par défaut.
       expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
       expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
-      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-header')),
+        findsOneWidget,
+      );
       expect(find.byType(LayersPanel), findsNothing);
 
       // Un appui sur l'en-tête déroule la liste des calques.
@@ -1885,13 +1892,19 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsNothing);
-      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-header')),
+        findsOneWidget,
+      );
 
       // L'en-tête reste présent quel que soit l'outil actif.
       await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'draw');
-      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-header')),
+        findsOneWidget,
+      );
       expect(find.byType(LayersPanel), findsNothing);
     },
   );
