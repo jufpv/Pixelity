@@ -196,6 +196,39 @@ Future<void> _pumpEditor(WidgetTester tester, PixelitySession session) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _pumpEditorOnRoute(
+  WidgetTester tester,
+  PixelitySession session,
+) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(900, 1300);
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              key: const ValueKey('open-test-editor'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => EditorScreen(session: session),
+                ),
+              ),
+              child: const Text('Ouvrir éditeur'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('open-test-editor')));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _openExportSheet(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('editor-document-pill')));
   await tester.pumpAndSettle();
@@ -269,10 +302,22 @@ void main() {
       session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
       await tester.pumpAndSettle();
 
-      // Retour à l'accueil : le projet apparaît dans Récents.
+      // Retour à l'accueil : le projet enregistré propose d'enregistrer les
+      // dernières modifications puis affiche la confirmation sur l'accueil.
       await tester.tap(find.byKey(const ValueKey('editor-back-button')));
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('unsaved-document-dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('Supprimer le projet'), findsNothing);
+      expect(find.text('Quitter sans enregistrer'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('unsaved-save')));
+      await tester.pumpAndSettle();
+      expect(session.saveNativeCalls, 1);
+      expect(fake.writes, hasLength(1));
       expect(find.byType(DocumentsScreen), findsOneWidget);
+      expect(find.text('Document enregistré'), findsOneWidget);
       expect(find.text('Mon Projet'), findsWidgets);
 
       // Créer un autre projet réel puis revenir au vrai projet.
@@ -618,6 +663,83 @@ void main() {
         expect(fake.saves, hasLength(1));
         expect(session.document?.fileLocation, 'content://saved');
         expect(session.document?.temporary, isFalse);
+      },
+    );
+
+    testWidgets(
+      'retour d\'un projet enregistré : Annuler, Quitter sans enregistrer, Enregistrer',
+      (tester) async {
+        final session = _TrackingSession();
+        session.createDocument(
+          const NewDocumentSpec(
+            name: 'Projet enregistré',
+            width: 64,
+            height: 64,
+          ),
+        );
+        await session.setDocumentLocation('content://saved');
+        session.selectLayer('l-bg');
+        session.setLayerOpacity('l-bg', 0.5);
+        await _pumpEditor(tester, session);
+
+        await tester.tap(find.byKey(const ValueKey('editor-back-button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('unsaved-document-dialog')),
+          findsOneWidget,
+        );
+        expect(find.text('Quitter le projet'), findsOneWidget);
+        expect(find.text('Quitter sans enregistrer'), findsOneWidget);
+        expect(find.text('Enregistrer'), findsOneWidget);
+        expect(find.text('Supprimer le projet'), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('unsaved-cancel')));
+        await tester.pumpAndSettle();
+        expect(session.document?.name, 'Projet enregistré');
+        expect(find.byType(EditorScreen), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('editor-back-button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('unsaved-discard')));
+        await tester.pumpAndSettle();
+        expect(session.document, isNull);
+        expect(
+          session.recents.any((recent) => recent.name == 'Projet enregistré'),
+          isTrue,
+          reason: 'le fichier enregistré et son récent ne sont pas supprimés',
+        );
+      },
+    );
+
+    testWidgets(
+      'retour d\'un projet enregistré : Enregistrer écrit les dernières modifications',
+      (tester) async {
+        final session = _TrackingSession();
+        session.createDocument(
+          const NewDocumentSpec(
+            name: 'Projet enregistré',
+            width: 64,
+            height: 64,
+          ),
+        );
+        await session.setDocumentLocation('content://saved');
+        session.selectLayer('l-bg');
+        session.setLayerOpacity('l-bg', 0.5);
+        fake.files['content://saved'] = Uint8List.fromList([1, 2, 3]);
+        await _pumpEditorOnRoute(tester, session);
+
+        await tester.tap(find.byKey(const ValueKey('editor-back-button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('unsaved-save')));
+        await tester.pumpAndSettle();
+
+        expect(session.saveNativeCalls, 1);
+        expect(fake.saves, isEmpty, reason: 'réécriture sans sélecteur');
+        expect(fake.writes, hasLength(1));
+        expect(fake.writes.single.location, 'content://saved');
+        expect(session.document?.dirty, isFalse);
+        expect(find.byKey(const ValueKey('open-test-editor')), findsOneWidget);
+        expect(find.text('Document enregistré'), findsOneWidget);
       },
     );
 

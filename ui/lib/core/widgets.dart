@@ -1065,7 +1065,14 @@ class SecondaryButton extends StatelessWidget {
 }
 
 void showToast(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger != null) showToastOn(messenger, message);
+}
+
+/// Affiche un toast sur un messager déjà capturé, utile après le `pop` d'une
+/// route pour que la confirmation reste visible sur l'écran précédent.
+void showToastOn(ScaffoldMessengerState messenger, String message) {
+  messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(

@@ -77,6 +77,7 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _canvasLoading = false;
   bool _documentReady = false;
   bool _backDialogOpen = false;
+  bool _backTransition = false;
   String _lastActiveToolId = '';
 
   static const double _headerRowHeight = 48;
@@ -142,51 +143,86 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _handleBack(BuildContext context) async {
     final document = session.document;
-    if (document == null || !document.temporary) {
-      Navigator.of(context).pop();
+    if (document == null) {
+      if (context.mounted) Navigator.of(context).pop();
       return;
     }
-    if (_backDialogOpen) return;
+    // Une seule sortie à la fois : évite les doubles dialogues (bouton retour
+    // + bouton système) et les enregistrements concurrents.
+    if (_backDialogOpen || _backTransition) return;
     _backDialogOpen = true;
     final l10n = AppStrings.forLanguage(session.language);
-    final action = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        key: const ValueKey('unsaved-document-dialog'),
-        title: Text(l10n.t('unsavedTitle')),
-        content: Text(l10n.t('unsavedMessage')),
-        actions: [
-          TextButton(
-            key: const ValueKey('unsaved-cancel'),
-            onPressed: () => Navigator.of(dialogContext).pop('cancel'),
-            child: Text(l10n.t('cancel')),
+    final savedOnDisk = !document.temporary;
+    String? action;
+    try {
+      action = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          key: const ValueKey('unsaved-document-dialog'),
+          title: Text(l10n.t(savedOnDisk ? 'leaveTitle' : 'unsavedTitle')),
+          content: Text(
+            l10n.t(savedOnDisk ? 'leaveMessage' : 'unsavedMessage'),
           ),
-          TextButton(
-            key: const ValueKey('unsaved-discard'),
-            onPressed: () => Navigator.of(dialogContext).pop('discard'),
-            child: Text(l10n.t('unsavedDiscard')),
-          ),
-          FilledButton(
-            key: const ValueKey('unsaved-save'),
-            onPressed: () => Navigator.of(dialogContext).pop('save'),
-            child: Text(l10n.t('unsavedSave')),
-          ),
-        ],
-      ),
-    );
-    _backDialogOpen = false;
+          actions: [
+            TextButton(
+              key: const ValueKey('unsaved-cancel'),
+              onPressed: () => Navigator.of(dialogContext).pop('cancel'),
+              child: Text(l10n.t('cancel')),
+            ),
+            TextButton(
+              key: const ValueKey('unsaved-discard'),
+              onPressed: () => Navigator.of(dialogContext).pop('discard'),
+              child: Text(
+                l10n.t(savedOnDisk ? 'leaveDiscard' : 'unsavedDiscard'),
+              ),
+            ),
+            FilledButton(
+              key: const ValueKey('unsaved-save'),
+              onPressed: () => Navigator.of(dialogContext).pop('save'),
+              child: Text(l10n.t('unsavedSave')),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _backDialogOpen = false;
+    }
     if (!mounted || !context.mounted) return;
-    if (action == 'discard') {
-      await session.discardDocument();
-      if (mounted && context.mounted) {
-        Navigator.of(context).pop();
+    if (action != 'discard' && action != 'save') return;
+    _backTransition = true;
+    var left = false;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      if (action == 'discard') {
+        // Projet temporaire : supprime le brouillon et son récent.
+        // Projet enregistré : ferme la session sans toucher au fichier ni au
+        // récent ; la prochaine ouverture relit la version du disque.
+        await session.discardDocument();
+        if (mounted && context.mounted) {
+          left = true;
+          Navigator.of(context).pop();
+        }
+      } else {
+        final saved = await _saveNative(
+          context,
+          saveAs: false,
+          showSuccessToast: false,
+        );
+        if (saved && mounted && context.mounted) {
+          left = true;
+          Navigator.of(context).pop();
+          // Confirmation affichée après le retour pour rester visible sur
+          // l'écran précédent (Documents) et ne pas disparaître avec l'éditeur.
+          if (messenger != null) showToastOn(messenger, l10n.t('savedOk'));
+        }
       }
-    } else if (action == 'save') {
-      final saved = await _saveNative(context, saveAs: false);
-      if (saved && mounted && context.mounted) {
-        Navigator.of(context).pop();
+    } catch (error) {
+      if (context.mounted) {
+        showToast(context, l10n.format('leaveError', {'error': '$error'}));
       }
+    } finally {
+      if (!left) _backTransition = false;
     }
   }
 
@@ -934,7 +970,11 @@ class _EditorScreenState extends State<EditorScreen> {
   ///   enregistré, sinon demande un emplacement système.
   /// - `saveAs == true` : demande toujours un nouvel emplacement (désactivé
   ///   pour un projet temporaire).
-  Future<bool> _saveNative(BuildContext context, {required bool saveAs}) async {
+  Future<bool> _saveNative(
+    BuildContext context, {
+    required bool saveAs,
+    bool showSuccessToast = true,
+  }) async {
     final l10n = AppStrings.of(context);
     final document = session.document;
     final existingLocation = document?.fileLocation;
@@ -966,7 +1006,9 @@ class _EditorScreenState extends State<EditorScreen> {
           return false;
         }
         await session.setDocumentLocation(existingLocation);
-        if (context.mounted) showToast(context, l10n.t('savedOk'));
+        if (context.mounted && showSuccessToast) {
+          showToast(context, l10n.t('savedOk'));
+        }
         return true;
       }
       final suggestedName = fileNameForProject(
@@ -1006,7 +1048,9 @@ class _EditorScreenState extends State<EditorScreen> {
         }
       }
       await session.setDocumentLocation(location);
-      if (context.mounted) showToast(context, l10n.t('savedOk'));
+      if (context.mounted && showSuccessToast) {
+        showToast(context, l10n.t('savedOk'));
+      }
       return true;
     } catch (error) {
       if (context.mounted) {
