@@ -113,6 +113,10 @@ Widget? buildBottomToolPill(
   if (tool.id == 'arrange') {
     return zone([
       BottomPill(
+        key: const ValueKey('bottom-pill-arrange-reset'),
+        child: BottomArrangeResetControls(session: session),
+      ),
+      BottomPill(
         key: const ValueKey('bottom-pill-arrange'),
         child: BottomArrangeControls(session: session),
       ),

@@ -238,7 +238,7 @@ const List<ToolSpec> tools = [
         id: 'flipV',
         label: 'Miroir vertical',
         kind: ControlKind.action,
-        icon: Icons.swap_vert,
+        icon: Icons.flip,
         iconOnly: true,
       ),
       ControlSpec(

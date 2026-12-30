@@ -693,12 +693,16 @@ void main() {
     );
     expect(session.activeToolId, 'arrange');
     expect(find.byKey(const ValueKey('bottom-pill-arrange')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('bottom-pill-arrange-reset')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
     expect(
       find.byKey(const ValueKey('bottom-pill-warp-actions')),
       findsNothing,
     );
-    expect(find.byType(BottomPill), findsOneWidget);
+    expect(find.byType(BottomPill), findsNWidgets(2));
 
     // Fermer les options réaffiche la barre d'outils : l'outil de sélection
     // y est distinct dans la pilule principale ; Disposition n'a plus de

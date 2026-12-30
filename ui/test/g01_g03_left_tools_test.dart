@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixelity/core/mirror_icons.dart';
 import 'package:pixelity/core/theme.dart';
 
 import 'support/mock_session.dart';
@@ -391,11 +392,11 @@ void main() {
       expect(find.byType(BottomToolPill), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);
 
-      const actions = <String, (IconData, String)>{
+      const actions = <String, (IconData?, String)>{
         'align': (Icons.format_align_center, 'Aligner'),
         'distribute': (Icons.horizontal_distribute, 'Répartir'),
-        'flipH': (Icons.flip, 'Miroir horizontal'),
-        'flipV': (Icons.swap_vert, 'Miroir vertical'),
+        'flipH': (null, 'Miroir horizontal'),
+        'flipV': (null, 'Miroir vertical'),
         'rotate90': (Icons.rotate_90_degrees_cw, 'Rotation 90°'),
         'resetTransform': (
           Icons.restart_alt,
@@ -409,10 +410,12 @@ void main() {
         );
         expect(button, findsOneWidget);
         expect(tester.getSize(button), standardSize);
-        expect(
-          find.descendant(of: button, matching: find.byIcon(entry.value.$1)),
-          findsOneWidget,
-        );
+        if (entry.value.$1 case final icon?) {
+          expect(
+            find.descendant(of: button, matching: find.byIcon(icon)),
+            findsOneWidget,
+          );
+        }
         expect(
           find.descendant(of: button, matching: find.text(entry.value.$2)),
           findsNothing,
@@ -424,6 +427,35 @@ void main() {
         expect(material.shape, const CircleBorder());
         expect(material.color, Colors.transparent);
       }
+      // Deux icônes SVG distinctes sont peintes pour les deux miroirs.
+      final flipHButton = find.byKey(
+        const ValueKey('control-action-tool:arrange-flipH'),
+      );
+      expect(
+        find.descendant(
+          of: flipHButton,
+          matching: find.byType(MirrorHorizontalIcon),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: flipHButton, matching: find.byType(RotatedBox)),
+        findsNothing,
+      );
+      final flipVButton = find.byKey(
+        const ValueKey('control-action-tool:arrange-flipV'),
+      );
+      expect(
+        find.descendant(
+          of: flipVButton,
+          matching: find.byType(MirrorVerticalIcon),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: flipVButton, matching: find.byType(RotatedBox)),
+        findsNothing,
+      );
       expect(
         find.descendant(
           of: find.byType(BottomToolPill),
@@ -452,8 +484,41 @@ void main() {
         find.byKey(const ValueKey('arrange-mode-Déformation')),
         findsNothing,
       );
-      expect(find.byType(BottomPill), findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-arrange')), findsOneWidget);
+      expect(find.byType(BottomPill), findsNWidgets(2));
+      final resetPill = find.byKey(const ValueKey('bottom-pill-arrange-reset'));
+      final arrangePill = find.byKey(const ValueKey('bottom-pill-arrange'));
+      expect(resetPill, findsOneWidget);
+      expect(arrangePill, findsOneWidget);
+      expect(
+        tester.getTopLeft(resetPill).dy,
+        greaterThan(
+          tester
+              .getTopLeft(find.byKey(const ValueKey('bottom-options-close')))
+              .dy,
+        ),
+      );
+      expect(
+        tester.getTopLeft(resetPill).dy,
+        lessThan(tester.getTopLeft(arrangePill).dy),
+      );
+      expect(
+        find.descendant(
+          of: resetPill,
+          matching: find.byKey(
+            const ValueKey('control-action-tool:arrange-resetTransform'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: arrangePill,
+          matching: find.byKey(
+            const ValueKey('control-action-tool:arrange-resetTransform'),
+          ),
+        ),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
       expect(
         find.byKey(const ValueKey('bottom-pill-warp-actions')),
