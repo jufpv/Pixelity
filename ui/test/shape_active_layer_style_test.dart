@@ -616,4 +616,58 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'remplissage Plume : un tracé sans remplissage reçoit une couleur opaque',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.createDocument(
+        const NewDocumentSpec(name: 'Vecteurs', width: 100, height: 100),
+      );
+      final base = _twoSubpathsVector();
+      session.addVectorLayer(VectorData(path: base.path), name: 'Tracé');
+      final layerId = session.selectedLayer!.id;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+      await tester.pumpAndSettle();
+      expect(penShapeMode.value, isFalse);
+      await tester.tap(
+        find.byKey(const ValueKey('control-color-tool:pen-fill')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
+      // Le sélecteur s'ouvre sur une couleur opaque et non alpha 0.
+      expect(find.textContaining('1.00)'), findsWidgets);
+
+      await tester.tap(
+        find.byKey(const ValueKey('color-picker-swatch-${0xFFE4572E}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('color-picker-sheet')),
+              matching: find.byTooltip('Fermer'),
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      expect(layer.vector!.fill, isNotNull);
+      expect(layer.vector!.fill!.colorArgb, 0xFFE4572E);
+    },
+  );
 }

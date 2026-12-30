@@ -159,7 +159,7 @@ void _showShapePaintPicker(
       ? (penMode ? session.penStrokeGradient : session.shapeStrokeGradient)
       : (penMode ? session.penFillGradient : session.shapeFillGradient);
   final ShapeFillGradientData? spec;
-  final int initialColor;
+  int initialColor;
   final target = stroke ? 'stroke' : 'fill';
   if (stroke && activeStroke != null) {
     spec = ShapeFillGradientData.fromFill(activeStroke.gradient);
@@ -176,6 +176,14 @@ void _showShapePaintPicker(
     initialColor = spec != null && spec.stops.isNotEmpty
         ? spec.stops.first.colorArgb
         : _vectorControlFallbackColor(session, ownerId, target);
+  }
+  // Le remplissage par défaut de la Plume est transparent (0x00000000) :
+  // sans normalisation, choisir une teinte dans le nuancier conservait
+  // l'alpha à 0 et le remplissage restait invisible. On ouvre toujours le
+  // sélecteur de remplissage sur une couleur opaque.
+  if (!stroke && ((initialColor >>> 24) & 0xFF) == 0) {
+    final rgb = initialColor & 0x00FFFFFF;
+    initialColor = rgb == 0 ? defaultToolColor : (0xFF000000 | rgb);
   }
   _showShapeGradientPicker(
     context,
