@@ -3,10 +3,13 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n.dart';
+import '../../core/pill_switch.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/session.dart';
 import 'panels/layers_panel.dart';
+
+enum _LayersPanelMode { layers, properties }
 
 /// Panneau dédié aux calques, ancré en bas de l'éditeur.
 ///
@@ -52,6 +55,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
 
   late bool _expanded = widget.initiallyExpanded;
   bool _multiSelectMode = false;
+  _LayersPanelMode _panelMode = _LayersPanelMode.layers;
   double _dragDelta = 0;
 
   @override
@@ -60,6 +64,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
     if (oldWidget.session != widget.session) {
       _dragDelta = 0;
       _multiSelectMode = false;
+      _panelMode = _LayersPanelMode.layers;
     }
   }
 
@@ -70,6 +75,19 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
   }
 
   void _toggle() => _setExpanded(!_expanded);
+
+  void _selectPanelMode(_LayersPanelMode mode) {
+    if (_panelMode == mode) {
+      _setExpanded(true);
+      return;
+    }
+    final wasExpanded = _expanded;
+    setState(() {
+      _panelMode = mode;
+      _expanded = true;
+    });
+    if (!wasExpanded) widget.onExpandedChanged?.call(true);
+  }
 
   void _onVerticalDragStart(DragStartDetails details) {
     _dragDelta = 0;
@@ -98,10 +116,14 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
       widget.maxBodyHeight,
       math.max(120.0, screenHeight * widget.bodyHeightFactor),
     );
+    final propertiesMode = _panelMode == _LayersPanelMode.properties;
+    final headerTitle = propertiesMode
+        ? strings.t('layersPropertiesTitle')
+        : strings.t('propLayers');
     final header = Semantics(
       button: true,
       expanded: _expanded,
-      label: strings.t('propLayers'),
+      label: headerTitle,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _toggle,
@@ -135,7 +157,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
               const SizedBox(width: 2),
               Expanded(
                 child: Text(
-                  strings.t('propLayers'),
+                  headerTitle,
                   key: const ValueKey('layers-bottom-title'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -146,72 +168,31 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
                   ),
                 ),
               ),
-              Tooltip(
-                message: _multiSelectMode
-                    ? strings.t('layersMultiSelectStop')
-                    : strings.t('layersMultiSelect'),
-                child: Semantics(
-                  button: true,
-                  selected: _multiSelectMode,
-                  label: strings.t('layersMultiSelect'),
-                  excludeSemantics: true,
-                  child: InkWell(
-                    key: const ValueKey('layers-bottom-multi-select'),
-                    customBorder: const CircleBorder(),
-                    onTap: () =>
-                        setState(() => _multiSelectMode = !_multiSelectMode),
-                    child: SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Center(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 140),
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: _multiSelectMode
-                                ? Pal.accent.withValues(alpha: 0.22)
-                                : Colors.transparent,
-                            shape: BoxShape.circle,
-                            border: _multiSelectMode
-                                ? Border.all(
-                                    color: Pal.accent.withValues(alpha: 0.7),
-                                  )
-                                : null,
-                          ),
-                          child: Icon(
-                            Icons.library_add_check_outlined,
-                            size: 24,
-                            color: _multiSelectMode ? Pal.accent : Pal.text,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+              Container(
+                key: const ValueKey('layers-bottom-mode-slider'),
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: Pal.surface.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(Radii.pill),
+                  border: Border.all(color: Pal.glassBorder),
                 ),
-              ),
-              Tooltip(
-                message: strings.t('newLayer'),
-                child: Semantics(
-                  button: true,
-                  label: strings.t('newLayer'),
-                  excludeSemantics: true,
-                  child: InkWell(
-                    key: const ValueKey('layers-bottom-add'),
-                    customBorder: const CircleBorder(),
-                    onTap: widget.onAddLayer,
-                    child: const SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Center(
-                        child: Icon(
-                          Icons.add_rounded,
-                          size: 30,
-                          color: Pal.text,
-                        ),
-                      ),
+                child: PillSwitch<_LayersPanelMode>(
+                  value: _panelMode,
+                  options: [
+                    PillSwitchOption(
+                      value: _LayersPanelMode.layers,
+                      icon: Icons.layers_outlined,
+                      tooltip: strings.t('propLayers'),
+                      key: const ValueKey('layers-bottom-tab-layers'),
                     ),
-                  ),
+                    PillSwitchOption(
+                      value: _LayersPanelMode.properties,
+                      icon: Icons.tune_rounded,
+                      tooltip: strings.t('layersPropertiesTitle'),
+                      key: const ValueKey('layers-bottom-tab-properties'),
+                    ),
+                  ],
+                  onChanged: _selectPanelMode,
                 ),
               ),
             ],
@@ -220,15 +201,62 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
       ),
     );
 
-    final body = _expanded
-        ? SizedBox(
-            key: const ValueKey('layers-bottom-body'),
-            height: bodyHeight,
+    final actionBar = Container(
+      key: const ValueKey('layers-bottom-action-bar'),
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: _LayersActionButton(
+              buttonKey: const ValueKey('layers-bottom-multi-select'),
+              icon: Icons.library_add_check_outlined,
+              label: strings.t('layersMultiSelect'),
+              tooltip: _multiSelectMode
+                  ? strings.t('layersMultiSelectStop')
+                  : strings.t('layersMultiSelect'),
+              active: _multiSelectMode,
+              onTap: () => setState(() => _multiSelectMode = !_multiSelectMode),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _LayersActionButton(
+              buttonKey: const ValueKey('layers-bottom-add'),
+              icon: Icons.add_rounded,
+              label: strings.t('layersAdd'),
+              tooltip: strings.t('newLayer'),
+              onTap: widget.onAddLayer,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final Widget bodyChild;
+    if (propertiesMode) {
+      bodyChild = const SizedBox.expand(
+        key: ValueKey('layers-bottom-properties-empty'),
+      );
+    } else {
+      bodyChild = Column(
+        children: [
+          actionBar,
+          Expanded(
             child: ListenableBuilder(
               listenable: session,
               builder: (context, _) =>
                   LayersPanel(session: session, multiSelect: _multiSelectMode),
             ),
+          ),
+        ],
+      );
+    }
+
+    final body = _expanded
+        ? SizedBox(
+            key: const ValueKey('layers-bottom-body'),
+            height: bodyHeight,
+            child: bodyChild,
           )
         : const SizedBox(
             key: ValueKey('layers-bottom-body-collapsed'),
@@ -255,6 +283,77 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
           ),
           header,
         ],
+      ),
+    );
+  }
+}
+
+class _LayersActionButton extends StatelessWidget {
+  const _LayersActionButton({
+    required this.buttonKey,
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final Key buttonKey;
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = active ? Pal.accent : Pal.text;
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: tooltip,
+        excludeSemantics: true,
+        child: Material(
+          color: active
+              ? Pal.accent.withValues(alpha: 0.2)
+              : Pal.surface.withValues(alpha: 0.52),
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: active
+                  ? Pal.accent.withValues(alpha: 0.75)
+                  : Pal.glassBorder,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: buttonKey,
+            onTap: onTap,
+            child: SizedBox(
+              height: 40,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 18, color: foreground),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: foreground,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

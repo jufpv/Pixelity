@@ -207,7 +207,11 @@ void main() {
         findsNothing,
       );
 
-      // Ajout via le « + » de l'en-tête permanent du panneau Calques.
+      // Ajout via le bouton « Ajouter » de la barre d'action du panneau Calques.
+      if (find.byKey(const ValueKey('layers-bottom-body')).evaluate().isEmpty) {
+        await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.byKey(const ValueKey('layers-bottom-add')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('add-layer-type-fill')), findsOneWidget);

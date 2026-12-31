@@ -47,6 +47,14 @@ void main() {
     expect(find.textContaining('l-bg'), findsNothing);
     expect(find.byType(LayersPanel), findsNothing);
     expect(find.byKey(const ValueKey('layers-bottom-title')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('layers-bottom-mode-slider')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('layers-bottom-action-bar')),
+      findsNothing,
+    );
 
     // Clic : le corps se déroule au-dessus de l'en-tête, qui reste en bas.
     final headerBefore = tester.getRect(
@@ -64,6 +72,27 @@ void main() {
       find.byKey(const ValueKey('layers-bottom-body')),
     );
     expect(body.bottom, lessThanOrEqualTo(headerBefore.top));
+    final actionBar = find.byKey(const ValueKey('layers-bottom-action-bar'));
+    expect(actionBar, findsOneWidget);
+    expect(
+      tester.getRect(actionBar).bottom,
+      lessThanOrEqualTo(tester.getRect(find.byType(LayersPanel)).top + 0.5),
+    );
+    for (final key in const [
+      'layers-bottom-multi-select',
+      'layers-bottom-add',
+    ]) {
+      final button = find.byKey(ValueKey(key));
+      expect(button, findsOneWidget, reason: key);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('layers-bottom-header')),
+          matching: button,
+        ),
+        findsNothing,
+        reason: '$key doit être déplacé dans la barre d\'action',
+      );
+    }
 
     // Glissement vers le bas : le panneau se replie.
     await tester.drag(
@@ -99,7 +128,86 @@ void main() {
   });
 
   testWidgets(
-    'le bouton de sélection multiple dans l\'en-tête active le choix multiple',
+    'le slider du panneau bascule entre Calques et Propriétés du calque',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomLeft,
+              child: SizedBox(
+                width: 360,
+                child: LayersBottomPanel(
+                  session: session,
+                  initiallyExpanded: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Calques'), findsOneWidget);
+      expect(find.byType(LayersPanel), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-action-bar')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('layers-bottom-properties-empty')),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Propriétés du calque'), findsOneWidget);
+      expect(find.byType(LayersPanel), findsNothing);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-action-bar')),
+        findsNothing,
+      );
+      final empty = find.byKey(
+        const ValueKey('layers-bottom-properties-empty'),
+      );
+      expect(empty, findsOneWidget);
+      expect(tester.getSize(empty).height, greaterThan(0));
+
+      // Revenir aux calques.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
+      await tester.pumpAndSettle();
+      expect(find.text('Calques'), findsOneWidget);
+      expect(find.byType(LayersPanel), findsOneWidget);
+
+      // Replier puis choisir Propriétés depuis l'en-tête ouvre le panneau.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LayersPanel), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Propriétés du calque'), findsOneWidget);
+      expect(find.byType(LayersPanel), findsNothing);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-properties-empty')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'le bouton de sélection multiple dans la barre d\'action active le choix multiple',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(800, 600);
