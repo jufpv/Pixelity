@@ -188,6 +188,10 @@ void main() {
                 child: LayersBottomPanel(
                   session: session,
                   initiallyExpanded: true,
+                  propertiesContent: const SizedBox(
+                    key: ValueKey('test-properties-content'),
+                    height: 42,
+                  ),
                 ),
               ),
             ),
@@ -227,17 +231,20 @@ void main() {
         find.byKey(const ValueKey('layers-bottom-action-bar')),
         findsNothing,
       );
-      final empty = find.byKey(
-        const ValueKey('layers-bottom-properties-empty'),
+      expect(
+        find.byKey(const ValueKey('test-properties-content')),
+        findsOneWidget,
       );
-      expect(empty, findsOneWidget);
-      expect(tester.getSize(empty).height, 0);
 
       // Revenir aux calques.
       await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await tester.pumpAndSettle();
       expect(find.text('Calques'), findsOneWidget);
       expect(find.byType(LayersPanel), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('test-properties-content')),
+        findsNothing,
+      );
 
       // Replier puis choisir Propriétés depuis l'en-tête ouvre le panneau.
       await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
@@ -249,7 +256,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsNothing);
       expect(
-        find.byKey(const ValueKey('layers-bottom-properties-empty')),
+        find.byKey(const ValueKey('test-properties-content')),
         findsOneWidget,
       );
     },
@@ -539,6 +546,87 @@ void main() {
   );
 
   testWidgets(
+    'sans propriétés, le bouton Propriétés est automatiquement désélectionné et grisé',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      const propertiesKey = ValueKey('test-properties-content');
+      Widget build({Widget? propertiesContent}) => MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomLeft,
+            child: SizedBox(
+              width: 300,
+              child: LayersBottomPanel(
+                session: session,
+                propertiesContent: propertiesContent,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(build());
+      await tester.pumpAndSettle();
+
+      // Aucune propriété : texte grisé et clic sans effet.
+      expect(
+        tester.widget<Text>(find.text('Propriétés')).style?.color,
+        Pal.textFaint,
+      );
+      expect(tester.widget<Text>(find.text('Calques')).style?.color, Pal.text);
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('layers-bottom-body-collapsed')),
+        findsOneWidget,
+      );
+      expect(find.byType(LayersPanel), findsNothing);
+
+      // Des propriétés deviennent disponibles : le bouton redevient actif.
+      await tester.pumpWidget(
+        build(
+          propertiesContent: const SizedBox(key: propertiesKey, height: 42),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.text('Propriétés')).style?.color,
+        Pal.text,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(propertiesKey), findsOneWidget);
+
+      // Les propriétés disparaissent : désélection automatique au profit des
+      // calques, bouton Propriétés grisé.
+      await tester.pumpWidget(build());
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.text('Propriétés')).style?.color,
+        Pal.textFaint,
+      );
+      expect(find.byKey(propertiesKey), findsNothing);
+      expect(find.byType(LayersPanel), findsOneWidget);
+      final selection = tester.getRect(
+        find.byKey(const ValueKey('layers-bottom-mode-selection')),
+      );
+      final layersTab = tester.getRect(
+        find.byKey(const ValueKey('layers-bottom-tab-layers')),
+      );
+      expect(selection.center.dx, closeTo(layersTab.center.dx, 0.5));
+    },
+  );
+  testWidgets(
     'la sélection de l’en-tête a des marges haut/bas égales à la marge droite',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -555,7 +643,12 @@ void main() {
               alignment: Alignment.bottomLeft,
               child: SizedBox(
                 width: 300,
-                child: LayersBottomPanel(session: session),
+                child: LayersBottomPanel(
+                  session: session,
+                  propertiesContent: const SizedBox(
+                    key: ValueKey('test-properties-content'),
+                  ),
+                ),
               ),
             ),
           ),

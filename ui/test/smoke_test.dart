@@ -31,7 +31,7 @@ void main() {
     // L'en-tête du panneau Calques est toujours visible en bas de l'écran.
     expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
     expect(find.byKey(const ValueKey('layers-bottom-body')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+    await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('layers-bottom-body')), findsOneWidget);
   });

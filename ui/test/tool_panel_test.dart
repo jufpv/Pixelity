@@ -1676,13 +1676,11 @@ void main() {
         findsOneWidget,
       );
 
-      // Si le panneau affiche Calques, cliquer Disposition bascule sur
-      // Propriétés et ouvre le panneau de Disposition.
+      // Sans propriétés disponibles, le panneau revient automatiquement sur
+      // Calques ; cliquer Disposition bascule ensuite sur Propriétés.
       await tester.tap(
         find.byKey(const ValueKey('bottom-options-close-button')),
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsOneWidget);
       final arrangeButton = find.byKey(const ValueKey('rail-tool-arrange'));

@@ -76,6 +76,12 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
       _multiSelectMode = false;
       _panelMode = _LayersPanelMode.layers;
     }
+    // Sans propriétés disponibles, l'onglet Propriétés est automatiquement
+    // désélectionné au profit des calques.
+    if (widget.propertiesContent == null &&
+        _panelMode == _LayersPanelMode.properties) {
+      _panelMode = _LayersPanelMode.layers;
+    }
   }
 
   void _setExpanded(bool value) {
@@ -167,6 +173,7 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
                 child: _LayersModeSwitch(
                   height: _pillHeight - _headerHorizontalPadding * 2,
                   expanded: _expanded,
+                  propertiesEnabled: widget.propertiesContent != null,
                   value: _panelMode,
                   layersLabel: strings.t('propLayers'),
                   propertiesLabel: strings.t('layersProperties'),
@@ -284,6 +291,7 @@ class _LayersModeSwitch extends StatelessWidget {
   const _LayersModeSwitch({
     required this.height,
     required this.expanded,
+    required this.propertiesEnabled,
     required this.value,
     required this.layersLabel,
     required this.propertiesLabel,
@@ -298,6 +306,9 @@ class _LayersModeSwitch extends StatelessWidget {
 
   /// Panneau déployé : seul un panneau ouvert affiche une sélection.
   final bool expanded;
+
+  /// Faux quand l'outil actif n'expose aucune propriété.
+  final bool propertiesEnabled;
   final _LayersPanelMode value;
   final String layersLabel;
   final String propertiesLabel;
@@ -307,7 +318,8 @@ class _LayersModeSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final properties = value == _LayersPanelMode.properties;
+    final properties =
+        value == _LayersPanelMode.properties && propertiesEnabled;
     return SizedBox(
       key: const ValueKey('layers-bottom-mode-slider'),
       height: height,
@@ -351,7 +363,9 @@ class _LayersModeSwitch extends StatelessWidget {
                   label: propertiesLabel,
                   semanticLabel: propertiesSemanticLabel,
                   selected: expanded && properties,
-                  onTap: () => onChanged(_LayersPanelMode.properties),
+                  onTap: propertiesEnabled
+                      ? () => onChanged(_LayersPanelMode.properties)
+                      : null,
                 ),
               ),
             ],
@@ -377,12 +391,14 @@ class _LayersModeSegment extends StatelessWidget {
   final Key? labelKey;
   final String semanticLabel;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final enabled = onTap != null;
     return Semantics(
       button: true,
+      enabled: enabled,
       selected: selected,
       label: semanticLabel,
       excludeSemantics: true,
@@ -403,7 +419,9 @@ class _LayersModeSegment extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: selected ? Colors.black : Pal.text,
+                color: selected
+                    ? Colors.black
+                    : (enabled ? Pal.text : Pal.textFaint),
               ),
             ),
           ),

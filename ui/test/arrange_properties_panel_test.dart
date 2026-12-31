@@ -217,12 +217,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // Sans propriétés pour l'outil Sélection, le bouton Propriétés est
+      // grisé et inactif.
+      expect(
+        tester.widget<Text>(find.text('Propriétés')).style?.color,
+        Pal.textFaint,
+      );
       await tester.tap(
         find.byKey(const ValueKey('layers-bottom-tab-properties')),
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('layers-bottom-properties-empty')),
+        find.byKey(const ValueKey('layers-bottom-body-collapsed')),
         findsOneWidget,
       );
       expect(
@@ -238,7 +244,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('arrange-position-x')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('layers-bottom-properties-empty')),
+        find.byKey(const ValueKey('layers-bottom-body-collapsed')),
         findsNothing,
       );
       // Le panneau s'ajuste à la hauteur du contenu au lieu de prendre toute
