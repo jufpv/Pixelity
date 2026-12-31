@@ -20,6 +20,7 @@ import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'canvas_view.dart';
 import 'canvas_zoom.dart';
+import 'panels/arrange_properties_panel.dart';
 import 'export_sheet.dart';
 import 'editor_panel_window.dart';
 import 'layers_bottom_panel.dart';
@@ -577,15 +578,20 @@ class _EditorScreenState extends State<EditorScreen> {
                   (hasBottomPill || !_toolHasOptions(session.activeToolId))
               ? null
               : floatingPanel);
-    final propertiesContent = _embeddedPanelIds.contains(_panel)
-        ? ListenableBuilder(
-            listenable: session,
-            builder: (context, _) => EmbeddedPanelScope(
-              embedded: true,
-              child: buildEditorPanelContent(_panel!, session, _closePanel),
-            ),
-          )
-        : null;
+    final Widget? propertiesContent;
+    if (_embeddedPanelIds.contains(_panel)) {
+      propertiesContent = ListenableBuilder(
+        listenable: session,
+        builder: (context, _) => EmbeddedPanelScope(
+          embedded: true,
+          child: buildEditorPanelContent(_panel!, session, _closePanel),
+        ),
+      );
+    } else if (session.activeToolId == 'arrange') {
+      propertiesContent = ArrangePropertiesPanel(session: session);
+    } else {
+      propertiesContent = null;
+    }
     final bottomInset = 8.0 + navBottom;
 
     final scaffold = Scaffold(
