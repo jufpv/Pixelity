@@ -213,7 +213,7 @@ void main() {
         const ValueKey('layers-bottom-properties-empty'),
       );
       expect(empty, findsOneWidget);
-      expect(tester.getSize(empty).height, greaterThan(0));
+      expect(tester.getSize(empty).height, 0);
 
       // Revenir aux calques.
       await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));

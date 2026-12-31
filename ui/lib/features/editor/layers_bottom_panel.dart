@@ -228,12 +228,13 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
     final Widget bodyChild;
     if (propertiesMode) {
       bodyChild = widget.propertiesContent == null
-          ? const SizedBox.expand(
+          ? const SizedBox(
               key: ValueKey('layers-bottom-properties-empty'),
+              height: 0,
             )
-          : SizedBox.expand(
+          : KeyedSubtree(
               key: const ValueKey('layers-bottom-properties-content'),
-              child: widget.propertiesContent,
+              child: widget.propertiesContent!,
             );
     } else {
       bodyChild = Column(
@@ -250,16 +251,25 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
       );
     }
 
-    final body = _expanded
-        ? SizedBox(
-            key: const ValueKey('layers-bottom-body'),
-            height: bodyHeight,
-            child: bodyChild,
-          )
-        : const SizedBox(
-            key: ValueKey('layers-bottom-body-collapsed'),
-            height: 0,
-          );
+    final Widget body;
+    if (!_expanded) {
+      body = const SizedBox(
+        key: ValueKey('layers-bottom-body-collapsed'),
+        height: 0,
+      );
+    } else if (propertiesMode) {
+      body = ConstrainedBox(
+        key: const ValueKey('layers-bottom-body'),
+        constraints: BoxConstraints(maxHeight: bodyHeight),
+        child: bodyChild,
+      );
+    } else {
+      body = SizedBox(
+        key: const ValueKey('layers-bottom-body'),
+        height: bodyHeight,
+        child: bodyChild,
+      );
+    }
 
     return GlassPanel(
       key: const ValueKey('layers-bottom-panel'),

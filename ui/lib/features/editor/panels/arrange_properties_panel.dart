@@ -383,11 +383,16 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
     final targets = _selectionTargets(widget.session);
     final bounds = _selectionBounds(widget.session);
     if (bounds == null || targets.isEmpty) {
-      return const Center(
+      return const Padding(
         key: ValueKey('arrange-properties-empty'),
-        child: Text(
-          'Aucune sélection',
-          style: TextStyle(fontSize: 12.5, color: Pal.textDim),
+        padding: EdgeInsets.fromLTRB(12, 16, 12, 16),
+        child: SizedBox(
+          width: double.infinity,
+          child: Text(
+            'Aucune sélection',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5, color: Pal.textDim),
+          ),
         ),
       );
     }
@@ -396,81 +401,85 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
             _parsePixel(_xController.text) == null) ||
         (_yController.text.trim().isNotEmpty &&
             _parsePixel(_yController.text) == null);
-    return ListView(
+    return SingleChildScrollView(
       key: const ValueKey('arrange-properties-panel'),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Position de la sélection',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: Pal.text,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Position de la sélection',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Pal.text,
+                  ),
                 ),
               ),
-            ),
-            if (targets.length > 1)
-              Text(
-                '${targets.length} calques',
-                key: const ValueKey('arrange-properties-count'),
-                style: const TextStyle(fontSize: 11, color: Pal.textDim),
+              if (targets.length > 1)
+                Text(
+                  '${targets.length} calques',
+                  key: const ValueKey('arrange-properties-count'),
+                  style: const TextStyle(fontSize: 11, color: Pal.textDim),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _AnchorGrid(selectedIndex: _anchor, onSelected: _selectAnchor),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _PositionField(
+                      label: 'X',
+                      controller: _xController,
+                      focusNode: _xFocus,
+                      textInputAction: TextInputAction.next,
+                      onChanged: _onChanged,
+                      onSubmitted: (_) => _yFocus.requestFocus(),
+                    ),
+                    const SizedBox(height: 6),
+                    _PositionField(
+                      label: 'Y',
+                      controller: _yController,
+                      focusNode: _yFocus,
+                      textInputAction: TextInputAction.done,
+                      onChanged: _onChanged,
+                      onSubmitted: (_) => _applyPosition(),
+                    ),
+                  ],
+                ),
               ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _AnchorGrid(selectedIndex: _anchor, onSelected: _selectAnchor),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _PositionField(
-                    label: 'X',
-                    controller: _xController,
-                    focusNode: _xFocus,
-                    textInputAction: TextInputAction.next,
-                    onChanged: _onChanged,
-                    onSubmitted: (_) => _yFocus.requestFocus(),
-                  ),
-                  const SizedBox(height: 6),
-                  _PositionField(
-                    label: 'Y',
-                    controller: _yController,
-                    focusNode: _yFocus,
-                    textInputAction: TextInputAction.done,
-                    onChanged: _onChanged,
-                    onSubmitted: (_) => _applyPosition(),
-                  ),
-                ],
+            ],
+          ),
+          if (hasError || _error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                _error ?? 'Valeur numérique invalide.',
+                key: const ValueKey('arrange-position-error'),
+                style: const TextStyle(fontSize: 11, color: Pal.danger),
               ),
             ),
-          ],
-        ),
-        if (hasError || _error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              _error ?? 'Valeur numérique invalide.',
-              key: const ValueKey('arrange-position-error'),
-              style: const TextStyle(fontSize: 11, color: Pal.danger),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 36,
+            child: FilledButton(
+              key: const ValueKey('arrange-position-apply'),
+              onPressed: _canApply ? _applyPosition : null,
+              child: const Text('Appliquer'),
             ),
           ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 36,
-          child: FilledButton(
-            key: const ValueKey('arrange-position-apply'),
-            onPressed: _canApply ? _applyPosition : null,
-            child: const Text('Appliquer'),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

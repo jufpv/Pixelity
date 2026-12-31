@@ -234,6 +234,16 @@ void main() {
         find.byKey(const ValueKey('layers-bottom-properties-empty')),
         findsNothing,
       );
+      // Le panneau s'ajuste à la hauteur du contenu au lieu de prendre toute
+      // la hauteur maximale.
+      final bodyHeight = tester
+          .getSize(find.byKey(const ValueKey('layers-bottom-body')))
+          .height;
+      final contentHeight = tester
+          .getSize(find.byKey(const ValueKey('arrange-properties-panel')))
+          .height;
+      expect(bodyHeight, lessThan(300));
+      expect(bodyHeight, closeTo(contentHeight, 0.5));
 
       await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await tester.pumpAndSettle();
