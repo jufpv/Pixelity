@@ -9,19 +9,29 @@ import '../../../domain/controls.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
 import '../bottom_nodes_controls.dart';
+import '../bottom_pen_controls.dart';
 import '../canvas_zoom.dart';
 import '../shape_fill_picker.dart';
+import '../vector_tools.dart';
 import 'property_carousel.dart';
 
 /// Panneau Propriétés de l'outil Plume : carrousel d'actions de nœuds en haut
 /// puis réglages compacts de remplissage, contour et épaisseur.
 class PenPropertiesPanel extends StatelessWidget {
-  const PenPropertiesPanel({super.key, required this.session, this.zoom});
+  const PenPropertiesPanel({
+    super.key,
+    required this.session,
+    this.zoom,
+    this.draft,
+  });
 
   final PixelitySession session;
 
   /// Zoom courant du canevas pour dimensionner l'aperçu d'épaisseur.
   final CanvasZoom? zoom;
+
+  /// Ébauche de tracé courante : pilote le bouton « Terminer tracé ».
+  final PenDraftController? draft;
 
   @override
   Widget build(BuildContext context) {
@@ -36,12 +46,13 @@ class PenPropertiesPanel extends StatelessWidget {
         fadeKey: const ValueKey('pen-options-carousel-fade'),
         children: [BottomNodesControls(session: session)],
       ),
+      footer: _PenFinishButton(draft: draft),
     );
   }
 }
 
-/// Panneau Propriétés de l'outil Forme : réglages compacts de remplissage,
-/// contour et épaisseur.
+/// Panneau Propriétés de l'outil Forme : carrousel de toutes les formes en
+/// haut puis réglages compacts de remplissage, contour et épaisseur.
 class ShapePropertiesPanel extends StatelessWidget {
   const ShapePropertiesPanel({super.key, required this.session, this.zoom});
 
@@ -57,6 +68,24 @@ class ShapePropertiesPanel extends StatelessWidget {
       zoom: zoom,
       toolId: 'shape',
       panelKey: const ValueKey('shape-properties-panel'),
+      header: ValueListenableBuilder<String>(
+        valueListenable: selectedShapeKind,
+        builder: (context, selected, _) => PropertyCarousel(
+          switchKey: const ValueKey('shape-options-switch'),
+          carouselKey: const ValueKey('shape-options-carousel'),
+          fadeKey: const ValueKey('shape-options-carousel-fade'),
+          children: [
+            for (final spec in vectorShapeLibrary)
+              PropertyCarouselButton(
+                buttonKey: ValueKey('shape-chip-${spec.kind}'),
+                icon: spec.icon,
+                tooltip: spec.label,
+                active: selected == spec.kind,
+                onTap: () => selectedShapeKind.value = spec.kind,
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -68,6 +97,7 @@ class _VectorPropertiesPanel extends StatelessWidget {
     required this.toolId,
     required this.panelKey,
     this.header,
+    this.footer,
   });
 
   final PixelitySession session;
@@ -75,6 +105,7 @@ class _VectorPropertiesPanel extends StatelessWidget {
   final String toolId;
   final Key panelKey;
   final Widget? header;
+  final Widget? footer;
 
   String get _ownerId => 'tool:$toolId';
 
@@ -175,6 +206,7 @@ class _VectorPropertiesPanel extends StatelessWidget {
           );
         }
         final header = this.header;
+        final footer = this.footer;
         return SingleChildScrollView(
           key: panelKey,
           padding: const EdgeInsets.fromLTRB(8, 6, 10, 8),
@@ -184,10 +216,57 @@ class _VectorPropertiesPanel extends StatelessWidget {
             children: [
               if (header != null) ...[header, const SizedBox(height: 4)],
               ...rows,
+              if (footer != null) ...[const SizedBox(height: 4), footer],
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _PenFinishButton extends StatelessWidget {
+  const _PenFinishButton({required this.draft});
+
+  final PenDraftController? draft;
+
+  Widget _button(VoidCallback? onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: SizedBox(
+        key: const ValueKey('pen-terminate-path'),
+        height: 40,
+        width: double.infinity,
+        child: FilledButton(
+          key: const ValueKey('pen-validate-path'),
+          onPressed: onTap,
+          style: FilledButton.styleFrom(
+            backgroundColor: Pal.accent,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: Pal.surfaceHigh,
+            disabledForegroundColor: Pal.textFaint,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+            textStyle: const TextStyle(
+              fontFamily: UiFont.family,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          child: const Text('Terminer tracé'),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = draft;
+    if (controller == null) return _button(null);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => _button(controller.onValidate),
     );
   }
 }

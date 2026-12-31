@@ -89,7 +89,6 @@ Future<void> _setDimensions(
   await tester.pumpAndSettle();
 }
 
-
 void main() {
   testWidgets(
     'Disposition : 9 centroïdes et position multi-sélection au pixel près',
@@ -266,6 +265,94 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Disposition : lignes groupées Position, Taille et Rotation compactes',
+    (tester) async {
+      await _pumpArrangePanel(tester);
+      expect(find.text('Position'), findsOneWidget);
+      expect(find.text('Taille'), findsOneWidget);
+      expect(find.text('Rotation'), findsOneWidget);
+      expect(find.text('XY'), findsNothing);
+      expect(find.text('WH'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('arrange-position-group')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('arrange-size-group')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('arrange-rotation-group')),
+        findsOneWidget,
+      );
+
+      final x = tester.getCenter(
+        find.byKey(const ValueKey('arrange-position-x')),
+      );
+      final y = tester.getCenter(
+        find.byKey(const ValueKey('arrange-position-y')),
+      );
+      final w = tester.getCenter(
+        find.byKey(const ValueKey('arrange-position-w')),
+      );
+      final h = tester.getCenter(
+        find.byKey(const ValueKey('arrange-position-h')),
+      );
+      final lock = tester.getCenter(
+        find.byKey(const ValueKey('arrange-aspect-lock')),
+      );
+      final r = tester.getCenter(
+        find.byKey(const ValueKey('arrange-position-r')),
+      );
+      // X et Y sur la même ligne, puis W et H sur la suivante.
+      expect(x.dy, closeTo(y.dy, 1));
+      expect(w.dy, closeTo(h.dy, 1));
+      expect(w.dy, greaterThan(x.dy));
+      expect(x.dx, lessThan(y.dx));
+      expect(w.dx, lessThan(lock.dx));
+      expect(lock.dx, lessThan(h.dx));
+      // Troisième ligne : rotation sous Taille.
+      expect(r.dy, greaterThan(w.dy));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('arrange-rotation')),
+          matching: find.byKey(const ValueKey('arrange-position-r')),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Disposition : le champ Rotation applique un angle en degrés', (
+    tester,
+  ) async {
+    final session = await _pumpArrangePanel(tester);
+    expect(_fieldText(tester, 'r'), '0');
+
+    await tester.enterText(
+      find.byKey(const ValueKey('arrange-position-r')),
+      '90',
+    );
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    final a = session.layers.firstWhere((l) => l.name == 'A');
+    final b = session.layers.firstWhere((l) => l.name == 'B');
+    for (final layer in [a, b]) {
+      expect(layer.transform.a, closeTo(0, 0.001), reason: layer.name);
+      expect(layer.transform.b, closeTo(1, 0.001), reason: layer.name);
+      expect(layer.transform.c, closeTo(-1, 0.001), reason: layer.name);
+      expect(layer.transform.d, closeTo(0, 0.001), reason: layer.name);
+      expect(layer.transform.e, closeTo(110, 0.001), reason: layer.name);
+      expect(layer.transform.f, closeTo(-10, 0.001), reason: layer.name);
+    }
+    expect(_fieldText(tester, 'x'), '60');
+    expect(_fieldText(tester, 'y'), '50');
+    expect(_fieldText(tester, 'w'), '60');
+    expect(_fieldText(tester, 'h'), '80');
+    expect(_fieldText(tester, 'r'), '90');
+    expect(session.history.last.label, 'Transformer — 2 calques');
+  });
+
   testWidgets('Disposition : le verrou de proportions relie W et H', (
     tester,
   ) async {
@@ -313,6 +400,7 @@ void main() {
         'y': '50',
         'w': '80',
         'h': '60',
+        'r': '0',
       }.entries) {
         final field = find.byKey(ValueKey('arrange-position-${entry.key}'));
         await tester.tap(field);

@@ -4,7 +4,6 @@ import 'package:pixelity/core/theme.dart';
 
 import 'support/mock_session.dart';
 
-import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/sidebar_groups.dart';
 import 'package:material_ui/material_ui.dart';
@@ -88,7 +87,7 @@ void main() {
 
     final session = MockSession();
     addTearDown(session.dispose);
-    session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
+    session.selectLayer('l-bg');
     await tester.pumpWidget(
       MaterialApp(
         theme: buildTheme(),
@@ -96,9 +95,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-pen')));
+    await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-crop')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
     await tester.pumpAndSettle();
 
     final row = tester.getRect(
@@ -120,18 +119,13 @@ void main() {
     );
     final position = tester.state<ScrollableState>(scrollable).position;
     expect(position.maxScrollExtent, greaterThan(0));
-    // Les options de la Plume (nœuds et styles) ont quitté la colonne :
-    // seule la validation de l'ébauche y reste.
-    final pill = find.byKey(const ValueKey('pen-validate-pill'));
+    final pill = find.byKey(const ValueKey('bottom-pill-crop'));
     expect(pill, findsOneWidget);
     expect(tester.getSize(pill).width, 46);
     expect(
       find.descendant(of: pill, matching: find.byType(Scrollable)),
       findsNothing,
     );
-    expect(find.byKey(const ValueKey('bottom-pill-pen-mode')), findsNothing);
-    expect(find.byKey(const ValueKey('bottom-pill-nodes')), findsNothing);
-    expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsNothing);
     final glass = tester.widget<GlassPanel>(
       find.descendant(of: pill, matching: find.byType(GlassPanel)),
     );

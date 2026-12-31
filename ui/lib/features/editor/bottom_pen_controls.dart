@@ -4,11 +4,12 @@ import '../../core/l10n.dart';
 import '../../core/pill.dart';
 import '../../core/theme.dart';
 
-/// État partagé de l'ébauche de Plume entre le canevas et la pilule du bas.
+/// État partagé de l'ébauche de Plume entre le canevas et le panneau
+/// Propriétés.
 ///
 /// Le canevas reste propriétaire du tracé en cours ; il publie seulement le
-/// nombre de points et l'action de validation pour que la pilule standard du
-/// bas affiche un unique bouton Valider, toujours présent.
+/// nombre de points et l'action de validation pour que le bouton « Terminer
+/// tracé » du panneau Propriétés reflète l'ébauche en cours.
 class PenDraftController extends ChangeNotifier {
   int _pointCount = 0;
   VoidCallback? _onFinish;
@@ -48,7 +49,8 @@ class PenDraftController extends ChangeNotifier {
   }
 }
 
-/// Unique bouton Valider de l'ébauche de Plume, toujours affiché.
+/// Bouton compact Valider de l'ébauche, utilisé par l'overlay du canevas
+/// lorsque le panneau Propriétés n'est pas présent (tests isolés).
 class PenDraftActions extends StatelessWidget {
   const PenDraftActions({super.key, required this.onValidate});
 

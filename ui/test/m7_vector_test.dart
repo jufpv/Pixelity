@@ -7,10 +7,12 @@ import 'package:pixelity/core/theme.dart';
 import 'support/mock_session.dart';
 
 import 'package:pixelity/domain/models.dart';
+import 'package:pixelity/domain/session.dart';
 import 'package:pixelity/features/editor/bottom_nodes_controls.dart';
 import 'package:pixelity/features/editor/bottom_shape_controls.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/canvas_zoom.dart';
+import 'package:pixelity/features/editor/panels/pen_properties_panel.dart';
 import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -164,21 +166,24 @@ Future<void> _dragDoc(
   await tester.pump();
 }
 
-Future<void> _pumpShapesPill(WidgetTester tester) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(420, 1000);
-  addTearDown(tester.view.reset);
+Future<void> _pumpShapeProperties(
+  WidgetTester tester,
+  PixelitySession session,
+) async {
   await tester.pumpWidget(
-    const MaterialApp(
+    MaterialApp(
+      theme: buildTheme(),
       home: Scaffold(
-        body: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: BottomShapeShapesControls(),
+        body: Center(
+          child: SizedBox(
+            width: 320,
+            child: ShapePropertiesPanel(session: session),
+          ),
         ),
       ),
     ),
   );
-  await tester.pump();
+  await tester.pumpAndSettle();
 }
 
 Future<void> _pumpNodesPill(
@@ -305,19 +310,17 @@ void main() {
     final session = await _pumpCanvas(tester);
     session.selectTool('shape');
     await tester.pump();
-    await _pumpShapesPill(tester);
+    await _pumpShapeProperties(tester, session);
 
-    // Les formes secondaires sont dans la fenêtre flottante « … ».
-    expect(find.byKey(const ValueKey('shape-chip-star')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('shape-more-button')));
-    await tester.pumpAndSettle();
+    // Toutes les formes sont directement dans le carrousel du panneau.
     final chip = find.byKey(const ValueKey('shape-chip-star'));
     expect(chip, findsOneWidget);
+    await tester.ensureVisible(chip);
+    await tester.pumpAndSettle();
     expect(tester.getSize(chip).height, 40);
     await tester.tap(chip);
     await tester.pumpAndSettle();
     expect(selectedShapeKind.value, 'star');
-    expect(find.byKey(const ValueKey('shape-more-window')), findsNothing);
 
     await _pumpCanvasWith(tester, session);
     await _dragDoc(tester, const Offset(20, 20), const Offset(70, 70));

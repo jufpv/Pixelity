@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/elastic_slider.dart';
+import 'package:pixelity/core/pill.dart';
 import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
 
@@ -49,30 +50,24 @@ void main() {
   });
 
   testWidgets(
-    'l\'outil Forme expose ses formes en pilule et son style compact dans Propriétés',
+    'l\'outil Forme expose toutes ses formes dans le carrousel de Propriétés',
     (tester) async {
       final session = await _pumpShapeEditor(tester);
 
       expect(session.activeToolId, 'shape');
-      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byType(BottomToolPill), findsNothing);
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byType(BottomPill), findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-nodes')), findsNothing);
-      expect(find.byKey(const ValueKey('pen-validate-pill')), findsNothing);
-      expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
-      expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
+      expect(find.byType(BottomPill), findsNothing);
+      expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsNothing);
+      expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+      expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
+      expect(find.byKey(const ValueKey('shape-more-button')), findsNothing);
+      expect(find.byKey(const ValueKey('shape-more-window')), findsNothing);
+      expect(find.byKey(const ValueKey('pen-mode-Formes')), findsNothing);
+      expect(find.byKey(const ValueKey('pen-mode-Plume')), findsNothing);
 
-      // Aucun texte visible dans la zone d'actions du bas.
-      expect(
-        find.descendant(
-          of: find.byType(BottomToolPill),
-          matching: find.byType(Text),
-        ),
-        findsNothing,
-      );
-
-      // Toutes les formes, Carré compris, sont dans « Formes ».
+      // Toutes les formes, Carré compris, sont dans le carrousel du panneau
+      // Propriétés, sans sous-niveau.
       expect(vectorShapeLibrary, hasLength(8));
       expect(primaryShapeLibrary, isEmpty);
       expect(moreShapeLibrary.any((spec) => spec.kind == 'rectangle'), isTrue);
@@ -81,55 +76,63 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('shape-chip-diamond')), findsNothing);
-      expect(find.byKey(const ValueKey('pen-mode-Formes')), findsNothing);
-      expect(find.byKey(const ValueKey('pen-mode-Plume')), findsNothing);
-      expect(find.byTooltip('Carré'), findsNothing);
-      expect(find.byTooltip('Rond'), findsNothing);
-      expect(find.byTooltip('Formes'), findsOneWidget);
-      for (final spec in moreShapeLibrary) {
-        expect(
-          find.byKey(ValueKey('shape-chip-${spec.kind}')),
-          findsNothing,
-          reason: spec.kind,
-        );
-      }
-
-      // Le bouton « Formes » utilise l'icône catégorie regroupant
-      // carré, triangle et rond, et ouvre toute la bibliothèque.
-      final moreButton = find.byKey(const ValueKey('shape-more-button'));
+      final properties = find.byKey(const ValueKey('shape-properties-panel'));
+      expect(properties, findsOneWidget);
+      final carousel = find.byKey(const ValueKey('shape-options-carousel'));
+      expect(carousel, findsOneWidget);
       expect(
         find.descendant(
-          of: moreButton,
-          matching: find.byIcon(Icons.category_outlined),
+          of: properties,
+          matching: find.byKey(const ValueKey('shape-options-switch')),
         ),
         findsOneWidget,
       );
-      expect(
-        find.descendant(
-          of: moreButton,
-          matching: find.byIcon(Icons.more_horiz),
-        ),
-        findsNothing,
+      final fade = find.byKey(const ValueKey('shape-options-carousel-fade'));
+      expect(fade, findsOneWidget);
+      expect(tester.widget<ShaderMask>(fade).blendMode, BlendMode.dstIn);
+      final carouselScroll = find.descendant(
+        of: carousel,
+        matching: find.byType(SingleChildScrollView),
       );
-      expect(tester.getSize(moreButton), const Size(40, 40));
-      await tester.tap(moreButton);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('shape-more-window')), findsOneWidget);
-      for (final spec in moreShapeLibrary) {
+      expect(carouselScroll, findsOneWidget);
+      expect(
+        tester.widget<SingleChildScrollView>(carouselScroll).scrollDirection,
+        Axis.horizontal,
+      );
+      final carouselScrollable = find.descendant(
+        of: carousel,
+        matching: find.byType(Scrollable),
+      );
+      expect(
+        tester
+            .state<ScrollableState>(carouselScrollable)
+            .position
+            .maxScrollExtent,
+        greaterThan(0),
+      );
+      for (final spec in vectorShapeLibrary) {
+        final chip = find.byKey(ValueKey('shape-chip-${spec.kind}'));
+        expect(chip, findsOneWidget, reason: spec.kind);
         expect(
-          find.byKey(ValueKey('shape-chip-${spec.kind}')),
+          find.descendant(of: carousel, matching: chip),
           findsOneWidget,
-          reason: spec.kind,
+          reason: '${spec.kind} dans le carrousel',
         );
       }
-      expect(find.text('Carré'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('shape-more-window-close')));
+      expect(find.byTooltip('Carré'), findsOneWidget);
+      expect(find.byTooltip('Rond'), findsOneWidget);
+
+      // Choisir une forme depuis le carrousel met à jour l'outil actif.
+      final star = find.byKey(const ValueKey('shape-chip-star'));
+      await tester.ensureVisible(star);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('shape-more-window')), findsNothing);
+      await tester.tap(star);
+      await tester.pumpAndSettle();
+      expect(selectedShapeKind.value, 'star');
+      expect(tester.widget<PillButton>(star).active, isTrue);
 
       // Panneau Propriétés ouvert automatiquement : les trois réglages de style
       // sont compacts, icône à gauche et commande à droite, sans libellés.
-      final properties = find.byKey(const ValueKey('shape-properties-panel'));
       expect(properties, findsOneWidget);
       final fill = find.byKey(const ValueKey('control-color-tool:shape-fill'));
       final stroke = find.byKey(
@@ -254,8 +257,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(session.activeToolId, 'pen');
-      expect(find.byKey(const ValueKey('pen-properties-panel')), findsOneWidget);
-      expect(find.byKey(const ValueKey('pen-options-carousel')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('pen-properties-panel')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('pen-options-carousel')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('pen-options-carousel-fade')),
         findsOneWidget,
@@ -294,8 +303,18 @@ void main() {
       expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-nodes')), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-pen-mode')), findsNothing);
-      // La validation de l'ébauche reste dans la colonne d'options.
-      expect(find.byKey(const ValueKey('pen-validate-pill')), findsOneWidget);
+      // La validation de l'ébauche est déplacée dans le panneau Propriétés.
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+      expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('pen-properties-panel')),
+          matching: find.byKey(const ValueKey('pen-terminate-path')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Terminer tracé'), findsOneWidget);
     },
   );
 
@@ -329,14 +348,19 @@ void main() {
     (tester) async {
       final session = await _pumpShapeEditor(tester);
 
-      // La colonne gauche garde la pilule Forme ; le style vit dans le
+      // Le rail reste visible ; le carrousel et le style vivent dans le
       // panneau Propriétés.
-      expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsNothing);
+      expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('shape-properties-panel')),
         findsOneWidget,
       );
       double y(String key) => tester.getCenter(find.byKey(ValueKey(key))).dy;
+      expect(
+        y('shape-options-carousel'),
+        lessThan(y('control-color-tool:shape-fill')),
+      );
       expect(
         y('control-color-tool:shape-fill'),
         lessThan(y('control-color-tool:shape-stroke')),
@@ -345,11 +369,8 @@ void main() {
         y('control-color-tool:shape-stroke'),
         lessThan(y('control-slider-tool:shape-strokeWidth')),
       );
-      expect(
-        find.byKey(const ValueKey('shape-corner-radius')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('shape-corner-radius')), findsNothing);
+      expect(find.byKey(const ValueKey('shape-more-button')), findsNothing);
 
       // Changer d'outil passe par la sélection : les booléens ne sont plus
       // dans les pilules de droite.
@@ -372,39 +393,32 @@ void main() {
   );
 
   testWidgets(
-    'la colonne d\'options reste à gauche sous le header pour la Forme',
+    'l\'outil Forme laisse le rail visible à gauche et ouvre le carrousel dans Propriétés',
     (tester) async {
       await _pumpShapeEditor(tester, size: const Size(1200, 900));
-      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-header')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('shape-properties-panel')),
         findsOneWidget,
       );
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
 
-      final zone = tester.getRect(
-        find.byKey(const ValueKey('bottom-tool-pill-scroll')),
+      final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
+      expect(rail.left, closeTo(8, 1));
+      expect(rail.width, closeTo(46, 0.5));
+      expect(rail.top, closeTo(62, 1));
+      expect(rail.bottom, closeTo(900 - 8, 1));
+      final shapeCarousel = tester.getRect(
+        find.byKey(const ValueKey('shape-options-carousel')),
       );
-      final pill = tester.getRect(
-        find.byKey(const ValueKey('bottom-pill-shapes')),
+      final header = tester.getRect(
+        find.byKey(const ValueKey('layers-bottom-header')),
       );
-      final close = tester.getRect(
-        find.byKey(const ValueKey('bottom-options-close')),
-      );
-      expect(zone.left, closeTo(8, 1));
-      expect(zone.right, closeTo(8 + 46, 1));
-      expect(zone.top, greaterThan(62));
-      expect(zone.bottom, lessThan(900 - 8));
-      expect(close.bottom, lessThanOrEqualTo(pill.top));
-      expect(pill.center.dx, closeTo(close.center.dx, 0.5));
-      expect(pill.width, 46);
-      expect(pill.height, 46);
-      expect(
-        find.descendant(
-          of: find.byType(BottomToolPill),
-          matching: find.byType(ElasticSlider),
-        ),
-        findsNothing,
-      );
+      expect(shapeCarousel.bottom, lessThanOrEqualTo(header.top + 0.5));
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('shape-properties-panel')),

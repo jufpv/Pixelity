@@ -81,8 +81,9 @@ Widget Function(Color)? _railIconBuilder(
 ///    de bouton ni de pilule : c'est le mode racine quand on revient en
 ///    arrière ;
 /// 2. Disposition puis Recadrage, chacun dans sa propre pilule ;
-/// 3. outils texte et vectoriels (Forme / Plume), toujours accessibles ;
-/// 4. Déformation, entre la Plume et la Sélection de pixels ;
+/// 3. outils vectoriels et texte (Plume, Forme dans sa propre pilule, puis
+///    Texte), toujours accessibles ;
+/// 4. Déformation, après Texte et avant la Sélection de pixels ;
 /// 5. Sélection de pixels (formes Rectangle ou Couleur) ;
 /// 6. Dessin (Peinture, Estompe, Netteté, Adoucir, Exposition, Saturer,
 ///    Clonage, Réparation, Remplissage, Gomme) ;
@@ -123,7 +124,8 @@ class ToolRail extends StatelessWidget {
   final Set<String> activePanels;
   final ValueChanged<String>? onPanel;
 
-  static bool _isVectorTool(ToolSpec tool) => tool.group == 'Vecteur';
+  static bool _isVectorTool(ToolSpec tool) =>
+      tool.group == 'Vecteur' && tool.id != 'shape';
 
   static bool _isTextTool(ToolSpec tool) => tool.group == 'Texte';
 
@@ -141,8 +143,9 @@ class ToolRail extends StatelessWidget {
     // Clonage, Réparation et Remplissage) sont dans sa pilule. Les outils
     // photo/retouche restants vivent dans la pilule juste en dessous.
     const pinnedDrawingToolIds = ['draw'];
-    // Ordre imposé de la pilule vectorielle : Forme puis Plume.
-    const vectorToolOrder = ['shape', 'pen'];
+    // La pilule vectorielle ne contient que la Plume ; Forme vit dans sa
+    // propre pilule juste en dessous.
+    const vectorToolOrder = ['pen'];
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
     final selectedKinds = _selectedLayerKinds(session);
     final topTools = [
@@ -289,17 +292,9 @@ class ToolRail extends StatelessWidget {
         ),
       );
     }
-    // Les pilules texte et vectorielle restent visibles en permanence : ces
+    // Les pilules vectorielle et texte restent visibles en permanence : ces
     // outils créent eux-mêmes leur propre calque, y compris sans calque
     // sélectionné.
-    if (textGroups.isNotEmpty) {
-      addPill(
-        toolList(
-          key: const ValueKey('rail-pill-text-tools'),
-          groups: textGroups,
-        ),
-      );
-    }
     if (vectorGroups.isNotEmpty) {
       addPill(
         toolList(
@@ -308,8 +303,28 @@ class ToolRail extends StatelessWidget {
         ),
       );
     }
-    // La Déformation est un outil racine, placé entre la Plume et la
-    // Sélection de pixels. Elle reste affichée en permanence et n'est
+    // Forme est un outil de base indépendant, dans sa propre pilule sous la
+    // Plume.
+    final shapeTool = toolsById['shape'];
+    if (shapeTool != null) {
+      addPill(
+        toolList(
+          key: const ValueKey('rail-pill-shape-tools'),
+          groups: const {},
+          leading: [toolButton(shapeTool)],
+        ),
+      );
+    }
+    if (textGroups.isNotEmpty) {
+      addPill(
+        toolList(
+          key: const ValueKey('rail-pill-text-tools'),
+          groups: textGroups,
+        ),
+      );
+    }
+    // La Déformation est un outil racine, placé après Forme et Texte, avant
+    // la Sélection de pixels. Elle reste affichée en permanence et n'est
     // disponible que sur un calque pixel.
     final warpTool = toolsById['warp'];
     if (warpTool != null) {

@@ -377,7 +377,6 @@ void main() {
       for (final id in const [
         'crop',
         'select',
-        'pen',
         'fill',
         'detailBrush',
         'patch',
@@ -431,12 +430,12 @@ void main() {
   );
 
   testWidgets(
-    'Texte et Dessin n’ont plus de pilule du bas : leurs propriétés vivent dans Propriétés',
+    'Texte, Dessin et Plume n’ont plus de pilule du bas : leurs propriétés vivent dans Propriétés',
     (tester) async {
       _useSurface(tester, const Size(1200, 900));
       final session = MockSession();
       addTearDown(session.dispose);
-      for (final id in const ['text', 'draw']) {
+      for (final id in const ['text', 'draw', 'pen']) {
         session.selectTool(id);
         await tester.pumpWidget(
           MaterialApp(

@@ -318,7 +318,12 @@ class _EditorScreenState extends State<EditorScreen> {
       catalog.toolById(id)?.options.isNotEmpty ?? false;
 
   bool _toolHasBottomPill(String id) {
-    if (id == 'hand' || id == 'arrange' || id == 'draw' || id == 'text') {
+    if (id == 'hand' ||
+        id == 'arrange' ||
+        id == 'shape' ||
+        id == 'pen' ||
+        id == 'draw' ||
+        id == 'text') {
       return false;
     }
     return usesBottomToolPill(id, migrated: widget.migratedBottomPillTools) &&
@@ -606,7 +611,11 @@ class _EditorScreenState extends State<EditorScreen> {
     } else if (session.activeToolId == 'draw') {
       propertiesContent = DrawPropertiesPanel(session: session, zoom: _zoom);
     } else if (session.activeToolId == 'pen') {
-      propertiesContent = PenPropertiesPanel(session: session, zoom: _zoom);
+      propertiesContent = PenPropertiesPanel(
+        session: session,
+        zoom: _zoom,
+        draft: _penDraftController,
+      );
     } else if (session.activeToolId == 'shape') {
       propertiesContent = ShapePropertiesPanel(session: session, zoom: _zoom);
     } else if (session.activeToolId == 'text') {

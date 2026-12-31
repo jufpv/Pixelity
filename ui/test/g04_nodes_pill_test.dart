@@ -574,7 +574,7 @@ void main() {
 
   group('EditorScreen — G-04 Édition de tracés', () {
     testWidgets(
-      'fusionne l\'édition de nœuds dans la pilule du bas de la Plume',
+      'fusionne l\'édition de nœuds dans le panneau Propriétés de la Plume',
       (tester) async {
         _useSurface(tester, const Size(1200, 900));
         final session = MockSession();
@@ -593,12 +593,19 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(session.activeToolId, 'pen');
-        expect(find.byType(BottomToolPill), findsOneWidget);
+        expect(find.byType(BottomToolPill), findsNothing);
         expect(find.byType(ToolSettingsPanel), findsNothing);
+        expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+        expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('bottom-tool-pill-surface')),
+          find.byKey(const ValueKey('pen-properties-panel')),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey('pen-terminate-path')),
+          findsOneWidget,
+        );
+        expect(find.text('Terminer tracé'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('control-toggle-tool:nodes-showHandles')),
           findsNothing,

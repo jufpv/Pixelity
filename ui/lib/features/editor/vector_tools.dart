@@ -22,11 +22,12 @@ class VectorShapeSpec {
   final IconData icon;
 }
 
-/// Aucune forme n'est affichée directement dans la pilule de la Plume :
-/// toutes les formes sont regroupées dans « Formes ».
+/// Ancienne séparation des formes en deux niveaux, conservée pour
+/// compatibilité : toutes les formes vivent désormais dans le carrousel du
+/// panneau Propriétés de l'outil Forme.
 const List<VectorShapeSpec> primaryShapeLibrary = [];
 
-/// Formes disponibles dans la fenêtre flottante « Formes ».
+/// Toutes les formes du carrousel de l'outil Forme.
 const List<VectorShapeSpec> moreShapeLibrary = [
   VectorShapeSpec('line', 'Ligne', Icons.horizontal_rule),
   VectorShapeSpec('rectangle', 'Carré', Icons.crop_square),

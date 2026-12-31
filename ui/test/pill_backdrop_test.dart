@@ -269,15 +269,12 @@ void main() {
         findsOneWidget,
       );
       expect(find.byType(PillSlider), findsNothing);
-      final shapePill = find.byKey(const ValueKey('bottom-pill-shapes'));
-      expectSameBackdrop(shapePill);
-      final shapeGlass = tester.widget<GlassPanel>(
-        find.descendant(of: shapePill, matching: find.byType(GlassPanel)),
+      // Forme n'a plus de pilule d'options : le carrousel est dans Propriétés.
+      expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('shape-options-carousel')),
+        findsOneWidget,
       );
-      expect(shapeGlass.tint, Pal.pillTint);
-      expect(shapeGlass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
-      expect(shapeGlass.tint!.a, lessThan(1));
-      expect(shapeGlass.blur, Pal.pillBlur);
 
       session.selectTool('pen');
       await tester.pumpAndSettle();
@@ -285,6 +282,17 @@ void main() {
         find.byKey(const ValueKey('pen-properties-panel')),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+      expect(find.byKey(const ValueKey('pen-terminate-path')), findsOneWidget);
+      final penPill = find.byKey(const ValueKey('rail-pill-vector-tools'));
+      expectSameBackdrop(penPill);
+      final penGlass = tester.widget<GlassPanel>(
+        find.descendant(of: penPill, matching: find.byType(GlassPanel)),
+      );
+      expect(penGlass.tint, Pal.pillTint);
+      expect(penGlass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
+      expect(penGlass.tint!.a, lessThan(1));
+      expect(penGlass.blur, Pal.pillBlur);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('control-slider-tool:pen-strokeWidth')),

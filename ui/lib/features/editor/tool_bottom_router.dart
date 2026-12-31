@@ -9,7 +9,6 @@ import 'bottom_pen_controls.dart';
 import 'bottom_photo_controls.dart';
 import 'bottom_retouch_controls.dart';
 import 'bottom_select_controls.dart';
-import 'bottom_shape_controls.dart';
 import 'bottom_tool_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'bottom_wand_controls.dart';
@@ -115,14 +114,6 @@ Widget? buildBottomToolPill(
     // Les options de Disposition vivent dans le carrousel du panneau
     // Propriétés ; aucune pilule d'options ne remplace la barre d'outils.
     return null;
-  }
-  if (tool.id == 'shape') {
-    return zone([
-      const BottomPill(
-        key: ValueKey('bottom-pill-shapes'),
-        child: BottomShapeShapesControls(),
-      ),
-    ]);
   }
   if (tool.id == 'photo') {
     return zone([
@@ -261,22 +252,9 @@ Widget? buildBottomToolPill(
     return null;
   }
   if (tool.id == 'pen') {
-    final draft = penDraft;
-    return zone([
-      BottomPill(
-        key: const ValueKey('pen-validate-pill'),
-        child: KeyedSubtree(
-          key: const ValueKey('bottom-pill-pen-validate'),
-          child: draft == null
-              ? const PenDraftActions(onValidate: null)
-              : ListenableBuilder(
-                  listenable: draft,
-                  builder: (context, _) =>
-                      PenDraftActions(onValidate: draft.onValidate),
-                ),
-        ),
-      ),
-    ]);
+    // La validation de l'ébauche (« Terminer tracé ») vit dans le panneau
+    // Propriétés de la Plume : aucune pilule d'options à gauche.
+    return null;
   }
   return zone([
     BottomPill(

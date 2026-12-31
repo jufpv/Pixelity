@@ -333,7 +333,7 @@ void main() {
         expect(glass.tint!.a, lessThan(1));
       }
 
-      await verifyCloseButton('pen');
+      await verifyCloseButton('crop');
       await _closeOptions(tester);
       await verifyCloseButton('layerSelect');
       expect(session.activeToolId, 'layerSelect');
