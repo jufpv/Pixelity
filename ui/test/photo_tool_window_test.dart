@@ -103,17 +103,20 @@ void main() {
       expect(moved.left - initial.left, closeTo(80, 1));
       expect(moved.top - initial.top, closeTo(-120, 1));
 
-      // Glisser au-delà des bords reste borné à l'écran.
+      // Glisser au-delà des bords reste borné à l'écran, à droite du rail
+      // d'outils placé à gauche.
       await tester.drag(handle, const Offset(4000, 4000));
       await tester.pumpAndSettle();
       final clamped = tester.getRect(cardFinder);
       expect(clamped.right, lessThanOrEqualTo(1200 - 8 + 0.1));
       expect(clamped.bottom, lessThanOrEqualTo(900 - 8 + 0.1));
+      final rail = tester.getRect(
+        find.byKey(const ValueKey('editor-options-row')),
+      );
+      expect(clamped.left, greaterThan(rail.right));
 
-      // Replacer la fenêtre hors du rail, puis un second appui sur l'option
-      // active referme la fenêtre.
-      await tester.drag(handle, const Offset(-4000, -4000));
-      await tester.pumpAndSettle();
+      // La fenêtre reste hors du rail : un second appui sur l'option active
+      // referme la fenêtre.
       await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('photo-panel-Effets')), findsNothing);

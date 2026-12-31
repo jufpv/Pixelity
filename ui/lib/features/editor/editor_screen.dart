@@ -512,16 +512,17 @@ class _EditorScreenState extends State<EditorScreen> {
       undoPillLeft - 6.0 - filePillLeft,
     );
     final showFileDetails = filePillAvailableWidth >= _filePillMinExpandedWidth;
-    // Panneau Calques ancré en bas : pleine largeur utile sur téléphone en
-    // portrait, colonne dédiée moins large à gauche dès que l'écran est large
-    // (paysage, tablette, desktop).
+    // Les outils et leurs options occupent la colonne gauche ; le panneau
+    // Calques / Propriétés reste ancré en bas à droite, sans recouvrir la
+    // colonne d'outils.
     final wideLayersPanel = screenSize.width >= 700;
-    final layersPanelRightGap = wideLayersPanel
-        ? 8.0 + safeRight
-        : 8.0 + safeRight + _railColumnWidth + 6.0;
+    final toolLeft = 8.0 + safeLeft;
+    final layersPanelRightInset = 8.0 + safeRight;
     final availableLayersWidth = math.max(
       240.0,
-      screenSize.width - safeLeft - layersPanelRightGap - 8.0,
+      screenSize.width -
+          (toolLeft + _railColumnWidth + 6.0) -
+          layersPanelRightInset,
     );
     final layersBottomPanelWidth = wideLayersPanel
         ? math.min(300.0, availableLayersWidth)
@@ -561,7 +562,6 @@ class _EditorScreenState extends State<EditorScreen> {
               ? null
               : _panel);
     final bottomInset = 8.0 + navBottom;
-    final toolRight = 8.0 + safeRight;
 
     final scaffold = Scaffold(
       backgroundColor: Pal.bg,
@@ -738,17 +738,16 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
           Positioned(
             key: const ValueKey('editor-layers-panel'),
-            left: 8.0 + safeLeft,
-            right: wideLayersPanel ? null : layersPanelRightGap,
+            right: layersPanelRightInset,
             bottom: bottomInset,
-            width: wideLayersPanel ? layersBottomPanelWidth : null,
+            width: layersBottomPanelWidth,
             child: LayersBottomPanel(
               session: session,
               onAddLayer: _addLayerWithTypeChoice,
             ),
           ),
           Positioned(
-            right: toolRight,
+            left: toolLeft,
             top: panelTop,
             bottom: bottomInset,
             width: _railColumnWidth,
@@ -760,8 +759,8 @@ class _EditorScreenState extends State<EditorScreen> {
                 final isOptions =
                     child.key == const ValueKey('editor-options-row');
                 final begin = isOptions
-                    ? const Offset(-1, 0)
-                    : const Offset(1, 0);
+                    ? const Offset(1, 0)
+                    : const Offset(-1, 0);
                 return FadeTransition(
                   opacity: animation,
                   child: SlideTransition(

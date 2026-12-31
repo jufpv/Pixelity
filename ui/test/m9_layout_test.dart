@@ -63,23 +63,24 @@ void main() {
       expect(back.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(back.top, greaterThanOrEqualTo(24));
       expect(undoPill.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
-      // Les outils sont à droite, en colonne sous le header.
-      expect(rail.right, closeTo(844 - 44 - 8, 0.5));
+      // Les outils sont à gauche, en colonne sous le header.
+      expect(rail.left, closeTo(44 + 8, 0.5));
       expect(rail.width, 46);
       expect(rail.top, closeTo(24 + 8 + 48 + 6, 0.5));
       expect(rail.bottom, closeTo(390 - 20 - 8, 0.5));
       // La pilule Sélection de calque est en tête de la colonne d'outils à
-      // droite ; la Main n'a pas de bouton (mode racine).
+      // gauche ; la Main n'a pas de bouton (mode racine).
       expect(primaryPill.width, 46);
-      expect(primaryPill.right, closeTo(rail.right, 0.5));
+      expect(primaryPill.left, closeTo(rail.left, 0.5));
       expect(primaryPill.top, greaterThan(rail.top));
       expect(primaryPill.bottom, lessThanOrEqualTo(rail.bottom));
-      // Panneau Calques ancré en bas, en-tête replié visible en permanence,
-      // sans recouvrir la colonne d'outils de droite.
-      expect(layersPanel.left, closeTo(44 + 8, 0.5));
+      // Panneau Calques ancré en bas à droite, en-tête replié visible en
+      // permanence, sans recouvrir la colonne d'outils de gauche.
+      expect(layersPanel.right, closeTo(844 - 44 - 8, 0.5));
       expect(layersPanel.width, closeTo(300, 0.5));
       expect(layersPanel.bottom, closeTo(390 - 20 - 8, 0.5));
       expect(layersPanel.top, closeTo(layersPanel.bottom - 58, 0.5));
+      expect(layersPanel.left, greaterThan(rail.right));
 
       // Réglages est une option de l'outil Photo : son panneau s'ouvre dans
       // la fenêtre flottante commune, au-dessus du canevas.
@@ -109,7 +110,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // La rangée d'options (Recadrage) est ancrée en bas de l'écran, dans
-      // les zones sûres ; l'en-tête Calques reste visible en bas à gauche.
+      // les zones sûres ; l'en-tête Calques reste visible en bas à droite.
       await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
@@ -128,9 +129,9 @@ void main() {
       final viewport = tester.getRect(
         find.byKey(const ValueKey('bottom-tool-pill-scroll')),
       );
-      expect(row.right, closeTo(844 - 44 - 8, 1));
-      expect(row.left, closeTo(844 - 44 - 8 - 46, 1));
-      expect(layersPanel.right, lessThanOrEqualTo(row.left + 0.5));
+      expect(row.left, closeTo(44 + 8, 1));
+      expect(row.right, closeTo(44 + 8 + 46, 1));
+      expect(layersPanel.left, greaterThanOrEqualTo(row.right - 0.5));
       expect(row.top, closeTo(24 + 8 + 48 + 6, 1));
       expect(row.bottom, closeTo(390 - 20 - 8, 1));
       expect(pill.width, 46);

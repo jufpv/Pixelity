@@ -44,7 +44,7 @@ void main() {
   });
 
   testWidgets(
-    'les outils sont à droite en vertical et les calques en bas à gauche',
+    'les outils sont à gauche en vertical et les calques en bas à droite',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -67,14 +67,14 @@ void main() {
       final layers = tester.getRect(
         find.byKey(const ValueKey('editor-layers-panel')),
       );
-      expect(rail.right, closeTo(1200 - 8, 0.5));
-      expect(rail.left, closeTo(1200 - 8 - 46, 0.5));
+      expect(rail.left, closeTo(8, 0.5));
+      expect(rail.right, closeTo(8 + 46, 0.5));
       expect(rail.width, closeTo(46, 0.5));
       expect(rail.top, closeTo(62, 0.5));
       expect(rail.bottom, closeTo(900 - 8, 0.5));
       // Sur grand écran, le panneau Calques est une colonne ancrée en bas à
-      // gauche, en-tête replié visible en permanence.
-      expect(layers.left, closeTo(8, 0.5));
+      // droite, en-tête replié visible en permanence.
+      expect(layers.right, closeTo(1200 - 8, 0.5));
       expect(layers.width, closeTo(300, 0.5));
       expect(layers.bottom, closeTo(900 - 8, 0.5));
       expect(layers.top, closeTo(layers.bottom - 58, 0.5));
@@ -91,7 +91,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
       expect(panel.left, greaterThanOrEqualTo(8 - 0.5));
-      expect(panel.right, lessThanOrEqualTo(rail.left));
+      expect(panel.right, lessThanOrEqualTo(1200 - 8 + 0.5));
       expect(panel.top, greaterThanOrEqualTo(62 - 0.5));
       expect(panel.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
     },
@@ -265,12 +265,12 @@ void main() {
     );
     final railRect = tester.getRect(find.byKey(const ValueKey('editor-rail')));
     expect(backRect.left, closeTo(8, 0.5));
-    expect(railRect.right, closeTo(1200 - 8, 0.5));
-    expect(railRect.left, closeTo(1200 - 8 - 46, 0.5));
+    expect(railRect.left, closeTo(8, 0.5));
+    expect(railRect.right, closeTo(8 + 46, 0.5));
     expect(railRect.width, closeTo(46, 0.5));
     expect(railRect.top, closeTo(62, 0.5));
     expect(railRect.bottom, closeTo(900 - 8, 0.5));
-    expect(layerSelectRect.right, closeTo(1200 - 8, 0.5));
+    expect(layerSelectRect.left, closeTo(8, 0.5));
     expect(layerSelectRect.width, 46);
     expect(layerSelectRect.height, 40 + 6);
     expect(layerSelectRect.top, greaterThanOrEqualTo(railRect.top));
@@ -1775,7 +1775,7 @@ void main() {
       // vectoriels, Déformation, sélection pixel puis dessin.
       expect(layerSelectRect.width, 46);
       expect(layerSelectRect.height, 40 + 6);
-      expect(layerSelectRect.right, closeTo(1200 - 8, 0.5));
+      expect(layerSelectRect.left, closeTo(8, 0.5));
       expect(layerSelectRect.top, greaterThan(60));
       expect(selectionRect.width, 46);
       expect(selectionRect.height, 40 + 6);
@@ -1817,8 +1817,8 @@ void main() {
       final railRect = tester.getRect(
         find.byKey(const ValueKey('editor-rail')),
       );
-      expect(railRect.right, closeTo(1200 - 8, 0.5));
-      expect(railRect.left, closeTo(1200 - 8 - 46, 0.5));
+      expect(railRect.left, closeTo(8, 0.5));
+      expect(railRect.right, closeTo(8 + 46, 0.5));
       expect(railRect.width, 46);
       expect(railRect.top, closeTo(62, 0.5));
       expect(railRect.bottom, closeTo(1400 - 8, 0.5));

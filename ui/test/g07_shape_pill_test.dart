@@ -428,10 +428,10 @@ void main() {
         tester.state<ScrollableState>(scrollables).position.maxScrollExtent,
         greaterThan(0),
       );
-      // Colonne trop haute pour l'écran : ancrée à droite, elle défile.
+      // Colonne trop haute pour l'écran : ancrée à gauche, elle défile.
       final viewport = tester.getRect(scroll);
-      expect(viewport.right, closeTo(390 - 8, 1));
-      expect(viewport.left, closeTo(390 - 8 - 46, 1));
+      expect(viewport.left, closeTo(8, 1));
+      expect(viewport.right, closeTo(8 + 46, 1));
       expect(viewport.top, closeTo(62, 1));
       expect(viewport.bottom, closeTo(screenHeight - 8, 1));
       expect(
@@ -502,11 +502,11 @@ void main() {
     },
   );
 
-  testWidgets('la colonne d\'options reste à droite sous le header', (
+  testWidgets('la colonne d\'options reste à gauche sous le header', (
     tester,
   ) async {
     await _pumpShapeEditor(tester, size: const Size(1200, 900));
-    // L'en-tête Calques reste visible en bas à gauche, replié.
+    // L'en-tête Calques reste visible en bas à droite, replié.
     expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
     expect(find.byKey(const ValueKey('layers-bottom-body')), findsNothing);
 
@@ -529,8 +529,8 @@ void main() {
     final close = tester.getRect(
       find.byKey(const ValueKey('bottom-options-close')),
     );
-    expect(zone.right, closeTo(1200 - 8, 1));
-    expect(zone.left, closeTo(1200 - 8 - 46, 1));
+    expect(zone.left, closeTo(8, 1));
+    expect(zone.right, closeTo(8 + 46, 1));
     // La zone de scroll prend la hauteur réelle du contenu (et non toute la
     // colonne) et reste centrée verticalement : les zones vides au-dessus et
     // au-dessous laissent passer les gestes.

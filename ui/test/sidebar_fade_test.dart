@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets(
-    'la barre d\'outils verticale à droite défile en bloc sans liste interne',
+    'la barre d\'outils verticale à gauche défile en bloc sans liste interne',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(500, 300);
@@ -30,7 +30,7 @@ void main() {
 
       final rail = find.byKey(const ValueKey('editor-rail'));
       final railRect = tester.getRect(rail);
-      expect(railRect.right, closeTo(500 - 8, 0.5));
+      expect(railRect.left, closeTo(8, 0.5));
       expect(railRect.width, closeTo(46, 0.5));
       expect(railRect.top, closeTo(62, 0.5));
       expect(railRect.bottom, closeTo(300 - 8, 0.5));
@@ -78,7 +78,7 @@ void main() {
     },
   );
 
-  testWidgets('la colonne d\'options verticale défile en bloc à droite', (
+  testWidgets('la colonne d\'options verticale défile en bloc à gauche', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -110,9 +110,9 @@ void main() {
     );
     expect(row.top, closeTo(62, 1));
     expect(row.bottom, closeTo(screenHeight - 8, 1));
-    expect(row.right, closeTo(500 - 8, 1));
+    expect(row.left, closeTo(8, 1));
     expect(row.width, closeTo(46, 0.5));
-    expect(row.left, closeTo(500 - 8 - 46, 1));
+    expect(row.right, closeTo(8 + 46, 1));
 
     final scroll = find.byKey(const ValueKey('bottom-tool-pill-scroll'));
     final scrollView = tester.widget<SingleChildScrollView>(scroll);
@@ -186,10 +186,10 @@ void main() {
       await tester.pumpAndSettle();
       final optionsAfter = tester.getRect(options);
 
-      expect(optionsAfter.right, closeTo(1200 - 8, 1));
+      expect(optionsAfter.left, closeTo(8, 1));
       expect(optionsAfter.width, 46);
-      expect(optionsMid.right, lessThan(optionsAfter.right - 1));
-      expect(toolsMid.left, greaterThan(toolsBefore.left + 1));
+      expect(optionsMid.left, greaterThan(optionsAfter.left + 1));
+      expect(toolsMid.left, lessThan(toolsBefore.left - 1));
       expect(tools, findsNothing);
       expect(
         find.byKey(const ValueKey('bottom-options-close-button')),

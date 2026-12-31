@@ -278,7 +278,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // L'en-tête est visible en bas à gauche ; le corps se déploie au clic.
+      // L'en-tête est visible en bas à droite ; le corps se déploie au clic.
       expect(
         find.byKey(const ValueKey('layers-bottom-header')),
         findsOneWidget,
@@ -290,7 +290,7 @@ void main() {
 
       final layersZone = find.byKey(const ValueKey('layers-bottom-panel'));
       final rect = tester.getRect(layersZone);
-      expect(rect.left, closeTo(8, 0.5));
+      expect(rect.right, closeTo(1200 - 8, 0.5));
       expect(rect.width, closeTo(300, 0.5));
       expect(rect.bottom, closeTo(900 - 8, 0.5));
       expect(

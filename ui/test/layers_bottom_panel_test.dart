@@ -361,7 +361,7 @@ void main() {
   );
 
   testWidgets(
-    'grand écran : panneau Calques ancré en bas à gauche, largeur bornée',
+    'grand écran : panneau Calques ancré en bas à droite, largeur bornée',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -382,11 +382,12 @@ void main() {
       final panel = tester.getRect(
         find.byKey(const ValueKey('editor-layers-panel')),
       );
-      expect(panel.left, closeTo(8, 0.5));
+      expect(panel.right, closeTo(1200 - 8, 0.5));
       expect(panel.width, closeTo(300, 0.5));
       expect(panel.bottom, closeTo(900 - 8, 0.5));
       final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
-      expect(panel.right, lessThan(rail.left));
+      expect(rail.left, closeTo(8, 0.5));
+      expect(panel.left, greaterThan(rail.right));
 
       // Visible aussi pour un outil autre que Sélection de calque.
       expect(
@@ -401,7 +402,7 @@ void main() {
   );
 
   testWidgets(
-    'téléphone paysage : panneau ancré à gauche, largeur bornée et zone sûre',
+    'téléphone paysage : panneau ancré à droite, largeur bornée et zone sûre',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(844, 390);
@@ -435,10 +436,11 @@ void main() {
         find.byKey(const ValueKey('editor-layers-panel')),
       );
       final rail = tester.getRect(find.byKey(const ValueKey('editor-rail')));
-      expect(panel.left, closeTo(44 + 8, 0.5));
+      expect(panel.right, closeTo(844 - 44 - 8, 0.5));
       expect(panel.width, closeTo(300, 0.5));
       expect(panel.bottom, closeTo(390 - 20 - 8, 0.5));
-      expect(panel.right, lessThan(rail.left));
+      expect(rail.left, closeTo(44 + 8, 0.5));
+      expect(panel.left, greaterThan(rail.right));
       expect(panel.top, greaterThan(rail.top));
 
       await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
