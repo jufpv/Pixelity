@@ -642,14 +642,24 @@ void main() {
     await _openPhotoPanel(tester, 'Réglages');
     expect(find.byType(AdjustmentsPanel), findsOneWidget);
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    // Réglages vit dans les options de Photo : son panneau s'ouvre dans la
-    // fenêtre flottante centrée.
+    // Réglages vit dans les options de Photo : son panneau s'ouvre dans le
+    // panneau Propriétés en bas à droite.
     expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
     expect(
       find.byKey(const ValueKey('photo-panel-sheet-Réglages')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('layers-bottom-properties-content')),
+        matching: find.byType(AdjustmentsPanel),
+      ),
       findsOneWidget,
     );
-    expect(tester.getCenter(find.byType(AdjustmentsPanel)).dx, closeTo(600, 2));
+    expect(
+      tester.getCenter(find.byType(AdjustmentsPanel)).dx,
+      greaterThan(600),
+    );
 
     // Fermer les options réaffiche le rail, puis l'outil Texte (migré) ouvre
     // ses pilules dédiées dans la colonne du bas, sans panneau latéral.
@@ -1557,7 +1567,7 @@ void main() {
   );
 
   testWidgets(
-    'le panneau Effets s\'ouvre en fenêtre flottante depuis la pilule photo',
+    'le panneau Effets s\'ouvre dans le panneau Propriétés depuis la pilule photo',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -1580,10 +1590,24 @@ void main() {
       expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
       expect(
         find.byKey(const ValueKey('photo-panel-sheet-Effets')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('layers-bottom-properties-content')),
+          matching: find.byType(EffectsPanel),
+        ),
         findsOneWidget,
       );
-      expect(find.byType(FloatingCard), findsOneWidget);
-      expect(tester.getCenter(find.byType(EffectsPanel)).dx, closeTo(600, 2));
+      expect(
+        tester
+            .widget<FloatingCard>(
+              find.byKey(const ValueKey('photo-panel-Effets')),
+            )
+            .embedded,
+        isTrue,
+      );
+      expect(tester.getCenter(find.byType(EffectsPanel)).dx, greaterThan(600));
       expect(find.byType(ToolSettingsPanel), findsNothing);
     },
   );

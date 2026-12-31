@@ -163,15 +163,32 @@ void main() {
 
       final panel = find.byType(EffectsPanel);
       expect(panel, findsOneWidget);
-      // Même fenêtre flottante que la couleur et le type de pinceau.
-      final sheet = find.byKey(const ValueKey('photo-panel-sheet-Effets'));
-      expect(sheet, findsOneWidget);
+      // Le panneau Photo s'ouvre dans le panneau Propriétés, plus en fenêtre
+      // flottante.
+      expect(
+        find.byKey(const ValueKey('photo-panel-sheet-Effets')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('layers-bottom-properties-content')),
+          matching: panel,
+        ),
+        findsOneWidget,
+      );
       final card = tester.widget<FloatingCard>(
         find.byKey(const ValueKey('photo-panel-Effets')),
       );
-      expect(card.backgroundColor, Pal.surfaceAlt);
-      expect((tester.getCenter(panel).dx - 600).abs(), lessThan(2));
+      expect(card.embedded, isTrue);
+      final layersPanelRect = tester.getRect(
+        find.byKey(const ValueKey('editor-layers-panel')),
+      );
+      final cardRect = tester.getRect(
+        find.byKey(const ValueKey('photo-panel-Effets')),
+      );
+      expect(cardRect.right, lessThanOrEqualTo(layersPanelRect.right + 0.5));
+      expect(cardRect.bottom, lessThanOrEqualTo(layersPanelRect.bottom));
       expect(
         find.descendant(of: panel, matching: find.text('Effets')),
         findsOneWidget,

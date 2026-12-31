@@ -6,6 +6,29 @@ import '../../core/floating_card.dart';
 import '../../core/floating_window.dart';
 import '../../core/l10n.dart';
 
+/// Indique qu'un panneau est hébergé dans un conteneur (panneau Propriétés)
+/// au lieu de flotter dans sa propre fenêtre : il remplit alors l'espace
+/// disponible sans plafond de hauteur ni carte flottante.
+class EmbeddedPanelScope extends InheritedWidget {
+  const EmbeddedPanelScope({
+    super.key,
+    required this.embedded,
+    required super.child,
+  });
+
+  final bool embedded;
+
+  static bool of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<EmbeddedPanelScope>()
+          ?.embedded ??
+      false;
+
+  @override
+  bool updateShouldNotify(EmbeddedPanelScope oldWidget) =>
+      embedded != oldWidget.embedded;
+}
+
 /// Carte flottante commune des panneaux de l'éditeur (Photo, Texte,
 /// Historique, Outils) : même composant opaque, déplaçable et refermable que
 /// le sélecteur de couleur et le type de pinceau.
@@ -33,6 +56,25 @@ class FloatingPanelCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final embedded = EmbeddedPanelScope.of(context);
+    if (embedded) {
+      return FloatingCard(
+        key: ValueKey('photo-panel-$panelId'),
+        title: title,
+        subtitle: subtitle,
+        leading: leading,
+        actions: actions,
+        onClose: onClose,
+        width: null,
+        maxHeight: null,
+        embedded: true,
+        dragHandleKey: ValueKey('photo-panel-drag-$panelId'),
+        closeButtonKey: ValueKey('photo-panel-close-$panelId'),
+        closeTooltip: AppStrings.of(context).t('close'),
+        contentPadding: EdgeInsets.zero,
+        child: child,
+      );
+    }
     final sizing = FloatingCardSizing.insetAware(context);
     final inWindow = FloatingWindowScope.maybeOf(context) != null;
     final panelWidth = inWindow ? sizing.width : null;

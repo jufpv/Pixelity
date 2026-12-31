@@ -69,6 +69,7 @@ class FloatingCard extends StatelessWidget {
     this.dragHandleKey,
     this.closeButtonKey,
     this.closeTooltip = 'Fermer',
+    this.embedded = false,
   });
 
   /// Titre affiché dans l'en-tête.
@@ -95,6 +96,10 @@ class FloatingCard extends StatelessWidget {
   /// Hauteur maximale ; plafonnée globalement à 50 % de la hauteur d'écran.
   final double? maxHeight;
 
+  /// Carte intégrée dans un panneau hôte : remplit l'espace disponible sans
+  /// ombre, bordure ni coins arrondis propres.
+  final bool embedded;
+
   final EdgeInsetsGeometry contentPadding;
   final Color backgroundColor;
 
@@ -109,25 +114,31 @@ class FloatingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final halfScreen = FloatingCardSizing.maxHalfHeight(context);
-    final maxH = math.min(maxHeight ?? halfScreen, halfScreen);
-    const shape = BorderRadius.all(Radius.circular(23));
+    final maxH = embedded
+        ? double.infinity
+        : math.min(maxHeight ?? halfScreen, halfScreen);
+    final shape = embedded
+        ? BorderRadius.zero
+        : const BorderRadius.all(Radius.circular(23));
     return SizedBox(
       width: width,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxH),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: backgroundColor,
+            color: embedded ? Colors.transparent : backgroundColor,
             borderRadius: shape,
-            border: Border.all(color: Pal.glassBorder),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.42),
-                blurRadius: 24,
-                spreadRadius: -4,
-                offset: const Offset(0, 10),
-              ),
-            ],
+            border: embedded ? null : Border.all(color: Pal.glassBorder),
+            boxShadow: embedded
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.42),
+                      blurRadius: 24,
+                      spreadRadius: -4,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
           ),
           child: ClipRRect(
             borderRadius: shape,

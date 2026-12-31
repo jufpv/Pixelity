@@ -27,6 +27,7 @@ class LayersBottomPanel extends StatefulWidget {
     this.maxBodyHeight = 480,
     this.bodyHeightFactor = 0.55,
     this.onExpandedChanged,
+    this.propertiesContent,
   });
 
   final PixelitySession session;
@@ -46,11 +47,14 @@ class LayersBottomPanel extends StatefulWidget {
   /// Notifié à chaque changement d'état replié/déroulé.
   final ValueChanged<bool>? onExpandedChanged;
 
+  /// Contenu affiché dans le panneau Propriétés (panneaux Photo notamment).
+  final Widget? propertiesContent;
+
   @override
-  State<LayersBottomPanel> createState() => _LayersBottomPanelState();
+  State<LayersBottomPanel> createState() => LayersBottomPanelState();
 }
 
-class _LayersBottomPanelState extends State<LayersBottomPanel> {
+class LayersBottomPanelState extends State<LayersBottomPanel> {
   static const Duration _animationDuration = Duration(milliseconds: 220);
 
   /// Même hauteur et même rayon qu'une pilule d'outil (PillButton 40 + 2×3),
@@ -92,6 +96,23 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
       _expanded = true;
     });
     if (!wasExpanded) widget.onExpandedChanged?.call(true);
+  }
+
+  /// Ouvre et déploie le panneau Propriétés (utilisé par les options Photo).
+  void showProperties() {
+    if (_panelMode == _LayersPanelMode.properties && _expanded) return;
+    final wasExpanded = _expanded;
+    setState(() {
+      _panelMode = _LayersPanelMode.properties;
+      _expanded = true;
+    });
+    if (!wasExpanded) widget.onExpandedChanged?.call(true);
+  }
+
+  /// Revient à la vue Calques sans changer l'état déplié/replié.
+  void showLayers() {
+    if (_panelMode == _LayersPanelMode.layers) return;
+    setState(() => _panelMode = _LayersPanelMode.layers);
   }
 
   void _onVerticalDragStart(DragStartDetails details) {
@@ -206,9 +227,14 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
 
     final Widget bodyChild;
     if (propertiesMode) {
-      bodyChild = const SizedBox.expand(
-        key: ValueKey('layers-bottom-properties-empty'),
-      );
+      bodyChild = widget.propertiesContent == null
+          ? const SizedBox.expand(
+              key: ValueKey('layers-bottom-properties-empty'),
+            )
+          : SizedBox.expand(
+              key: const ValueKey('layers-bottom-properties-content'),
+              child: widget.propertiesContent,
+            );
     } else {
       bodyChild = Column(
         children: [

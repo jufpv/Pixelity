@@ -1,19 +1,25 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/floating_card.dart';
-import 'package:pixelity/core/floating_panel_transition.dart';
 import 'package:pixelity/core/floating_window.dart';
 import 'package:pixelity/core/theme.dart';
 
 import 'support/mock_session.dart';
 
 import 'package:pixelity/features/editor/editor_screen.dart';
+import 'package:pixelity/features/editor/panels/layers_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _panels = ['Effets', 'Styles', 'Automatique', 'Réglages'];
 
-Future<MockSession> _pumpEditor(WidgetTester tester) async {
+Future<MockSession> _pumpEditor(
+  WidgetTester tester, {
+  Size size = const Size(1200, 900),
+  FakeViewPadding padding = FakeViewPadding.zero,
+}) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(1200, 900);
+  tester.view.physicalSize = size;
+  tester.view.padding = padding;
+  tester.view.viewPadding = padding;
   addTearDown(tester.view.reset);
   final session = MockSession();
   addTearDown(session.dispose);
@@ -37,127 +43,115 @@ Future<void> _openPhotoOptions(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('les 4 options Photo s\'ouvrent dans le panneau Propriétés', (
+    tester,
+  ) async {
+    await _pumpEditor(tester);
+    await _openPhotoOptions(tester);
+
+    for (final id in _panels) {
+      await tester.tap(find.byKey(ValueKey('rail-panel-$id')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: id);
+
+      expect(
+        find.byKey(ValueKey('photo-panel-sheet-$id')),
+        findsNothing,
+        reason: id,
+      );
+      expect(find.byType(FloatingWindow), findsNothing, reason: id);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-properties-content')),
+        findsOneWidget,
+        reason: id,
+      );
+      expect(find.byType(LayersPanel), findsNothing, reason: id);
+
+      final panel = find.byKey(ValueKey('photo-panel-$id'));
+      expect(panel, findsOneWidget, reason: id);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('layers-bottom-properties-content')),
+          matching: panel,
+        ),
+        findsOneWidget,
+        reason: id,
+      );
+      final card = tester.widget<FloatingCard>(panel);
+      expect(card.embedded, isTrue, reason: id);
+
+      final panelRect = tester.getRect(
+        find.byKey(const ValueKey('editor-layers-panel')),
+      );
+      final cardRect = tester.getRect(panel);
+      expect(cardRect.left, greaterThanOrEqualTo(panelRect.left - 0.5));
+      expect(cardRect.right, lessThanOrEqualTo(panelRect.right + 0.5));
+      expect(
+        cardRect.bottom,
+        lessThanOrEqualTo(panelRect.bottom - 46 + 0.5),
+        reason: id,
+      );
+
+      // La croix referme le contenu et revient aux Calques.
+      await tester.tap(find.byKey(ValueKey('photo-panel-close-$id')));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing, reason: id);
+      expect(find.byType(LayersPanel), findsOneWidget, reason: id);
+    }
+  });
+
   testWidgets(
-    'les 4 outils Photo ouvrent la même fenêtre flottante opaque que la couleur',
-    (tester) async {
-      await _pumpEditor(tester);
-      await _openPhotoOptions(tester);
-
-      for (final id in _panels) {
-        await tester.tap(find.byKey(ValueKey('rail-panel-$id')));
-        await tester.pumpAndSettle();
-
-        final sheet = find.byKey(ValueKey('photo-panel-sheet-$id'));
-        expect(sheet, findsOneWidget, reason: id);
-        expect(
-          tester.widget<FloatingWindow>(find.byType(FloatingWindow)),
-          isNotNull,
-        );
-        expect(find.byType(FloatingPanelTransition), findsOneWidget);
-        expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
-        expect(find.byKey(const ValueKey('editor-panel-right')), findsNothing);
-
-        final cardFinder = find.byKey(ValueKey('photo-panel-$id'));
-        expect(cardFinder, findsOneWidget, reason: id);
-        final card = tester.widget<FloatingCard>(cardFinder);
-        expect(card.backgroundColor, Pal.surfaceAlt, reason: id);
-        expect(card.onClose, isNotNull, reason: id);
-        expect(card.dragHandleKey, ValueKey('photo-panel-drag-$id'));
-        expect(card.closeButtonKey, ValueKey('photo-panel-close-$id'));
-
-        final rect = tester.getRect(cardFinder);
-        expect(rect.width, lessThanOrEqualTo(324), reason: id);
-        expect((rect.center.dx - 600).abs(), lessThan(2), reason: id);
-        expect(rect.left, greaterThanOrEqualTo(8 - 0.5), reason: id);
-        expect(rect.right, lessThanOrEqualTo(1200 - 8 + 0.5), reason: id);
-        expect(rect.top, greaterThanOrEqualTo(8 - 0.5), reason: id);
-        expect(rect.bottom, lessThanOrEqualTo(900 - 8 + 0.5), reason: id);
-        expect(
-          rect.height,
-          lessThanOrEqualTo(900 * 0.5 + 0.5),
-          reason: '$id plafonné à 50 % de l\'écran',
-        );
-
-        // La croix de la carte ferme la fenêtre.
-        await tester.tap(find.byKey(ValueKey('photo-panel-close-$id')));
-        await tester.pumpAndSettle();
-        expect(sheet, findsNothing, reason: id);
-      }
-    },
-  );
-
-  testWidgets(
-    'la fenêtre Photo est déplaçable et se referme au second appui sur son option',
+    'un second appui sur l\'option Photo active referme son panneau',
     (tester) async {
       await _pumpEditor(tester);
       await _openPhotoOptions(tester);
       await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('photo-panel-Effets')), findsOneWidget);
 
-      final cardFinder = find.byKey(const ValueKey('photo-panel-Effets'));
-      final initial = tester.getRect(cardFinder);
-      final handle = find.byKey(const ValueKey('photo-panel-drag-Effets'));
-      await tester.drag(handle, const Offset(80, -120));
-      await tester.pumpAndSettle();
-      final moved = tester.getRect(cardFinder);
-      expect(moved.left - initial.left, closeTo(80, 1));
-      expect(moved.top - initial.top, closeTo(-120, 1));
-
-      // Glisser au-delà des bords reste borné à l'écran, à droite du rail
-      // d'outils placé à gauche.
-      await tester.drag(handle, const Offset(4000, 4000));
-      await tester.pumpAndSettle();
-      final clamped = tester.getRect(cardFinder);
-      expect(clamped.right, lessThanOrEqualTo(1200 - 8 + 0.1));
-      expect(clamped.bottom, lessThanOrEqualTo(900 - 8 + 0.1));
-      final rail = tester.getRect(
-        find.byKey(const ValueKey('editor-options-row')),
-      );
-      expect(clamped.left, greaterThan(rail.right));
-
-      // La fenêtre reste hors du rail : un second appui sur l'option active
-      // referme la fenêtre.
       await tester.tap(find.byKey(const ValueKey('rail-panel-Effets')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('photo-panel-Effets')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('photo-panel-sheet-Effets')),
-        findsNothing,
-      );
+      expect(find.byType(LayersPanel), findsOneWidget);
     },
   );
 
   testWidgets(
-    'en paysage avec encoches la fenêtre Photo reste dans les zones sûres',
+    'les options Photo restent dans le panneau Propriétés en paysage avec encoches',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(844, 390);
-      const padding = FakeViewPadding(left: 44, right: 44, top: 24, bottom: 20);
-      tester.view.padding = padding;
-      tester.view.viewPadding = padding;
-      addTearDown(tester.view.reset);
-      final session = MockSession();
-      addTearDown(session.dispose);
-      session.selectLayer('l-bg');
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: EditorScreen(session: session),
+      await _pumpEditor(
+        tester,
+        size: const Size(844, 390),
+        padding: const FakeViewPadding(
+          left: 44,
+          right: 44,
+          top: 24,
+          bottom: 20,
         ),
       );
-      await tester.pumpAndSettle();
       await _openPhotoOptions(tester);
       await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
 
-      final rect = tester.getRect(
-        find.byKey(const ValueKey('photo-panel-Réglages')),
+      expect(
+        find.byKey(const ValueKey('photo-panel-sheet-Réglages')),
+        findsNothing,
       );
-      expect(rect.left, greaterThanOrEqualTo(44 + 8 - 0.5));
-      expect(rect.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
-      expect(rect.top, greaterThanOrEqualTo(24 - 0.5));
-      expect(rect.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
-      expect(rect.height, lessThanOrEqualTo(390 * 0.5 + 0.5));
+      final panel = find.byKey(const ValueKey('photo-panel-Réglages'));
+      expect(panel, findsOneWidget);
+      final panelRect = tester.getRect(
+        find.byKey(const ValueKey('editor-layers-panel')),
+      );
+      final card = tester.getRect(panel);
+      expect(card.left, greaterThanOrEqualTo(panelRect.left - 0.5));
+      expect(card.right, lessThanOrEqualTo(panelRect.right + 0.5));
+      expect(card.top, greaterThanOrEqualTo(panelRect.top - 0.5));
+      expect(card.bottom, lessThanOrEqualTo(panelRect.bottom - 46 + 0.5));
+      expect(card.left, greaterThanOrEqualTo(44 + 8 - 0.5));
+      expect(card.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
+      expect(card.top, greaterThanOrEqualTo(24 - 0.5));
+      expect(card.bottom, lessThanOrEqualTo(390 - 20 - 8 + 0.5));
     },
   );
 }

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/file_names.dart';
 import '../../core/floating_card.dart';
+import 'floating_panel_card.dart';
 import '../../core/floating_dialog.dart';
 import '../../core/floating_window.dart';
 import '../../core/l10n.dart';
@@ -60,9 +61,21 @@ class _EditorScreenState extends State<EditorScreen> {
   /// dédié dans le rail : il s'ouvre en cliquant sur l'outil lui-même).
   static const String _toolPanel = 'Outil';
 
-  /// Panneau actif : tous les panneaux de l'éditeur s'ouvrent dans la même
-  /// fenêtre flottante opaque.
+  /// Panneaux Photo hébergés dans le panneau Propriétés plutôt que dans une
+  /// fenêtre flottante.
+  static const Set<String> _embeddedPanelIds = {
+    'Effets',
+    'Styles',
+    'Automatique',
+    'Réglages',
+  };
+
+  /// Panneau actif : panneaux Photo dans le panneau Propriétés, les autres
+  /// dans la fenêtre flottante opaque commune.
   String? _panel = _toolPanel;
+
+  final GlobalKey<LayersBottomPanelState> _layersPanelKey =
+      GlobalKey<LayersBottomPanelState>();
 
   /// Vrai quand les options de l'outil actif remplacent complètement la
   /// colonne d'outils à droite ; « Fermer » sélectionne la Main et réaffiche
@@ -555,12 +568,24 @@ class _EditorScreenState extends State<EditorScreen> {
             },
           )
         : null;
-    final panel = _panel == 'Plus'
+    final floatingPanel = _panel != null && !_embeddedPanelIds.contains(_panel)
+        ? _panel
+        : null;
+    final panel = floatingPanel == 'Plus'
         ? null
-        : (_panel == _toolPanel &&
+        : (floatingPanel == _toolPanel &&
                   (hasBottomPill || !_toolHasOptions(session.activeToolId))
               ? null
-              : _panel);
+              : floatingPanel);
+    final propertiesContent = _embeddedPanelIds.contains(_panel)
+        ? ListenableBuilder(
+            listenable: session,
+            builder: (context, _) => EmbeddedPanelScope(
+              embedded: true,
+              child: buildEditorPanelContent(_panel!, session, _closePanel),
+            ),
+          )
+        : null;
     final bottomInset = 8.0 + navBottom;
 
     final scaffold = Scaffold(
@@ -742,8 +767,10 @@ class _EditorScreenState extends State<EditorScreen> {
             bottom: bottomInset,
             width: layersBottomPanelWidth,
             child: LayersBottomPanel(
+              key: _layersPanelKey,
               session: session,
               onAddLayer: _addLayerWithTypeChoice,
+              propertiesContent: propertiesContent,
             ),
           ),
           Positioned(
@@ -866,21 +893,31 @@ class _EditorScreenState extends State<EditorScreen> {
   /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
   /// actif alors que son volet est déjà ouvert ferme le volet sans changer
   /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
+  bool get _panelIsEmbedded => _embeddedPanelIds.contains(_panel);
+
+  void _revealLayersAfterEmbeddedClose(bool wasEmbedded) {
+    if (wasEmbedded) _layersPanelKey.currentState?.showLayers();
+  }
+
   void _closeOptions() {
+    final wasEmbedded = _panelIsEmbedded;
     session.selectTool('hand');
     setState(() {
       _optionsExpanded = false;
       _panel = null;
     });
+    _revealLayersAfterEmbeddedClose(wasEmbedded);
   }
 
   void _onToolSelected(String id) {
     if (id == 'hand') {
+      final wasEmbedded = _panelIsEmbedded;
       session.selectTool(id);
       setState(() {
         _panel = null;
         _optionsExpanded = false;
       });
+      _revealLayersAfterEmbeddedClose(wasEmbedded);
       return;
     }
     if (usesBottomToolPill(id, migrated: widget.migratedBottomPillTools)) {
@@ -888,18 +925,22 @@ class _EditorScreenState extends State<EditorScreen> {
       // cours et réaffiche la barre d'outils.
       if (id == 'crop' && session.activeToolId == id) {
         _requestCropValidation();
+        final wasEmbedded = _panelIsEmbedded;
         setState(() {
           _panel = null;
           _optionsExpanded = false;
         });
+        _revealLayersAfterEmbeddedClose(wasEmbedded);
         return;
       }
       if (id == 'pen') penShapeMode.value = false;
+      final wasEmbedded = _panelIsEmbedded;
       session.selectTool(id);
       setState(() {
         _panel = null;
         _optionsExpanded = id != 'hand' && _toolHasOptions(id);
       });
+      _revealLayersAfterEmbeddedClose(wasEmbedded);
       return;
     }
     // Un seul panneau à la fois : un autre panneau ouvert est remplacé.
@@ -916,12 +957,24 @@ class _EditorScreenState extends State<EditorScreen> {
     });
   }
 
-  /// Bascule le panneau demandé dans la fenêtre flottante commune.
+  /// Bascule le panneau demandé : les options Photo s'affichent dans le
+  /// panneau Propriétés, les autres dans la fenêtre flottante commune.
   void _selectPanel(String id) {
-    setState(() => _panel = _panel == id ? null : id);
+    final wasEmbedded = _panelIsEmbedded;
+    final next = _panel == id ? null : id;
+    setState(() => _panel = next);
+    if (next != null && _embeddedPanelIds.contains(next)) {
+      _layersPanelKey.currentState?.showProperties();
+    } else if (next == null) {
+      _revealLayersAfterEmbeddedClose(wasEmbedded);
+    }
   }
 
-  void _closePanel() => setState(() => _panel = null);
+  void _closePanel() {
+    final wasEmbedded = _panelIsEmbedded;
+    setState(() => _panel = null);
+    _revealLayersAfterEmbeddedClose(wasEmbedded);
+  }
 
   void _onMoreAction(BuildContext context, String action) {
     switch (action) {

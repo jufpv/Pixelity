@@ -9,6 +9,21 @@ import 'panels/history_panel.dart';
 import 'panels/style_panel.dart';
 import 'tool_settings_panel.dart';
 
+/// Construit le contenu d'un panneau de l'éditeur, qu'il soit hébergé dans
+/// la fenêtre flottante commune ou dans le panneau Propriétés.
+Widget buildEditorPanelContent(
+  String panelId,
+  PixelitySession session,
+  VoidCallback onClose,
+) => switch (panelId) {
+  'Effets' => EffectsPanel(session: session, onClose: onClose),
+  'Styles' => StylePanel(session: session, onClose: onClose),
+  'Automatique' => AutoActionsPanel(session: session, onClose: onClose),
+  'Réglages' => AdjustmentsPanel(session: session, onClose: onClose),
+  'Historique' => HistoryPanel(session: session, onClose: onClose),
+  _ => ToolSettingsPanel(session: session, onClose: onClose),
+};
+
 /// Panneaux de l'éditeur hébergés dans la même fenêtre flottante que le
 /// sélecteur de couleur et le type de pinceau : carte opaque centrée,
 /// déplaçable, avec transition d'ouverture et de fermeture.
@@ -36,18 +51,8 @@ class _EditorPanelWindowState extends State<EditorPanelWindow> {
 
   void _close() => _host.close(fallback: widget.onClosed);
 
-  Widget _panel() {
-    final session = widget.session;
-    final onClose = _close;
-    return switch (widget.panelId) {
-      'Effets' => EffectsPanel(session: session, onClose: onClose),
-      'Styles' => StylePanel(session: session, onClose: onClose),
-      'Automatique' => AutoActionsPanel(session: session, onClose: onClose),
-      'Réglages' => AdjustmentsPanel(session: session, onClose: onClose),
-      'Historique' => HistoryPanel(session: session, onClose: onClose),
-      _ => ToolSettingsPanel(session: session, onClose: onClose),
-    };
-  }
+  Widget _panel() =>
+      buildEditorPanelContent(widget.panelId, widget.session, _close);
 
   @override
   Widget build(BuildContext context) {

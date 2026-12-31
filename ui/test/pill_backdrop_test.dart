@@ -114,38 +114,30 @@ void main() {
       expect(panelRender.backdropKey, isNotNull);
       expect(identical(panelRender.backdropKey, keys.first), isTrue);
 
-      // Les panneaux Photo (Effets, Styles, Automatique, Réglages) sont des
-      // fenêtres flottantes opaques comme la couleur et le type de pinceau ;
-      // les pilules de choix qu'elles contiennent rejoignent toujours le
-      // groupe partagé de l'éditeur avec la même teinte et le même flou.
+      // Les panneaux Photo (Effets, Styles, Automatique, Réglages) s'ouvrent
+      // dans le panneau Propriétés ; les pilules de choix qu'ils contiennent
+      // rejoignent toujours le groupe partagé de l'éditeur avec la même
+      // teinte et le même flou.
       await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-panel-Réglages')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
-      final sheet = find.byKey(const ValueKey('photo-panel-sheet-Réglages'));
-      expect(sheet, findsOneWidget);
-      final cardFinder = find.byKey(const ValueKey('photo-panel-Réglages'));
       expect(
-        tester.widget<FloatingCard>(cardFinder).backgroundColor,
-        Pal.surfaceAlt,
-      );
-      expect(
-        find.ancestor(of: cardFinder, matching: find.byType(GlassPanel)),
+        find.byKey(const ValueKey('photo-panel-sheet-Réglages')),
         findsNothing,
       );
-      final sheetFilters = find.descendant(
-        of: sheet,
-        matching: find.byType(BackdropFilter),
+      final cardFinder = find.byKey(const ValueKey('photo-panel-Réglages'));
+      expect(tester.widget<FloatingCard>(cardFinder).embedded, isTrue);
+      final content = find.byKey(
+        const ValueKey('layers-bottom-properties-content'),
       );
-      expect(sheetFilters, findsWidgets);
-      for (final filter in sheetFilters.evaluate()) {
-        final render = filter.renderObject! as RenderBackdropFilter;
-        expect(render.backdropKey, isNotNull);
-        expect(identical(render.backdropKey, keys.first), isTrue);
-      }
+      expect(
+        find.descendant(of: content, matching: cardFinder),
+        findsOneWidget,
+      );
       final choicePills = find.descendant(
-        of: sheet,
+        of: content,
         matching: find.byType(ChoicePill),
       );
       expect(choicePills, findsWidgets);

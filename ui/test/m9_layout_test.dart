@@ -83,7 +83,7 @@ void main() {
       expect(layersPanel.left, greaterThan(rail.right));
 
       // Réglages est une option de l'outil Photo : son panneau s'ouvre dans
-      // la fenêtre flottante commune, au-dessus du canevas.
+      // le panneau Propriétés en bas à droite.
       await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-photo')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
@@ -92,16 +92,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      final sheet = find.byKey(const ValueKey('photo-panel-sheet-Réglages'));
-      expect(sheet, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('photo-panel-sheet-Réglages')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('layers-bottom-properties-content')),
+        findsOneWidget,
+      );
+      final expandedPanel = tester.getRect(
+        find.byKey(const ValueKey('editor-layers-panel')),
+      );
       final card = tester.getRect(
         find.byKey(const ValueKey('photo-panel-Réglages')),
       );
-      expect(card.width, lessThanOrEqualTo(324));
+      expect(card.left, greaterThanOrEqualTo(expandedPanel.left - 0.5));
+      expect(card.right, lessThanOrEqualTo(expandedPanel.right + 0.5));
+      expect(card.top, greaterThanOrEqualTo(expandedPanel.top - 0.5));
+      expect(card.bottom, lessThanOrEqualTo(expandedPanel.bottom - 46 + 0.5));
       expect(card.left, greaterThanOrEqualTo(44 + 8 - 0.5));
       expect(card.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
       expect(card.top, greaterThanOrEqualTo(24 - 0.5));
-      expect(card.bottom, lessThanOrEqualTo(390 - 20 + 0.5));
+      expect(card.bottom, lessThanOrEqualTo(390 - 20 - 8 + 0.5));
 
       // Fermer les options réaffiche le rail d'outils.
       await tester.tap(
