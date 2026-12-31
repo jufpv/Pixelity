@@ -6,8 +6,8 @@ library;
 
 const String appName = 'Pixelity';
 // Version affichée simplifiée : `ui/pubspec.yaml` porte la forme semver
-// `0.394.0+394` (patch 0 + versionCode Android croissant) et l'interface
-// n'affiche que `0.394`.
-const String appVersion = '0.394';
+// `0.395.0+395` (patch 0 + versionCode Android croissant) et l'interface
+// n'affiche que `0.395`.
+const String appVersion = '0.395';
 const String appTagline = 'Éditeur d\'images par calques';
 const String projectNotice = 'Pixelity — éditeur d\'images par calques.';
