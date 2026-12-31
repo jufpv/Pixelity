@@ -594,7 +594,11 @@ void main() {
         await _tapKey(tester, const ValueKey('rail-tool-draw'));
         expect(session.activeToolId, 'draw');
         expect(find.byType(BottomToolPill), findsOneWidget);
-        expect(find.byKey(const ValueKey('bottom-pill-draw')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('bottom-pill-draw-mode')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
         expect(find.byType(ToolSettingsPanel), findsNothing);
       },
     );

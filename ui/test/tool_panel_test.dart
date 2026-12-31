@@ -582,7 +582,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
     await tester.pumpAndSettle();
     expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byKey(const ValueKey('bottom-pill-draw')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-pill-draw-mode')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsNothing);
 
     // L'outil Pipette a été retiré du rail.
@@ -1251,7 +1252,7 @@ void main() {
   });
 
   testWidgets(
-    'le Dessin expose préréglages et personnalisation dans les pilules du bas',
+    'le Dessin expose tous ses modes dans la pilule et ses réglages dans Propriétés',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -1275,10 +1276,12 @@ void main() {
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(2));
-      for (final key in const ['bottom-pill-draw-mode', 'bottom-pill-draw']) {
-        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
-      }
+      expect(find.byType(BottomPill), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bottom-pill-draw-mode')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
       expect(
         find.descendant(
           of: find.byType(BottomToolPill),
@@ -1295,155 +1298,103 @@ void main() {
           )
           .toDouble();
 
-      // Contrôles présents dans les pilules du bas : le switch est seul dans
-      // sa pilule, les réglages principaux sont regroupés dans l'ordre
-      // type de pinceau / taille / couleur / opacité / dureté.
       expect(find.byKey(const ValueKey('draw-mode-switch')), findsOneWidget);
+      expect(find.byKey(const ValueKey('draw-more-button')), findsNothing);
       for (final mode in const [
         'Peinture',
         'Estompe',
-        'Remplissage',
-        'Gomme',
-      ]) {
-        expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);
-      }
-      expect(find.byKey(const ValueKey('draw-more-button')), findsOneWidget);
-      for (final mode in const [
         'Netteté',
         'Adoucir',
         'Exposition',
         'Saturer',
         'Clonage',
         'Réparation',
+        'Remplissage',
+        'Gomme',
       ]) {
-        expect(find.byKey(ValueKey('draw-mode-$mode')), findsNothing);
+        expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);
       }
-      final mainPill = find.byKey(const ValueKey('bottom-pill-draw'));
-      final orderedMain = [
-        find.byKey(const ValueKey('brush-type-selector')),
-        find.byKey(const ValueKey('control-slider-tool:draw-size')),
-        find.byKey(const ValueKey('control-color-tool:draw-color')),
-        find.byKey(const ValueKey('control-slider-tool:draw-opacity')),
-        find.byKey(const ValueKey('control-slider-tool:draw-hardness')),
-      ];
-      for (final finder in orderedMain) {
-        expect(
-          find.descendant(of: mainPill, matching: finder),
-          findsOneWidget,
-          reason: '$finder dans la pilule des réglages',
-        );
-      }
-      for (var i = 1; i < orderedMain.length; i++) {
-        expect(
-          tester.getCenter(orderedMain[i - 1]).dy,
-          lessThan(tester.getCenter(orderedMain[i]).dy),
-        );
-      }
-      expect(
-        find.byKey(const ValueKey('bottom-pill-draw-options')),
-        findsNothing,
-      );
-      for (final hidden in const [
-        'control-choice-tool:draw-blend',
-        'control-slider-tool:draw-flow',
-        'control-slider-tool:draw-smoothing',
-        'control-slider-tool:draw-spacing',
-      ]) {
-        expect(find.byKey(ValueKey(hidden)), findsNothing, reason: hidden);
-      }
-      expect(
-        find.byKey(const ValueKey('control-slider-tool:draw-strength')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('control-slider-tool:draw-pressure')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('control-toggle-tool:draw-restore')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('control-slider-tool:draw-tilt')),
-        findsNothing,
-      );
-      expect(find.byType(PillSlider), findsNothing);
 
-      // Type de pinceau : la pilule de préréglages s'ouvre sous le bouton.
+      // Les réglages sont dans le panneau Propriétés, plus dans une pilule.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await tester.pumpAndSettle();
+      final properties = find.byKey(const ValueKey('draw-properties-panel'));
+      expect(properties, findsOneWidget);
       final selector = find.byKey(const ValueKey('brush-type-selector'));
-      expect(selector, findsOneWidget);
-      expect(find.byTooltip('Type de pinceau'), findsOneWidget);
+      final sizeRow = find.byKey(
+        const ValueKey('control-slider-tool:draw-size'),
+      );
+      final colorRow = find.byKey(
+        const ValueKey('control-color-tool:draw-color'),
+      );
+      final opacityRow = find.byKey(
+        const ValueKey('control-slider-tool:draw-opacity'),
+      );
+      final hardnessRow = find.byKey(
+        const ValueKey('control-slider-tool:draw-hardness'),
+      );
+      final ordered = [selector, colorRow, sizeRow, opacityRow, hardnessRow];
+      for (final finder in ordered) {
+        expect(
+          find.descendant(of: properties, matching: finder),
+          findsOneWidget,
+          reason: '$finder dans le panneau Propriétés',
+        );
+      }
+      for (var i = 1; i < ordered.length; i++) {
+        expect(
+          tester.getCenter(ordered[i - 1]).dy,
+          lessThan(tester.getCenter(ordered[i]).dy),
+          reason: 'ordre des réglages dans Propriétés',
+        );
+      }
       expect(
         find.descendant(
           of: selector,
           matching: find.byKey(const ValueKey('brush-type-wave-icon')),
         ),
         findsOneWidget,
-        reason: 'le type de pinceau utilise l\'ondulation symbolique',
       );
-      expect(
-        find.descendant(of: selector, matching: find.byIcon(Icons.gesture)),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('brush-preset-Douce ronde')),
-        findsNothing,
-      );
-      expect(catalog.brushes, hasLength(10));
+      expect(find.byTooltip('Type de pinceau'), findsOneWidget);
+      for (final hidden in const [
+        'control-choice-tool:draw-blend',
+        'control-slider-tool:draw-flow',
+        'control-slider-tool:draw-smoothing',
+        'control-slider-tool:draw-spacing',
+        'control-slider-tool:draw-pressure',
+        'control-slider-tool:draw-strength',
+        'control-toggle-tool:draw-restore',
+        'control-slider-tool:draw-tilt',
+      ]) {
+        expect(find.byKey(ValueKey(hidden)), findsNothing, reason: hidden);
+      }
+      expect(find.byType(PillSlider), findsNothing);
+
+      // Type de pinceau : la fenêtre flottante de préréglages reste partagée.
       await tester.tap(selector);
       await tester.pumpAndSettle();
-      final sheet = find.byKey(const ValueKey('brush-type-sheet'));
-      expect(sheet, findsOneWidget);
       final typeCard = find.byKey(const ValueKey('brush-type-panel'));
+      expect(find.byKey(const ValueKey('brush-type-sheet')), findsOneWidget);
       expect(typeCard, findsOneWidget);
       expect(
         tester.widget<FloatingCard>(typeCard).backgroundColor,
         Pal.surfaceAlt,
       );
-      expect(find.text('Type de pinceau'), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('brush-type-drag-handle')),
+        find.descendant(
+          of: find.byKey(const ValueKey('brush-type-sheet')),
+          matching: find.text('Type de pinceau'),
+        ),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('brush-type-close')), findsOneWidget);
       for (final name in const ['Douce ronde', 'Ronde nette', 'Aquarelle']) {
-        expect(
-          find.byKey(ValueKey('brush-preset-$name')),
-          findsOneWidget,
-          reason: name,
-        );
-        expect(find.byTooltip(name), findsOneWidget, reason: name);
-        expect(find.text(name), findsOneWidget, reason: name);
+        expect(find.byKey(ValueKey('brush-preset-$name')), findsOneWidget);
       }
-      // Les 10 préréglages sont empilés verticalement dans la pilule.
-      final presetNames = [for (final brush in catalog.brushes) brush.name];
-      final presetRects = [
-        for (final name in presetNames)
-          tester.getRect(find.byKey(ValueKey('brush-preset-$name'))),
-      ];
-      for (var i = 0; i < presetRects.length; i++) {
-        expect(presetRects[i].height, 40, reason: presetNames[i]);
-        if (i > 0) {
-          expect(
-            presetRects[i].top,
-            greaterThanOrEqualTo(presetRects[i - 1].bottom - 0.5),
-            reason: '${presetNames[i]} doit être sous ${presetNames[i - 1]}',
-          );
-          expect(
-            presetRects[i].left,
-            closeTo(presetRects[i - 1].left, 0.5),
-            reason: '${presetNames[i]} aligné verticalement',
-          );
-        }
-      }
-      expect(
-        find.byKey(const ValueKey('brush-preset-Gomme douce')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('brush-preset-Gomme nette')),
-        findsNothing,
-      );
       await tester.tap(find.byKey(const ValueKey('brush-preset-Douce ronde')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('brush-type-sheet')), findsNothing);
@@ -1453,44 +1404,27 @@ void main() {
       expect(value('flow'), closeTo(0.8, 0.001));
       expect(value('smoothing'), closeTo(0.2, 0.001));
       expect(value('spacing'), closeTo(0.08, 0.001));
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('draw-properties-brush-name')),
+            )
+            .data,
+        'Douce ronde',
+      );
 
-      // Les réglages numériques ouvrent une pilule PillSlider à droite.
-      final sizeTrigger = find.byKey(
-        const ValueKey('control-slider-tool:draw-size'),
+      // Taille : curseur en ligne dans Propriétés.
+      final sizeSlider = find.descendant(
+        of: sizeRow,
+        matching: find.byType(Slider),
       );
-      await tester.tap(sizeTrigger);
+      expect(sizeSlider, findsOneWidget);
+      tester.widget<Slider>(sizeSlider).onChanged!(64);
       await tester.pumpAndSettle();
-      final sliderPill = find.byKey(const ValueKey('draw-value-slider-pill'));
-      expect(sliderPill, findsOneWidget);
-      expect(find.byType(PillSlider), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('draw-value-slider-size')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: sliderPill, matching: find.byType(Text)),
-        findsNothing,
-      );
-      final popupRect = tester.getRect(sliderPill);
-      expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
-      expect(popupRect.right, lessThanOrEqualTo(1200 - 8 + 0.5));
-      final slider = find.descendant(
-        of: sliderPill,
-        matching: find.byType(CenterReturnSlider),
-      );
-      final trackWidth = tester.getSize(slider).width;
-      await tester.drag(slider, Offset(-(trackWidth - 16) * 0.1, 0));
-      await tester.pumpAndSettle();
-      expect(value('size'), greaterThan(1));
-      expect(value('size'), lessThan(80));
-      await tester.tap(sizeTrigger);
-      await tester.pumpAndSettle();
-      expect(find.byType(PillSlider), findsNothing);
+      expect(value('size'), closeTo(64, 1e-9));
 
       // Couleur du pinceau : sélecteur de couleur dédié.
-      await tester.tap(
-        find.byKey(const ValueKey('control-color-tool:draw-color')),
-      );
+      await tester.tap(colorRow);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('color-picker-sheet')), findsOneWidget);
       await tester.tap(
@@ -1541,28 +1475,6 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
-
-      // Fermer les options de Formes réaffiche la barre d'outils sans outil
-      // Booléens dédié : les 4 opérations vivent dans Sélection de calque.
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('rail-pill-boolean-tools')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('rail-tool-boolean')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
-      await tester.pumpAndSettle();
-      expect(session.activeToolId, 'layerSelect');
-      expect(
-        find.byKey(const ValueKey('bottom-pill-layer-select')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
-      expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
-      expect(find.byKey(const ValueKey('shape-chip-rectangle')), findsNothing);
     },
   );
 

@@ -226,10 +226,6 @@ Widget? buildBottomToolPill(
         key: const ValueKey('bottom-pill-draw-mode'),
         child: BottomDrawModeSwitch(session: session),
       ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-draw'),
-        child: BottomDrawControls(session: session, zoom: zoom),
-      ),
     ]);
   }
   if (tool.id == 'detailBrush') {

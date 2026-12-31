@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
 
 import 'support/mock_session.dart';
@@ -34,17 +33,18 @@ Future<MockSession> _pumpTool(WidgetTester tester, String toolId) async {
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(ValueKey('rail-tool-$toolId')));
   await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-properties')));
+  await tester.pumpAndSettle();
   return session;
 }
 
 Future<void> _selectDrawMode(WidgetTester tester, String mode) async {
-  if (const {'Peinture', 'Estompe', 'Remplissage', 'Gomme'}.contains(mode) ==
-      false) {
-    await tester.tap(find.byKey(const ValueKey('draw-more-button')));
-    await tester.pumpAndSettle();
-  }
   final option = find.byKey(ValueKey('draw-mode-$mode'));
   expect(option, findsOneWidget, reason: mode);
+  await tester.ensureVisible(option);
+  await tester.pumpAndSettle();
   await tester.tap(option);
   await tester.pumpAndSettle();
 }
@@ -65,11 +65,10 @@ void main() {
 
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byType(BottomPill), findsNWidgets(2));
+    expect(find.byType(BottomPill), findsOneWidget);
     expect(find.byKey(const ValueKey('bottom-pill-detailBrush')), findsNothing);
     expect(find.byKey(const ValueKey('bottom-pill-draw-mode')), findsOneWidget);
-    final mainPill = find.byKey(const ValueKey('bottom-pill-draw'));
-    expect(mainPill, findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
     expect(
       find.descendant(
         of: find.byType(BottomToolPill),
@@ -82,7 +81,10 @@ void main() {
     final modeSpec = tool.options.firstWhere((option) => option.id == 'mode');
     expect(session.choiceValue('tool:draw', modeSpec), 'Saturer');
     final controls = {for (final control in tool.options) control.id: control};
-    const standardSize = Size(40, 40);
+    final properties = find.byKey(
+      const ValueKey('draw-properties-panel'),
+    );
+    expect(properties, findsOneWidget);
 
     for (final key in const [
       'brush-type-selector',
@@ -92,11 +94,10 @@ void main() {
       'control-color-tool:draw-color',
     ]) {
       final finder = find.descendant(
-        of: mainPill,
+        of: properties,
         matching: find.byKey(ValueKey(key)),
       );
       expect(finder, findsOneWidget, reason: key);
-      expect(tester.getSize(finder), standardSize, reason: key);
     }
     for (final absent in const [
       'control-slider-tool:detailBrush-size',
@@ -105,33 +106,19 @@ void main() {
     ]) {
       expect(find.byKey(ValueKey(absent)), findsNothing, reason: absent);
     }
-    expect(find.byType(PillSlider), findsNothing);
 
-    // Opacité : variable commune partagée avec les autres modes de Dessin.
-    final opacityTrigger = find.byKey(
-      const ValueKey('control-slider-tool:draw-opacity'),
+    // Opacité : curseur en ligne, variable commune partagée.
+    final opacitySlider = find.descendant(
+      of: find.byKey(const ValueKey('control-slider-tool:draw-opacity')),
+      matching: find.byType(Slider),
     );
-    await tester.tap(opacityTrigger);
-    await tester.pumpAndSettle();
-    final sliderPill = find.byKey(const ValueKey('draw-value-slider-pill'));
-    expect(sliderPill, findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('draw-value-slider-opacity')),
-      findsOneWidget,
-    );
-    tester
-        .widget<Slider>(
-          find.descendant(of: sliderPill, matching: find.byType(Slider)),
-        )
-        .onChanged!(0.8);
+    expect(opacitySlider, findsOneWidget);
+    tester.widget<Slider>(opacitySlider).onChanged!(0.8);
     await tester.pumpAndSettle();
     expect(
       session.numberValue('tool:draw', controls['opacity']!),
       closeTo(0.8, 1e-9),
     );
-    await tester.tap(opacityTrigger);
-    await tester.pumpAndSettle();
-    expect(find.byType(PillSlider), findsNothing);
   });
 
   testWidgets(
@@ -143,7 +130,9 @@ void main() {
       final opacitySpec = tool.options.firstWhere(
         (option) => option.id == 'opacity',
       );
-      final mainPill = find.byKey(const ValueKey('bottom-pill-draw'));
+      final properties = find.byKey(
+        const ValueKey('draw-properties-panel'),
+      );
       const commonKeys = [
         'brush-type-selector',
         'control-slider-tool:draw-size',
@@ -158,7 +147,7 @@ void main() {
         expect(session.choiceValue('tool:draw', modeSpec), mode);
         expect(find.byType(ToolSettingsPanel), findsNothing);
         expect(find.byType(BottomToolPill), findsOneWidget);
-        expect(find.byType(BottomPill), findsNWidgets(2));
+        expect(find.byType(BottomPill), findsOneWidget);
         expect(find.byKey(const ValueKey('bottom-pill-patch')), findsNothing);
         expect(
           find.byKey(const ValueKey('bottom-pill-patch-options')),
@@ -166,7 +155,7 @@ void main() {
         );
         for (final key in commonKeys) {
           expect(
-            find.descendant(of: mainPill, matching: find.byKey(ValueKey(key))),
+            find.descendant(of: properties, matching: find.byKey(ValueKey(key))),
             findsOneWidget,
             reason: '$mode / $key',
           );
@@ -188,17 +177,11 @@ void main() {
       }
 
       // Les contrôles partagés pilotent toujours la session de Dessin.
-      final opacityTrigger = find.byKey(
-        const ValueKey('control-slider-tool:draw-opacity'),
+      final opacitySlider = find.descendant(
+        of: find.byKey(const ValueKey('control-slider-tool:draw-opacity')),
+        matching: find.byType(Slider),
       );
-      await tester.tap(opacityTrigger);
-      await tester.pumpAndSettle();
-      final sliderPill = find.byKey(const ValueKey('draw-value-slider-pill'));
-      tester
-          .widget<Slider>(
-            find.descendant(of: sliderPill, matching: find.byType(Slider)),
-          )
-          .onChanged!(0.6);
+      tester.widget<Slider>(opacitySlider).onChanged!(0.6);
       await tester.pumpAndSettle();
       expect(session.numberValue('tool:draw', opacitySpec), closeTo(0.6, 1e-9));
     },

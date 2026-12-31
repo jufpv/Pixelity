@@ -21,6 +21,7 @@ import '../../domain/session.dart';
 import 'canvas_view.dart';
 import 'canvas_zoom.dart';
 import 'panels/arrange_properties_panel.dart';
+import 'panels/draw_properties_panel.dart';
 import 'export_sheet.dart';
 import 'editor_panel_window.dart';
 import 'layers_bottom_panel.dart';
@@ -589,6 +590,8 @@ class _EditorScreenState extends State<EditorScreen> {
       );
     } else if (session.activeToolId == 'arrange') {
       propertiesContent = ArrangePropertiesPanel(session: session);
+    } else if (session.activeToolId == 'draw') {
+      propertiesContent = DrawPropertiesPanel(session: session);
     } else {
       propertiesContent = null;
     }

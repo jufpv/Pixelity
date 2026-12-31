@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
 
 import 'support/mock_session.dart';
@@ -982,22 +981,24 @@ void main() {
       await _pumpDirect(tester);
 
       final canvasBefore = tester.widget<CanvasPane>(find.byType(CanvasPane));
+      // Ouvrir le panneau Propriétés pour le curseur de taille en ligne.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await _pumpDirect(tester, frames: 20);
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await _pumpDirect(tester, frames: 20);
       final beforeSlider = session.presented.length;
       final sizeButton = find.byKey(
         const ValueKey('control-slider-tool:draw-size'),
       );
       expect(sizeButton, findsOneWidget);
-      await tester.tap(sizeButton);
-      await _pumpDirect(tester);
-      final sliderPill = find.byKey(const ValueKey('draw-value-slider-pill'));
-      expect(sliderPill, findsOneWidget);
       final slider = find.descendant(
-        of: sliderPill,
-        matching: find.byType(CenterReturnSlider),
+        of: sizeButton,
+        matching: find.byType(Slider),
       );
       expect(slider, findsOneWidget);
-      final trackWidth = tester.getSize(slider).width;
-      await tester.drag(slider, Offset((trackWidth - 16) * (85 / 499), 0));
+      tester.widget<Slider>(slider).onChanged!(140);
       await _pumpDirect(tester);
       await _expectDirectProgress(
         tester,
@@ -1023,15 +1024,13 @@ void main() {
         ),
         closeTo(140, 1e-9),
       );
-      await tester.tap(sizeButton);
-      await _pumpDirect(tester);
       expect(
         find.byKey(const ValueKey('draw-value-slider-pill')),
         findsNothing,
       );
 
-      // Le panneau Calques s'ouvre depuis son en-tête permanent en bas.
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      // Le panneau Calques s'ouvre depuis l'onglet de l'en-tête permanent.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await _pumpDirect(tester, frames: 20);
       expect(find.byType(LayersPanel), findsOneWidget);
       final beforeVisibility = session.presented.length;
@@ -1042,9 +1041,7 @@ void main() {
         await _pumpDirect(tester);
       }
       // Menu d'actions via le bouton « … » de la ligne.
-      await tester.tap(
-        find.byKey(const ValueKey('layer-menu-button-l-title')),
-      );
+      await tester.tap(find.byKey(const ValueKey('layer-menu-button-l-title')));
       await _pumpDirect(tester, frames: 25);
       await tester.tap(
         find.byKey(const ValueKey('layer-menu-action-visibility')),
@@ -1061,9 +1058,7 @@ void main() {
       );
 
       final beforeOpacity = session.presented.length;
-      await tester.tap(
-        find.byKey(const ValueKey('layer-menu-button-l-title')),
-      );
+      await tester.tap(find.byKey(const ValueKey('layer-menu-button-l-title')));
       await _pumpDirect(tester, frames: 25);
       await tester.tap(find.byKey(const ValueKey('layer-menu-action-opacity')));
       await _pumpDirect(tester, frames: 25);

@@ -201,9 +201,9 @@ void main() {
         }
       }
 
-      // Pilule du bas elle-même : teinte grise translucide issue du panneau
-      // Couleurs, flou conservé dans le groupe partagé.
-      final bottomPill = find.byKey(const ValueKey('bottom-pill-draw'));
+      // Pilule des modes de dessin elle-même : teinte grise translucide issue
+      // du panneau Couleurs, flou conservé dans le groupe partagé.
+      final bottomPill = find.byKey(const ValueKey('bottom-pill-draw-mode'));
       expectSameBackdrop(bottomPill);
       final bottomGlass = tester.widget<GlassPanel>(
         find.descendant(of: bottomPill, matching: find.byType(GlassPanel)),
@@ -212,6 +212,18 @@ void main() {
       expect(bottomGlass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
       expect(bottomGlass.tint!.a, lessThan(1));
       expect(bottomGlass.blur, Pal.pillBlur);
+
+      // Les réglages de dessin vivent dans le panneau Propriétés.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('draw-properties-panel')),
+        findsOneWidget,
+      );
 
       // Panneau Type de pinceau : même fenêtre flottante opaque que le
       // sélecteur de couleur, sans flou partagé ni GlassPanel.
@@ -235,30 +247,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(typeSheet, findsNothing);
 
-      // Popup curseur de taille du pinceau.
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:draw-size')),
+      // Curseur de taille en ligne dans Propriétés.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('control-slider-tool:draw-size')),
+          matching: find.byType(Slider),
+        ),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('draw-value-slider-pill')));
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:draw-size')),
-      );
-      await tester.pumpAndSettle();
 
-      // Popup curseur de taille en mode Gomme (outil Dessin fusionné).
+      // Mode Gomme (outil Dessin fusionné) : la pilule des modes reste dans
+      // le groupe de flou partagé.
       session.setChoice('tool:draw', 'mode', 'Gomme');
       await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-draw')));
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:draw-size')),
-      );
-      await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('draw-value-slider-pill')));
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:draw-size')),
-      );
-      await tester.pumpAndSettle();
+      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-draw-mode')));
 
       // Popup curseur d'épaisseur du mode Formes et de Plume.
       session.addLayer(kind: LayerKind.vector, name: 'Vecteur');

@@ -91,8 +91,6 @@ void main() {
       // Clonage et Réparation sont des modes de Dessin, sans pastille Tampon.
       session.selectTool('draw');
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('draw-more-button')));
-      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('draw-mode-Clonage')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('bottom-pill-patch')), findsNothing);

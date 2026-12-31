@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
 
 import 'support/mock_session.dart';
@@ -35,16 +34,22 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await tester.pumpAndSettle();
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
       // Le switch est seul dans sa pilule ; l'Estompe n'a aucune option propre.
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byType(BottomPill), findsOneWidget);
       expect(
         find.byKey(const ValueKey('bottom-pill-draw-mode')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('bottom-pill-draw')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
       expect(
         find.byKey(const ValueKey('bottom-pill-draw-options')),
         findsNothing,
@@ -56,7 +61,12 @@ void main() {
       expect(tool.options.any((o) => o.id == 'finger'), isFalse);
       expect(tool.options.any((o) => o.id == 'strength'), isFalse);
 
-      // Variables communes uniquement : type, taille, opacité, dureté, couleur.
+      // Variables communes dans le panneau Propriétés : type, couleur, taille,
+      // opacité, dureté.
+      final properties = find.byKey(
+        const ValueKey('draw-properties-panel'),
+      );
+      expect(properties, findsOneWidget);
       for (final key in const [
         'brush-type-selector',
         'control-slider-tool:draw-size',
@@ -64,9 +74,11 @@ void main() {
         'control-slider-tool:draw-hardness',
         'control-color-tool:draw-color',
       ]) {
-        final finder = find.byKey(ValueKey(key));
-        expect(finder, findsOneWidget, reason: key);
-        expect(tester.getSize(finder), const Size(40, 40), reason: key);
+        expect(
+          find.descendant(of: properties, matching: find.byKey(ValueKey(key))),
+          findsOneWidget,
+          reason: key,
+        );
       }
       for (final removed in const [
         'control-slider-tool:draw-strength',
@@ -79,54 +91,29 @@ void main() {
       ]) {
         expect(find.byKey(ValueKey(removed)), findsNothing, reason: removed);
       }
-      expect(find.byType(PillSlider), findsNothing);
 
-      // Curseur de taille partagé.
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:draw-size')),
-      );
-      await tester.pumpAndSettle();
-      final sizePill = find.byKey(const ValueKey('draw-value-slider-size'));
-      expect(sizePill, findsOneWidget);
-      expect(find.byType(PillSlider), findsOneWidget);
+      // Curseur de taille partagé, en ligne dans Propriétés.
       final sizeSlider = find.descendant(
-        of: sizePill,
-        matching: find.byType(CenterReturnSlider),
+        of: find.byKey(const ValueKey('control-slider-tool:draw-size')),
+        matching: find.byType(Slider),
       );
-      final trackWidth = tester.getSize(sizeSlider).width;
-      await tester.drag(sizeSlider, Offset((trackWidth - 16) * (80 / 499), 0));
+      expect(sizeSlider, findsOneWidget);
+      tester.widget<Slider>(sizeSlider).onChanged!(120);
       await tester.pumpAndSettle();
-      expect(session.numberValue('tool:draw', sizeSpec), 120);
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:draw-size')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(PillSlider), findsNothing);
+      expect(session.numberValue('tool:draw', sizeSpec), closeTo(120, 1e-9));
 
       // Curseur d'opacité commun, utilisé par l'Estompe.
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:draw-opacity')),
+      final opacitySlider = find.descendant(
+        of: find.byKey(const ValueKey('control-slider-tool:draw-opacity')),
+        matching: find.byType(Slider),
       );
-      await tester.pumpAndSettle();
-      final opacityPill = find.byKey(
-        const ValueKey('draw-value-slider-opacity'),
-      );
-      expect(opacityPill, findsOneWidget);
-      tester
-          .widget<Slider>(
-            find.descendant(of: opacityPill, matching: find.byType(Slider)),
-          )
-          .onChanged!(0.75);
+      expect(opacitySlider, findsOneWidget);
+      tester.widget<Slider>(opacitySlider).onChanged!(0.75);
       await tester.pumpAndSettle();
       expect(
         session.numberValue('tool:draw', opacitySpec),
         closeTo(0.75, 1e-9),
       );
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:draw-opacity')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(PillSlider), findsNothing);
     },
   );
 }
