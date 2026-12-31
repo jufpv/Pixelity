@@ -152,7 +152,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
       await tester.pumpAndSettle();
 
-      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(
+        find.byKey(const ValueKey('select-properties-panel')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('control-choice-tool:select-mode')),
         findsOneWidget,
@@ -161,25 +165,14 @@ void main() {
       final docPillBefore = tester.widget<Pill>(
         find.byKey(const ValueKey('editor-document-pill')),
       );
-      final pillBefore = tester.widget<BottomToolPill>(
-        find.byType(BottomToolPill),
-      );
 
       session.setChoice('tool:select', 'mode', 'Ajouter');
       await tester.pumpAndSettle();
 
-      // La pilule du bas se reconstruit pour refléter le mode choisi.
+      // Le panneau Propriétés reflète le mode choisi.
       expect(
         find.byKey(const ValueKey('control-option-tool:select-mode-Ajouter')),
         findsOneWidget,
-      );
-      expect(
-        identical(
-          tester.widget<BottomToolPill>(find.byType(BottomToolPill)),
-          pillBefore,
-        ),
-        isFalse,
-        reason: 'la pilule du bas doit se reconstruire',
       );
       // La coque et le canevas ne sont pas recréés.
       expect(

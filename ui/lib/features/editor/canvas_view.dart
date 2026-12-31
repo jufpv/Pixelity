@@ -1133,11 +1133,10 @@ class _CanvasPaneState extends State<CanvasPane> {
         final doc = session.document;
         final bounds = _cropBounds(session);
         if (doc != null && bounds != null) {
-          final current = _cropFrame;
-          final base = current == null ? bounds : current.intersect(bounds);
-          final safeBase = base.width >= 1 && base.height >= 1 ? base : bounds;
+          // Chaque changement de ratio repart des bornes complètes du
+          // calque, jamais du cadre précédent.
           _cropFrame = _fitCropFrameToRatio(
-            safeBase,
+            bounds,
             bounds,
             _cropRatio(session, doc),
           );
@@ -2134,7 +2133,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     return value.isEmpty ? fallback : value;
   }
 
-  static bool _isM7Tool(String tool) => const {'shape', 'pen', 'text'}.contains(tool);
+  static bool _isM7Tool(String tool) =>
+      const {'shape', 'pen', 'text'}.contains(tool);
 
   /// Couleur définie par l'outil actif pour le contrôle [id].
   int _colorOption(
@@ -4098,8 +4098,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final penDraftNodes = _penDraft.isEmpty
         ? null
         : List<PathNodeData>.of(_penDraft);
-    final nodeEditing =
-        session.activeToolId == 'pen' && _penDraft.isEmpty;
+    final nodeEditing = session.activeToolId == 'pen' && _penDraft.isEmpty;
     final nodeVector = nodeEditing ? _selectedVector(session) : null;
     final selection = session.selection;
     // N'instancie l'overlay que s'il a réellement quelque chose à peindre : à

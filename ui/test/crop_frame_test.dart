@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/canvas_zoom.dart';
@@ -362,6 +364,34 @@ void main() {
       expect(rect.y, closeTo(21.9, 0.3));
       expect(rect.width, closeTo(100, 0.2));
       expect(rect.height, closeTo(56.25, 0.3));
+    },
+  );
+
+  testWidgets(
+    'changer de ratio repart des bornes complètes du calque, pas du cadre précédent',
+    (tester) async {
+      final ctx = await pump(tester);
+      final session = ctx.session;
+      session.selectTool('crop');
+      await tester.pump();
+
+      // 16:9 réduit la hauteur du cadre à 56,25 dans un document 100×100.
+      session.setChoice('tool:crop', 'ratio', '16:9');
+      await tester.pump();
+      expect(session.calls, isEmpty);
+
+      // Passer en 4:3 doit repartir des 100×100 complets (cadre 100×75),
+      // et non rester enfermé dans l'ancien cadre 16:9 (75×56,25).
+      session.setChoice('tool:crop', 'ratio', '4:3');
+      await tester.pump();
+      ctx.validate.value++;
+      await tester.pump();
+      expect(session.calls, hasLength(1));
+      final rect = _parseCrop(session.calls.single);
+      expect(rect.x, closeTo(0, 0.5));
+      expect(rect.y, closeTo(12.5, 0.5));
+      expect(rect.width, closeTo(100, 0.5));
+      expect(rect.height, closeTo(75, 0.5));
     },
   );
 

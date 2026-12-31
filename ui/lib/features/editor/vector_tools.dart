@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart' as catalog;
+import '../../core/widgets.dart';
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
@@ -56,7 +57,6 @@ String get currentShapeKind {
   final kind = selectedShapeKind.value;
   return vectorShapeLibrary.any((s) => s.kind == kind) ? kind : 'rectangle';
 }
-
 
 /// Référence d'un nœud dans un calque vectoriel sélectionné (outil Nœuds).
 class NodeRef {
@@ -475,21 +475,9 @@ bool addNodeOnSelectedSegment(PixelitySession session) {
   return true;
 }
 
-/// Affiche un message éphémère sûr même sans `ScaffoldMessenger` (tests).
+/// Affiche un message éphémère via le toast commun de l'application.
 void showVectorToast(BuildContext context, String message) {
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  if (messenger == null) return;
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 3),
-        margin: const EdgeInsets.all(12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    );
+  showToast(context, message);
 }
 
 /// Vrai si le calque peut participer à une opération booléenne (Vecteur ou

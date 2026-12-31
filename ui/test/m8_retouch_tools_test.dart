@@ -68,13 +68,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'warp');
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('bottom-pill-warp-actions')),
+        find.byKey(const ValueKey('warp-properties-panel')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('warp-options-carousel')),
+        findsOneWidget,
+      );
       for (final key in const [
         'warp-mode-grid',
         'warp-mode-brush',
@@ -119,7 +122,16 @@ void main() {
         final tool = catalog.toolById(id)!;
         session.selectTool(id);
         await tester.pumpAndSettle();
-        expect(find.byType(BottomToolPill), findsOneWidget, reason: id);
+        if (id == 'warp') {
+          expect(find.byType(BottomToolPill), findsNothing, reason: id);
+          expect(
+            find.byKey(const ValueKey('warp-properties-panel')),
+            findsOneWidget,
+            reason: id,
+          );
+        } else {
+          expect(find.byType(BottomToolPill), findsOneWidget, reason: id);
+        }
         expect(find.byType(ToolSettingsPanel), findsNothing, reason: id);
         for (final option in tool.options) {
           expect(
@@ -127,7 +139,7 @@ void main() {
               ValueKey('control-${option.kind.name}-tool:$id-${option.id}'),
             ),
             findsOneWidget,
-            reason: '$id/${option.id} dans la pastille',
+            reason: '$id/${option.id} dans les options',
           );
         }
       }

@@ -258,6 +258,7 @@ class AppStrings {
     'exportBusy': 'Export en cours…',
     'exportSubmit': 'Exporter · {estimate}',
     'cropValidate': 'Valider le rognage',
+    'cropCancel': 'Annuler le rognage',
   };
 
   static const Map<String, String> _en = {
@@ -471,6 +472,7 @@ class AppStrings {
     'exportBusy': 'Exporting…',
     'exportSubmit': 'Export · {estimate}',
     'cropValidate': 'Validate crop',
+    'cropCancel': 'Cancel crop',
   };
 
   static const Map<String, String> _es = {
@@ -682,6 +684,7 @@ class AppStrings {
     'exportBusy': 'Exportando…',
     'exportSubmit': 'Exportar · {estimate}',
     'cropValidate': 'Validar recorte',
+    'cropCancel': 'Cancelar recorte',
   };
 
   String format(String key, Map<String, String> args) {

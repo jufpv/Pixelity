@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
@@ -1064,14 +1065,52 @@ class SecondaryButton extends StatelessWidget {
   }
 }
 
-void showToast(BuildContext context, String message) {
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  if (messenger != null) showToastOn(messenger, message);
+/// Décalage vertical du toast sous la rangée de pilules de l'interface.
+const double toastTopOffset = 62;
+
+/// Largeur maximale d'un toast (centré horizontalement).
+const double toastMaxWidth = 420;
+
+OverlayEntry? _activeToastEntry;
+
+OverlayState? _rootOverlay() {
+  OverlayState? found;
+  void visit(Element element) {
+    if (found != null) return;
+    if (element is StatefulElement && element.state is OverlayState) {
+      found = element.state as OverlayState;
+      return;
+    }
+    element.visitChildren(visit);
+  }
+
+  final root = WidgetsBinding.instance.rootElement;
+  if (root != null) visit(root);
+  return found;
 }
 
-/// Affiche un toast sur un messager déjà capturé, utile après le `pop` d'une
-/// route pour que la confirmation reste visible sur l'écran précédent.
-void showToastOn(ScaffoldMessengerState messenger, String message) {
+void _dismissToast() {
+  final entry = _activeToastEntry;
+  _activeToastEntry = null;
+  if (entry != null && entry.mounted) entry.remove();
+}
+
+void _showToastOnOverlay(OverlayState overlay, String message) {
+  _dismissToast();
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _ToastOverlay(
+      message: message,
+      onTimeout: () {
+        if (identical(_activeToastEntry, entry)) _dismissToast();
+      },
+    ),
+  );
+  _activeToastEntry = entry;
+  overlay.insert(entry);
+}
+
+void _showLegacySnackBar(ScaffoldMessengerState messenger, String message) {
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
@@ -1084,4 +1123,116 @@ void showToastOn(ScaffoldMessengerState messenger, String message) {
         ),
       ),
     );
+}
+
+/// Affiche une notification centrée en haut, sous les pilules d'interface,
+/// avec une largeur maximale.
+void showToast(BuildContext context, String message) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true) ?? _rootOverlay();
+  if (overlay != null && overlay.mounted) {
+    _showToastOnOverlay(overlay, message);
+    return;
+  }
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger != null) _showLegacySnackBar(messenger, message);
+}
+
+/// Affiche un toast sur un messager déjà capturé, utile après le `pop` d'une
+/// route pour que la confirmation reste visible sur l'écran précédent.
+void showToastOn(ScaffoldMessengerState messenger, String message) {
+  final overlay = _rootOverlay();
+  if (overlay != null && overlay.mounted) {
+    _showToastOnOverlay(overlay, message);
+    return;
+  }
+  _showLegacySnackBar(messenger, message);
+}
+
+class _ToastOverlay extends StatefulWidget {
+  const _ToastOverlay({required this.message, required this.onTimeout});
+
+  final String message;
+  final VoidCallback onTimeout;
+
+  @override
+  State<_ToastOverlay> createState() => _ToastOverlayState();
+}
+
+class _ToastOverlayState extends State<_ToastOverlay> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(seconds: 3), widget.onTimeout);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: IgnorePointer(
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.only(
+              top: toastTopOffset,
+              left: Gaps.m,
+              right: Gaps.m,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Semantics(
+                  liveRegion: true,
+                  container: true,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: toastMaxWidth),
+                    child: Container(
+                      key: const ValueKey('app-toast'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: Gaps.l,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Pal.surfaceHigh.withValues(alpha: 0.98),
+                        borderRadius: BorderRadius.circular(Radii.m),
+                        border: Border.all(color: Pal.glassBorder),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            blurRadius: 20,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        widget.message,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontFamily: UiFont.family,
+                          fontSize: 13.5,
+                          height: 1.3,
+                          color: Pal.text,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

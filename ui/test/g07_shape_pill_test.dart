@@ -336,8 +336,9 @@ void main() {
       ]) {
         expect(find.byKey(ValueKey('vector-boolean-$action')), findsNothing);
       }
+      expect(find.byType(BottomToolPill), findsNothing);
       expect(
-        find.byKey(const ValueKey('bottom-pill-layer-select')),
+        find.byKey(const ValueKey('layer-select-properties-panel')),
         findsOneWidget,
       );
     },
@@ -376,8 +377,9 @@ void main() {
       // dans les pilules de droite.
       session.selectTool('layerSelect');
       await tester.pumpAndSettle();
+      expect(find.byType(BottomToolPill), findsNothing);
       expect(
-        find.byKey(const ValueKey('bottom-pill-layer-select')),
+        find.byKey(const ValueKey('layer-select-properties-panel')),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);

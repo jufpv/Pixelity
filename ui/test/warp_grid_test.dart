@@ -120,13 +120,17 @@ void main() {
 
       expect(session.activeToolId, 'warp');
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+      expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('bottom-pill-warp-actions')),
+        find.byKey(const ValueKey('warp-properties-panel')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('warp-options-carousel')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('bottom-pill-arrange-mode')),
         findsNothing,
@@ -161,13 +165,6 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('control-slider-tool:arrange-strength')),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: find.byType(BottomToolPill),
-          matching: find.byType(Text),
-        ),
         findsNothing,
       );
       expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);

@@ -95,9 +95,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-select')));
+    await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-photo')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
+    await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
     await tester.pumpAndSettle();
 
     final row = tester.getRect(
@@ -119,7 +119,7 @@ void main() {
     );
     final position = tester.state<ScrollableState>(scrollable).position;
     expect(position.maxScrollExtent, greaterThan(0));
-    final pill = find.byKey(const ValueKey('bottom-pill-select'));
+    final pill = find.byKey(const ValueKey('bottom-pill-photo-effects'));
     expect(pill, findsOneWidget);
     expect(tester.getSize(pill).width, 46);
     expect(
@@ -161,7 +161,7 @@ void main() {
 
       // Cliquer un outil anime la disparition des outils et l'arrivée des
       // options à leur place, sans jamais les afficher côte à côte.
-      await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
+      await tester.tap(find.byKey(const ValueKey('rail-tool-photo')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       final optionsMid = tester.getRect(options);

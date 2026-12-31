@@ -165,9 +165,9 @@ void main() {
     });
 
     testWidgets(
-      'la pilule dédiée Effacer la sélection est séparée et standard',
+      'le panneau Propriétés expose forme, modes et actions de Sélection',
       (tester) async {
-        _useSurface(tester, const Size(390, 844));
+        _useSurface(tester, const Size(1200, 900));
         final session = _SelectingSession();
         addTearDown(session.dispose);
         session.selectLayer('l-bg');
@@ -181,63 +181,53 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('rail-tool-select')));
         await tester.pumpAndSettle();
 
-        final clearPill = find.byKey(
-          const ValueKey('bottom-pill-select-clear'),
-        );
-        final shapePill = find.byKey(
-          const ValueKey('bottom-pill-select-shape'),
-        );
-        final optionsPill = find.byKey(const ValueKey('bottom-pill-select'));
-        final invertPill = find.byKey(
-          const ValueKey('bottom-pill-select-invert'),
-        );
-        expect(clearPill, findsOneWidget);
-        expect(shapePill, findsOneWidget);
-        expect(optionsPill, findsOneWidget);
-        expect(invertPill, findsOneWidget);
-        final clearTop = tester.getTopLeft(clearPill).dy;
-        final shapeTop = tester.getTopLeft(shapePill).dy;
-        final optionsTop = tester.getTopLeft(optionsPill).dy;
-        final invertTop = tester.getTopLeft(invertPill).dy;
+        expect(find.byType(BottomToolPill), findsNothing);
+        expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
+        final panel = find.byKey(const ValueKey('select-properties-panel'));
+        expect(panel, findsOneWidget);
+        expect(find.byType(ToolSettingsPanel), findsNothing);
+
         expect(
-          clearTop,
-          greaterThan(
-            tester
-                .getTopLeft(find.byKey(const ValueKey('bottom-options-close')))
-                .dy,
+          find.descendant(
+            of: panel,
+            matching: find.byKey(const ValueKey('select-shape-switch')),
           ),
+          findsOneWidget,
         );
-        expect(clearTop, lessThan(shapeTop));
-        expect(shapeTop, lessThan(optionsTop));
-        expect(optionsTop, lessThan(invertTop));
-        expect(tester.widget<BottomPill>(clearPill), isA<BottomPill>());
+        for (final shape in const ['Rectangle', 'Couleur']) {
+          expect(
+            find.byKey(ValueKey('select-shape-$shape')),
+            findsOneWidget,
+            reason: shape,
+          );
+        }
         expect(
-          tester.widget<BottomPill>(clearPill).child,
-          isA<BottomSelectClearSelectionControls>(),
+          find.descendant(
+            of: panel,
+            matching: find.byKey(
+              const ValueKey('control-choice-tool:select-mode'),
+            ),
+          ),
+          findsOneWidget,
+        );
+        final clearButton = find.byKey(
+          const ValueKey('control-action-tool:select-clearSelection'),
+        );
+        final invertButton = find.byKey(
+          const ValueKey('control-action-tool:select-invert'),
         );
         expect(
-          tester.widget<BottomPill>(invertPill).child,
-          isA<BottomSelectInvertControls>(),
+          find.descendant(of: panel, matching: clearButton),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: panel, matching: invertButton),
+          findsOneWidget,
         );
 
-        final clearButton = find.descendant(
-          of: clearPill,
-          matching: find.byKey(
-            const ValueKey('control-action-tool:select-clearSelection'),
-          ),
-        );
-        expect(clearButton, findsOneWidget);
         await tester.tap(clearButton);
         await tester.pump();
         expect(session.actions, contains('tool:select/clearSelection'));
-
-        final invertButton = find.descendant(
-          of: invertPill,
-          matching: find.byKey(
-            const ValueKey('control-action-tool:select-invert'),
-          ),
-        );
-        expect(invertButton, findsOneWidget);
         await tester.tap(invertButton);
         await tester.pump();
         expect(session.actions, contains('tool:select/invert'));
@@ -320,50 +310,46 @@ void main() {
       await tester.tap(selectRailButton);
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'select');
-      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(
         find.byKey(const ValueKey('arrange-selection-toggle')),
         findsNothing,
       );
       expect(
-        find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
-        findsNothing,
+        find.byKey(const ValueKey('select-properties-panel')),
+        findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('control-choice-tool:select-shape')),
         findsNothing,
       );
       expect(
-        find.byKey(const ValueKey('control-choice-tool:select-mode')),
-        findsOneWidget,
-      );
-      expect(
         find.descendant(
-          of: find.byKey(const ValueKey('bottom-pill-select-clear')),
+          of: find.byKey(const ValueKey('select-properties-panel')),
           matching: find.byKey(
-            const ValueKey('control-action-tool:select-clearSelection'),
+            const ValueKey('control-choice-tool:select-mode'),
           ),
         ),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('select-shape-switch')), findsOneWidget);
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('bottom-pill-select-invert')),
-          matching: find.byKey(
-            const ValueKey('control-action-tool:select-invert'),
-          ),
-        ),
+        find.byKey(const ValueKey('select-shape-Rectangle')),
         findsOneWidget,
       );
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('bottom-pill-select')),
-          matching: find.byKey(
-            const ValueKey('control-action-tool:select-invert'),
-          ),
-        ),
-        findsNothing,
+        find.byKey(const ValueKey('select-shape-Couleur')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('control-action-tool:select-clearSelection')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('control-action-tool:select-invert')),
+        findsOneWidget,
       );
       expect(tester.takeException(), isNull);
     });
@@ -388,10 +374,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(session.activeToolId, 'select');
-      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('bottom-tool-pill-secondary-surface')),
-        findsNothing,
+        find.byKey(const ValueKey('select-properties-panel')),
+        findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('control-choice-tool:select-mode')),

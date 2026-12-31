@@ -178,7 +178,7 @@ void main() {
   );
 
   testWidgets(
-    'ajout d\'un calque Remplissage et édition via la pilule de sélection de calque',
+    'ajout d\'un calque Remplissage et édition via le panneau Propriétés de sélection de calque',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -208,12 +208,8 @@ void main() {
       );
 
       // Ajout via le bouton « Ajouter » de la barre d'action du panneau Calques.
-      if (find.byKey(const ValueKey('layers-bottom-body')).evaluate().isEmpty) {
-        await tester.tap(
-          find.byKey(const ValueKey('layers-bottom-tab-layers')),
-        );
-        await tester.pumpAndSettle();
-      }
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('layers-bottom-add')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('add-layer-type-fill')), findsOneWidget);
@@ -226,7 +222,12 @@ void main() {
       expect(fillLayer.fill!.colorArgb, 0xFF3B82F6);
       expect(session.selectedLayer!.id, fillLayer.id);
 
-      // Le bouton d'édition apparaît dans les actions de Sélection de calque.
+      // Le bouton d'édition apparaît dans le panneau Propriétés de
+      // Sélection de calque.
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await tester.pumpAndSettle();
       final editButton = find.byKey(const ValueKey('layer-select-edit-fill'));
       expect(editButton, findsOneWidget);
       await _tapVisible(tester, editButton);

@@ -58,7 +58,13 @@ void _expectLeftToolState(WidgetTester tester, MockSession session, String id) {
       findsNothing,
       reason: 'la Main ne montre ni pilule ni panneau',
     );
-  } else if (id == 'arrange' || id == 'crop') {
+  } else if (const {
+    'arrange',
+    'crop',
+    'layerSelect',
+    'select',
+    'warp',
+  }.contains(id)) {
     expect(
       find.byType(BottomToolPill),
       findsNothing,
@@ -69,7 +75,13 @@ void _expectLeftToolState(WidgetTester tester, MockSession session, String id) {
         ValueKey(
           id == 'arrange'
               ? 'arrange-properties-panel'
-              : 'crop-properties-panel',
+              : id == 'crop'
+              ? 'crop-properties-panel'
+              : id == 'layerSelect'
+              ? 'layer-select-properties-panel'
+              : id == 'select'
+              ? 'select-properties-panel'
+              : 'warp-properties-panel',
         ),
       ),
       findsOneWidget,
@@ -109,13 +121,16 @@ void main() {
         }
         _expectLeftToolState(tester, session, id);
 
-        // Quitter l'outil courant ramène le mode racine (Main) et réaffiche
-        // la barre d'outils. Disposition n'ayant plus de colonne d'options,
-        // un second appui sur son bouton actif le désélectionne.
-        if (id == 'arrange') {
-          await _tapKey(tester, 'rail-tool-arrange');
-        } else {
+        // Quitter l'outil courant ramène le mode racine (Main). Sans
+        // colonne d'options, un second appui sur l'outil actif le
+        // désélectionne ; sinon la croix des options est utilisée.
+        if (find
+            .byKey(const ValueKey('bottom-options-close-button'))
+            .evaluate()
+            .isNotEmpty) {
           await _closeOptions(tester);
+        } else {
+          await _tapKey(tester, 'rail-tool-$id');
         }
         expect(session.activeToolId, 'hand');
         _expectLeftToolState(tester, session, 'hand');
@@ -149,38 +164,20 @@ void main() {
     (tester) async {
       final session = await _pumpEditor(tester, const Size(1200, 900));
 
-      const cases = <(String, String)>[
-        ('select', 'control-choice-tool:select-mode'),
-      ];
-
-      String? previousKey;
-      for (final (id, key) in cases) {
-        await _closeOptions(tester);
-        await _tapKey(tester, 'rail-tool-$id');
-        _expectLeftToolState(tester, session, id);
-        expect(
-          find.byKey(ValueKey(key)),
-          findsOneWidget,
-          reason: 'contrôle spécifique attendu pour $id : $key',
-        );
-        if (previousKey != null && previousKey != key) {
-          expect(
-            find.byKey(ValueKey(previousKey)),
-            findsNothing,
-            reason:
-                'l\'ancien contrôle $previousKey ne doit pas rester pour $id',
-          );
-        }
-        expect(
-          find.byType(BottomToolPill),
-          findsOneWidget,
-          reason: 'pas de pilule résiduelle pour $id',
-        );
-        expect(find.byType(ToolSettingsPanel), findsNothing);
-        expect(find.byType(AdjustmentsPanel), findsNothing);
-        expect(tester.takeException(), isNull);
-        previousKey = key;
-      }
+      await _tapKey(tester, 'rail-tool-select');
+      _expectLeftToolState(tester, session, 'select');
+      expect(
+        find.byKey(const ValueKey('select-properties-panel')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('control-choice-tool:select-mode')),
+        findsOneWidget,
+      );
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(find.byType(AdjustmentsPanel), findsNothing);
+      expect(tester.takeException(), isNull);
 
       // Le Rognage n'a plus de pilule : ses options vivent dans Propriétés.
       await _closeOptions(tester);
@@ -353,10 +350,10 @@ void main() {
         expect(glass.tint!.a, lessThan(1));
       }
 
-      await verifyCloseButton('select');
+      await verifyCloseButton('photo');
       await _closeOptions(tester);
-      await verifyCloseButton('layerSelect');
-      expect(session.activeToolId, 'layerSelect');
+      await verifyCloseButton('photo');
+      expect(session.activeToolId, 'photo');
     },
   );
 }

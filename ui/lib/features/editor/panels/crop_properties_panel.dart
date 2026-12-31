@@ -12,6 +12,9 @@ const String _cropOwnerId = 'tool:crop';
 /// Vert du bouton de validation du rognage.
 const Color cropValidateButtonColor = Color(0xFF2ECC71);
 
+/// Rouge du bouton d'annulation du rognage.
+const Color cropCancelButtonColor = Color(0xFFE5484D);
+
 /// Panneau Propriétés de l'outil Rognage : carrousel des formats de
 /// proportions en haut et bouton vert de validation en dessous.
 class CropPropertiesPanel extends StatelessWidget {
@@ -19,10 +22,12 @@ class CropPropertiesPanel extends StatelessWidget {
     super.key,
     required this.session,
     required this.onValidate,
+    this.onCancel,
   });
 
   final PixelitySession session;
   final VoidCallback onValidate;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +39,9 @@ class CropPropertiesPanel extends StatelessWidget {
         final ratioValue = ratio == null
             ? ''
             : session.choiceValue(_cropOwnerId, ratio);
-        final validateLabel = AppStrings.of(context).t('cropValidate');
+        final strings = AppStrings.of(context);
+        final validateLabel = strings.t('cropValidate');
+        final cancelLabel = strings.t('cropCancel');
         final canValidate = session.canCropSelectedLayer;
         return SingleChildScrollView(
           key: const ValueKey('crop-properties-panel'),
@@ -81,35 +88,102 @@ class CropPropertiesPanel extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: 8),
-              SizedBox(
-                key: const ValueKey('crop-validate-pill'),
-                height: 40,
-                width: double.infinity,
-                child: FilledButton.icon(
-                  key: const ValueKey('crop-validate-button'),
-                  onPressed: canValidate ? onValidate : null,
-                  icon: const Icon(Icons.check, size: 18),
-                  label: Text(validateLabel),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: cropValidateButtonColor,
-                    foregroundColor: const Color(0xFF06281B),
-                    disabledBackgroundColor: Pal.surfaceHigh,
-                    disabledForegroundColor: Pal.textFaint,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    textStyle: const TextStyle(
-                      fontFamily: UiFont.family,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      key: const ValueKey('crop-cancel-pill'),
+                      height: 40,
+                      child: _CropActionButton(
+                        buttonKey: const ValueKey('crop-cancel-button'),
+                        label: cancelLabel,
+                        icon: Icons.close,
+                        backgroundColor: cropCancelButtonColor,
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: cropCancelButtonColor,
+                        disabledForegroundColor: Colors.white,
+                        onPressed: onCancel ?? () {},
+                      ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SizedBox(
+                      key: const ValueKey('crop-validate-pill'),
+                      height: 40,
+                      child: _CropActionButton(
+                        buttonKey: const ValueKey('crop-validate-button'),
+                        label: validateLabel,
+                        icon: Icons.check,
+                        backgroundColor: cropValidateButtonColor,
+                        foregroundColor: const Color(0xFF06281B),
+                        disabledBackgroundColor: Pal.surfaceHigh,
+                        disabledForegroundColor: Pal.textFaint,
+                        onPressed: canValidate ? onValidate : null,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _CropActionButton extends StatelessWidget {
+  const _CropActionButton({
+    required this.buttonKey,
+    required this.label,
+    required this.icon,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    required this.disabledBackgroundColor,
+    required this.disabledForegroundColor,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final String label;
+  final IconData icon;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Color disabledBackgroundColor;
+  final Color disabledForegroundColor;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton(
+      key: buttonKey,
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
+        disabledBackgroundColor: disabledBackgroundColor,
+        disabledForegroundColor: disabledForegroundColor,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        minimumSize: const Size(0, 40),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        textStyle: const TextStyle(
+          fontFamily: UiFont.family,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 16),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -23,8 +23,11 @@ import 'canvas_zoom.dart';
 import 'panels/arrange_properties_panel.dart';
 import 'panels/crop_properties_panel.dart';
 import 'panels/draw_properties_panel.dart';
+import 'panels/layer_select_properties_panel.dart';
+import 'panels/select_properties_panel.dart';
 import 'panels/pen_properties_panel.dart';
 import 'panels/text_properties_panel.dart';
+import 'panels/warp_properties_panel.dart';
 import 'export_sheet.dart';
 import 'editor_panel_window.dart';
 import 'layers_bottom_panel.dart';
@@ -320,10 +323,13 @@ class _EditorScreenState extends State<EditorScreen> {
 
   bool _toolHasBottomPill(String id) {
     if (id == 'hand' ||
+        id == catalog.layerSelectToolId ||
         id == 'arrange' ||
         id == 'crop' ||
         id == 'shape' ||
         id == 'pen' ||
+        id == 'select' ||
+        id == 'warp' ||
         id == 'draw' ||
         id == 'text') {
       return false;
@@ -334,6 +340,9 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// Outils dont les réglages sont exposés dans le panneau Propriétés.
   bool _toolHasProperties(String id) =>
+      id == catalog.layerSelectToolId ||
+      id == 'select' ||
+      id == 'warp' ||
       id == 'draw' ||
       id == 'arrange' ||
       id == 'crop' ||
@@ -609,12 +618,22 @@ class _EditorScreenState extends State<EditorScreen> {
           child: buildEditorPanelContent(_panel!, session, _closePanel),
         ),
       );
+    } else if (session.activeToolId == catalog.layerSelectToolId) {
+      propertiesContent = LayerSelectPropertiesPanel(session: session);
+    } else if (session.activeToolId == 'select') {
+      propertiesContent = SelectPropertiesPanel(session: session);
+    } else if (session.activeToolId == 'warp') {
+      propertiesContent = WarpPropertiesPanel(
+        session: session,
+        controller: _warpController,
+      );
     } else if (session.activeToolId == 'arrange') {
       propertiesContent = ArrangePropertiesPanel(session: session);
     } else if (session.activeToolId == 'crop') {
       propertiesContent = CropPropertiesPanel(
         session: session,
         onValidate: _requestCropValidation,
+        onCancel: () => _onToolSelected('hand'),
       );
     } else if (session.activeToolId == 'draw') {
       propertiesContent = DrawPropertiesPanel(session: session, zoom: _zoom);

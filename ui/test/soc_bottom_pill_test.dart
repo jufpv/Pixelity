@@ -352,13 +352,13 @@ void main() {
         expect(built, isNull);
         expect(find.byType(BottomToolPill), findsNothing);
 
-        // Outil migré avec options (Sélection) : pilule et contrôles.
-        session.selectTool('select');
-        await buildFor(const {'select'});
+        // Outil migré avec options (Photo) : pilule et contrôles.
+        session.selectTool('photo');
+        await buildFor(const {'photo'});
         expect(built, isA<BottomToolPill>());
         expect(find.byType(BottomToolPill), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('control-choice-tool:select-mode')),
+          find.byKey(const ValueKey('bottom-pill-photo-effects')),
           findsOneWidget,
         );
 
@@ -378,13 +378,7 @@ void main() {
       final session = MockSession();
       addTearDown(session.dispose);
 
-      for (final id in const [
-        'select',
-        'fill',
-        'detailBrush',
-        'patch',
-        'layerSelect',
-      ]) {
+      for (final id in const ['fill', 'detailBrush', 'patch']) {
         session.selectTool(id);
         await tester.pumpWidget(
           MaterialApp(
@@ -433,12 +427,20 @@ void main() {
   );
 
   testWidgets(
-    'Texte, Dessin, Plume et Rognage n’ont plus de pilule du bas : leurs propriétés vivent dans Propriétés',
+    'Texte, Dessin, Plume, Rognage, Sélection de calque, Sélection et Déformation n’ont plus de pilule du bas : leurs propriétés vivent dans Propriétés',
     (tester) async {
       _useSurface(tester, const Size(1200, 900));
       final session = MockSession();
       addTearDown(session.dispose);
-      for (final id in const ['text', 'draw', 'pen', 'crop']) {
+      for (final id in const [
+        'text',
+        'draw',
+        'pen',
+        'crop',
+        'layerSelect',
+        'select',
+        'warp',
+      ]) {
         session.selectTool(id);
         await tester.pumpWidget(
           MaterialApp(

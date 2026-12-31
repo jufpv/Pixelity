@@ -5,11 +5,9 @@ import '../../core/pill.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
-import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'bottom_option_controls.dart';
 import 'bottom_pill_layout.dart';
-import 'panels/fill_layer_editor.dart';
 import 'tool_choice_switch.dart';
 
 Map<String, Widget Function(Color)> _blenderSelectModeIconBuilders() => {
@@ -171,146 +169,6 @@ class BottomSelectInvertControls extends StatelessWidget {
       controlId: 'invert',
       fallbackIcon: Icons.swap_horiz,
       fallbackLabel: 'Inverser la sélection',
-    );
-  }
-}
-
-/// Contrôles de l'outil Sélection de calque dans la pilule du bas : mode de
-/// sélection (select_set, select_extend, select_subtract) en boutons standard
-/// de pilule.
-class BottomLayerSelectControls extends StatelessWidget {
-  const BottomLayerSelectControls({super.key, required this.session});
-
-  final PixelitySession session;
-
-  @override
-  Widget build(BuildContext context) {
-    final mode = controlById(
-      toolById(layerSelectToolId)?.options ?? session.activeTool.options,
-      'mode',
-    );
-    if (mode == null) return const SizedBox.shrink();
-    return BottomOptionChoiceButtons(
-      session: session,
-      ownerId: 'tool:$layerSelectToolId',
-      control: mode,
-      icons: const {},
-      iconBuilders: _blenderSelectModeIconBuilders(),
-    );
-  }
-}
-
-/// Action d'édition d'un calque de remplissage dans la pilule du bas.
-///
-/// Les actions Masquer / Grouper / Dupliquer / Supprimer, les opérations
-/// booléennes et les conversions (contour, tramage) vivent désormais dans le
-/// menu d'actions de chaque ligne de calque.
-class BottomLayerSelectActions extends StatelessWidget {
-  const BottomLayerSelectActions({super.key, required this.session});
-
-  final PixelitySession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        final selected = session.selectedLayer;
-        if (selected == null || selected.kind != LayerKind.fill) {
-          return const SizedBox.shrink();
-        }
-        return BottomPillLayout(
-          children: [
-            SizedBox(
-              width: PillButton.width,
-              child: PillButton(
-                key: const ValueKey('layer-select-edit-fill'),
-                icon: Icons.format_color_fill_outlined,
-                tooltip: 'Modifier le remplissage',
-                active: false,
-                onTap: () => showFillLayerEditorDialog(context, session),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// Actions de conversion de l'outil Sélection de calque, dans la dernière
-/// pilule : « Convertir en contour » (calques texte uniquement) puis
-/// « Tramer » (tout calque non Pixel vers Pixel).
-class BottomLayerSelectConvertControls extends StatelessWidget {
-  const BottomLayerSelectConvertControls({super.key, required this.session});
-
-  final PixelitySession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: session,
-      builder: (context, _) {
-        final selectedIds = session.selectedLayerIds;
-        final selected = [
-          for (final layer in session.layers)
-            if (selectedIds.contains(layer.id)) layer,
-        ];
-        final textLayers = [
-          for (final layer in selected)
-            if (layer.kind == LayerKind.text) layer,
-        ];
-        final canConvertOutline =
-            selected.isNotEmpty && textLayers.length == selected.length;
-        final tramerIds = [
-          for (final layer in selected)
-            if (layer.kind != LayerKind.raster) layer.id,
-        ];
-        return BottomPillLayout(
-          children: [
-            SizedBox(
-              width: PillButton.width,
-              child: PillButton(
-                key: const ValueKey('text-convert-outline'),
-                icon: Icons.gesture,
-                tooltip: 'Convertir en contour',
-                active: false,
-                onTap: canConvertOutline
-                    ? () {
-                        for (final layer in textLayers) {
-                          session.convertTextToVector(layer.id);
-                        }
-                        showToast(
-                          context,
-                          'Texte converti en contour vectoriel',
-                        );
-                      }
-                    : null,
-              ),
-            ),
-            SizedBox(
-              width: PillButton.width,
-              child: PillButton(
-                key: const ValueKey('layer-tramer'),
-                icon: Icons.grid_on,
-                tooltip: 'Tramer',
-                active: false,
-                onTap: tramerIds.isEmpty
-                    ? null
-                    : () {
-                        session.tramerLayers(tramerIds);
-                        showToast(
-                          context,
-                          tramerIds.length == 1
-                              ? 'Calque tramé en pixels'
-                              : 'Calques tramés en pixels',
-                        );
-                      },
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 }

@@ -289,8 +289,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(session.activeToolId, 'layerSelect');
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+      expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('bottom-pill-layer-select')),
+        find.byKey(const ValueKey('layer-select-properties-panel')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('layer-select-options-carousel')),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
@@ -400,11 +407,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-tool-layerSelect')));
       await tester.pumpAndSettle();
 
+      expect(find.byType(BottomToolPill), findsNothing);
       expect(
-        find.byKey(const ValueKey('bottom-pill-layer-select')),
+        find.byKey(const ValueKey('layer-select-properties-panel')),
         findsOneWidget,
       );
       for (final key in const [
+        'bottom-pill-layer-select',
         'bottom-pill-layer-select-actions',
         'bottom-pill-layer-actions',
         'bottom-pill-booleans',
@@ -422,7 +431,7 @@ void main() {
       ]) {
         expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
       }
-      expect(find.byType(BottomPill), findsOneWidget);
+      expect(find.byType(BottomPill), findsNothing);
       expect(find.byTooltip('Masquer'), findsNothing);
       expect(find.byTooltip('Grouper'), findsNothing);
       expect(find.byTooltip('Dupliquer'), findsNothing);

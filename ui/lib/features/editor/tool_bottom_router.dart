@@ -1,17 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart' as catalog;
-import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'bottom_paint_controls.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_photo_controls.dart';
 import 'bottom_retouch_controls.dart';
-import 'bottom_select_controls.dart';
 import 'bottom_tool_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'bottom_wand_controls.dart';
-import 'bottom_warp_controls.dart';
 import 'canvas_zoom.dart';
 import 'warp_tool_controller.dart';
 
@@ -74,21 +71,9 @@ Widget? buildBottomToolPill(
       BottomToolPill(pills: pills, axis: axis, header: header);
 
   if (tool.id == catalog.layerSelectToolId) {
-    final fillSelected = session.selectedLayer?.kind == LayerKind.fill;
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-layer-select'),
-        child: BottomLayerSelectControls(session: session),
-      ),
-      if (fillSelected)
-        BottomPill(
-          key: const ValueKey('bottom-pill-layer-select-actions'),
-          child: KeyedSubtree(
-            key: const ValueKey('bottom-pill-layer-actions'),
-            child: BottomLayerSelectActions(session: session),
-          ),
-        ),
-    ]);
+    // Les modes et l'action d'édition d'un calque de remplissage vivent dans
+    // le panneau Propriétés : aucune pilule d'options à gauche.
+    return null;
   }
   if (tool.options.isEmpty) return null;
 
@@ -151,24 +136,9 @@ Widget? buildBottomToolPill(
     ]);
   }
   if (tool.id == 'select') {
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-select-clear'),
-        child: BottomSelectClearSelectionControls(session: session),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-select-shape'),
-        child: BottomSelectShapeSwitch(session: session),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-select'),
-        child: BottomSelectControls(session: session),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-select-invert'),
-        child: BottomSelectInvertControls(session: session),
-      ),
-    ]);
+    // Les options de Sélection de pixels vivent dans le panneau Propriétés :
+    // aucune pilule d'options à gauche.
+    return null;
   }
   if (tool.id == 'wand') {
     return zone([
@@ -219,19 +189,9 @@ Widget? buildBottomToolPill(
     ]);
   }
   if (tool.id == 'warp') {
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-warp-actions'),
-        child: BottomWarpActionsControls(
-          session: session,
-          controller: warpController,
-        ),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-warp'),
-        child: BottomWarpOptionsControls(session: session),
-      ),
-    ]);
+    // Les options de Déformation vivent dans le panneau Propriétés : aucune
+    // pilule d'options à gauche.
+    return null;
   }
   if (tool.id == 'text') {
     // Les propriétés Texte vivent dans le panneau Propriétés ; aucune pilule

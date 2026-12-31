@@ -199,11 +199,35 @@ void main() {
           lessThan(tester.getCenter(libreIcon).dx),
         );
 
-        // Bouton vert de validation sous le carrousel.
+        // Bouton rouge d'annulation à gauche du bouton vert de validation.
+        final cancelButton = find.byKey(const ValueKey('crop-cancel-button'));
         final validateButton = find.byKey(
           const ValueKey('crop-validate-button'),
         );
+        expect(cancelButton, findsOneWidget);
         expect(validateButton, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('crop-cancel-pill')),
+            matching: cancelButton,
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.getCenter(cancelButton).dx,
+          lessThan(tester.getCenter(validateButton).dx),
+        );
+        expect(find.text('Annuler le rognage'), findsOneWidget);
+        expect(
+          find.descendant(of: cancelButton, matching: find.byIcon(Icons.close)),
+          findsOneWidget,
+        );
+        final cancelFilled = tester.widget<FilledButton>(cancelButton);
+        expect(cancelFilled.onPressed, isNotNull);
+        expect(
+          cancelFilled.style?.backgroundColor?.resolve(const {}),
+          cropCancelButtonColor,
+        );
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('crop-validate-pill')),
@@ -361,6 +385,35 @@ void main() {
       expect(session.activeToolId, 'hand');
       expect(find.byType(BottomToolPill), findsNothing);
       expect(find.byKey(const ValueKey('crop-properties-panel')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('le bouton rouge annuler quitte le rognage sans appliquer', (
+      tester,
+    ) async {
+      _useSurface(tester, const Size(1200, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+      final historyBefore = session.history.length;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _tapKey(tester, const ValueKey('rail-tool-crop'));
+      expect(session.activeToolId, 'crop');
+      await _tapKey(tester, const ValueKey('crop-cancel-button'));
+      await tester.pumpAndSettle();
+      expect(session.activeToolId, 'hand');
+      expect(session.history.length, historyBefore);
+      expect(find.byKey(const ValueKey('crop-properties-panel')), findsNothing);
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byKey(const ValueKey('rail-tool-crop')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

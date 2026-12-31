@@ -458,7 +458,7 @@ void main() {
       final session = MockSession();
       addTearDown(session.dispose);
       session.selectLayer('l-bg');
-      session.selectTool('select');
+      session.selectTool('hand');
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(),
