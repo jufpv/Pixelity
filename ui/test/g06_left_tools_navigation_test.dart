@@ -318,8 +318,6 @@ void main() {
         expect(glass.tint!.a, lessThan(1));
       }
 
-      await verifyCloseButton('draw');
-      await _closeOptions(tester);
       await verifyCloseButton('pen');
       await _closeOptions(tester);
       await verifyCloseButton('layerSelect');

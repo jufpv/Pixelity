@@ -42,18 +42,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      // Le switch est seul dans sa pilule ; l'Estompe n'a aucune option propre.
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byType(BottomPill), findsNothing);
+      expect(find.byKey(const ValueKey('bottom-pill-draw-mode')), findsNothing);
       expect(
-        find.byKey(const ValueKey('bottom-pill-draw-mode')),
+        find.byKey(const ValueKey('draw-properties-panel')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('bottom-pill-draw-options')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('draw-mode-carousel')), findsOneWidget);
 
       final tool = catalog.toolById('draw')!;
       final sizeSpec = tool.options.firstWhere((o) => o.id == 'size');

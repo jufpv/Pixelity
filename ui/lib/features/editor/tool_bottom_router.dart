@@ -4,7 +4,6 @@ import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 import 'bottom_arrange_controls.dart';
-import 'bottom_brush_controls.dart';
 import 'bottom_crop_controls.dart';
 import 'bottom_nodes_controls.dart';
 import 'bottom_paint_controls.dart';
@@ -220,16 +219,8 @@ Widget? buildBottomToolPill(
     ]);
   }
   if (tool.id == 'draw') {
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-draw-eraser'),
-        child: BottomDrawEraserButton(session: session),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-draw-mode'),
-        child: BottomDrawModeSwitch(session: session),
-      ),
-    ]);
+    // Les modes et réglages Dessin vivent dans le panneau Propriétés.
+    return null;
   }
   if (tool.id == 'detailBrush') {
     return zone([

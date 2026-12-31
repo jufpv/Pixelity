@@ -379,7 +379,6 @@ void main() {
         'arrange',
         'select',
         'pen',
-        'draw',
         'fill',
         'detailBrush',
         'patch',
@@ -433,25 +432,27 @@ void main() {
   );
 
   testWidgets(
-    'l’outil Texte n’a plus de pilule du bas : ses propriétés vivent dans Propriétés',
+    'Texte et Dessin n’ont plus de pilule du bas : leurs propriétés vivent dans Propriétés',
     (tester) async {
       _useSurface(tester, const Size(1200, 900));
       final session = MockSession();
       addTearDown(session.dispose);
-      session.selectTool('text');
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: Builder(
-            builder: (context) {
-              final pill = buildBottomToolPill(context, session);
-              return Scaffold(body: pill ?? const SizedBox.shrink());
-            },
+      for (final id in const ['text', 'draw']) {
+        session.selectTool(id);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(),
+            home: Builder(
+              builder: (context) {
+                final pill = buildBottomToolPill(context, session);
+                return Scaffold(body: pill ?? const SizedBox.shrink());
+              },
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomToolPill), findsNothing);
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(BottomToolPill), findsNothing, reason: id);
+      }
     },
   );
 

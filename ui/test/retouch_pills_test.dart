@@ -64,18 +64,12 @@ void main() {
     await _selectDrawMode(tester, 'Saturer');
 
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byType(BottomPill), findsNWidgets(2));
+    expect(find.byType(BottomToolPill), findsNothing);
+    expect(find.byType(BottomPill), findsNothing);
     expect(find.byKey(const ValueKey('bottom-pill-detailBrush')), findsNothing);
-    expect(find.byKey(const ValueKey('bottom-pill-draw-mode')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-pill-draw-mode')), findsNothing);
     expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
-    expect(
-      find.descendant(
-        of: find.byType(BottomToolPill),
-        matching: find.byType(Text),
-      ),
-      findsNothing,
-    );
+    expect(find.byKey(const ValueKey('draw-mode-carousel')), findsOneWidget);
 
     final tool = catalog.toolById('draw')!;
     final modeSpec = tool.options.firstWhere((option) => option.id == 'mode');
@@ -142,8 +136,8 @@ void main() {
 
         expect(session.choiceValue('tool:draw', modeSpec), mode);
         expect(find.byType(ToolSettingsPanel), findsNothing);
-        expect(find.byType(BottomToolPill), findsOneWidget);
-        expect(find.byType(BottomPill), findsNWidgets(2));
+        expect(find.byType(BottomToolPill), findsNothing);
+        expect(find.byType(BottomPill), findsNothing);
         expect(find.byKey(const ValueKey('bottom-pill-patch')), findsNothing);
         expect(
           find.byKey(const ValueKey('bottom-pill-patch-options')),

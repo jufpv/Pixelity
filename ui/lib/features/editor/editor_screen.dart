@@ -319,7 +319,7 @@ class _EditorScreenState extends State<EditorScreen> {
       catalog.toolById(id)?.options.isNotEmpty ?? false;
 
   bool _toolHasBottomPill(String id) {
-    if (id == 'hand' || id == 'text') return false;
+    if (id == 'hand' || id == 'draw' || id == 'text') return false;
     return usesBottomToolPill(id, migrated: widget.migratedBottomPillTools) &&
         _toolHasOptions(id);
   }

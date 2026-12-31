@@ -58,6 +58,7 @@ void main() {
 
       final slider = find.byType(ElasticSlider);
       expect(slider, findsOneWidget);
+      expect(tester.widget<ElasticSlider>(slider).max, 500);
       expect(
         find.byKey(const ValueKey('pen-stroke-width-preview')),
         findsNothing,
@@ -81,7 +82,7 @@ void main() {
       final travel = tester.getSize(slider).width - 16;
       final center = tester.getCenter(slider);
       final gesture = await tester.startGesture(center);
-      await gesture.moveBy(Offset(travel * 0.1, 0));
+      await gesture.moveBy(Offset(travel * (10 / 500), 0));
       await tester.pump();
 
       expect(
@@ -135,7 +136,7 @@ void main() {
       final shapeGesture = await tester.startGesture(
         tester.getCenter(shapeSlider),
       );
-      await shapeGesture.moveBy(Offset(shapeTravel * 0.1, 0));
+      await shapeGesture.moveBy(Offset(shapeTravel * (4 / 500), 0));
       await tester.pump();
       expect(
         session.numberValue('tool:shape', strokeWidthSpec),

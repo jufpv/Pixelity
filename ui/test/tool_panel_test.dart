@@ -579,14 +579,15 @@ void main() {
     expect(find.byKey(const ValueKey('rail-pill-colors')), findsNothing);
     // Le bouton « Réglages de l'outil » du rail a disparu.
     expect(find.byKey(const ValueKey('rail-panel-Outils')), findsNothing);
-    // Cliquer le pinceau (outil actif) affiche ses options à la place des
-    // outils.
+    // Cliquer le pinceau ouvre ses propriétés dans le panneau Propriétés ;
+    // le rail d'outils reste visible.
     await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
     await tester.pumpAndSettle();
-    expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byKey(const ValueKey('bottom-pill-draw-mode')), findsOneWidget);
+    expect(find.byType(BottomToolPill), findsNothing);
+    expect(find.byKey(const ValueKey('bottom-pill-draw-mode')), findsNothing);
     expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byKey(const ValueKey('draw-properties-panel')), findsOneWidget);
 
     // L'outil Pipette a été retiré du rail.
     expect(find.byKey(const ValueKey('rail-tool-eyedropper')), findsNothing);
@@ -596,8 +597,6 @@ void main() {
 
     // Chaque outil porte sa propre couleur : le sélecteur est ouvert depuis
     // le contrôle de l'outil, pas depuis un panneau global.
-    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
-    await tester.pumpAndSettle();
     session.selectLayer('l-title');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
@@ -1275,24 +1274,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(2));
-      expect(
-        find.byKey(const ValueKey('bottom-pill-draw-eraser')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('bottom-pill-draw-mode')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byType(BottomToolPill),
-          matching: find.byType(Text),
-        ),
-        findsNothing,
-      );
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byType(BottomPill), findsNothing);
+      final properties = find.byKey(const ValueKey('draw-properties-panel'));
+      expect(properties, findsOneWidget);
+      final carousel = find.byKey(const ValueKey('draw-mode-carousel'));
+      expect(carousel, findsOneWidget);
 
       final brushTool = catalog.tools.firstWhere((tool) => tool.id == 'draw');
       double value(String id) => session
@@ -1314,35 +1301,13 @@ void main() {
         'Clonage',
         'Réparation',
         'Remplissage',
+        'Gomme',
       ]) {
-        expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);
+        final option = find.byKey(ValueKey('draw-mode-$mode'));
+        expect(option, findsOneWidget);
+        expect(find.descendant(of: carousel, matching: option), findsOneWidget);
+        expect(tester.getSize(option), const Size(40, 40));
       }
-      final eraserPill = find.byKey(const ValueKey('bottom-pill-draw-eraser'));
-      final modePill = find.byKey(const ValueKey('bottom-pill-draw-mode'));
-      final eraserOption = find.byKey(const ValueKey('draw-mode-Gomme'));
-      expect(eraserOption, findsOneWidget);
-      expect(
-        find.descendant(of: eraserPill, matching: eraserOption),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: modePill, matching: eraserOption),
-        findsNothing,
-      );
-      expect(
-        tester.getRect(eraserPill).top,
-        lessThan(tester.getRect(modePill).top),
-      );
-
-      // Les réglages sont dans le panneau Propriétés, plus dans une pilule.
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('layers-bottom-tab-properties')),
-      );
-      await tester.pumpAndSettle();
-      final properties = find.byKey(const ValueKey('draw-properties-panel'));
-      expect(properties, findsOneWidget);
       final selector = find.byKey(const ValueKey('brush-type-selector'));
       final sizeRow = find.byKey(
         const ValueKey('control-slider-tool:draw-size'),
@@ -1470,10 +1435,6 @@ void main() {
       expect(find.text('Règles'), findsOneWidget);
       expect(find.text('Grille'), findsOneWidget);
 
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
-      await tester.pumpAndSettle();
       session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
@@ -1663,10 +1624,6 @@ void main() {
         find.byKey(const ValueKey('layers-bottom-body-collapsed')),
         findsOneWidget,
       );
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
-      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
       await tester.pumpAndSettle();
       expect(
@@ -1674,11 +1631,9 @@ void main() {
         findsOneWidget,
       );
 
-      // Sans propriétés disponibles, le panneau revient automatiquement sur
-      // Calques ; cliquer Disposition bascule ensuite sur Propriétés.
-      await tester.tap(
-        find.byKey(const ValueKey('bottom-options-close-button')),
-      );
+      // Si le panneau affiche Calques, cliquer Disposition bascule sur
+      // Propriétés et ouvre le panneau de Disposition.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsOneWidget);
       final arrangeButton = find.byKey(const ValueKey('rail-tool-arrange'));
@@ -2800,7 +2755,7 @@ void main() {
       expect(slider, findsOneWidget);
       expect(find.byType(PillSlider), findsNothing);
       final travel = tester.getSize(slider).width - 16;
-      await tester.drag(slider, Offset(travel * (8 / 100), 0));
+      await tester.drag(slider, Offset(travel * (8 / 500), 0));
       await tester.pumpAndSettle();
       final strokeValue = session.layers
           .firstWhere((l) => l.id == layerId)
@@ -2861,9 +2816,10 @@ void main() {
         matching: find.byType(ElasticSlider),
       );
       expect(penSlider, findsOneWidget);
+      expect(tester.widget<ElasticSlider>(penSlider).max, 500);
       expect(find.byType(PillSlider), findsNothing);
       final penTravel = tester.getSize(penSlider).width - 16;
-      await tester.drag(penSlider, Offset(penTravel * (12 / 100), 0));
+      await tester.drag(penSlider, Offset(penTravel * (12 / 500), 0));
       await tester.pumpAndSettle();
       expect(
         session.numberValue('tool:pen', penStrokeWidth),
@@ -2891,8 +2847,9 @@ void main() {
         matching: find.byType(ElasticSlider),
       );
       expect(shapeSlider, findsOneWidget);
+      expect(tester.widget<ElasticSlider>(shapeSlider).max, 500);
       final shapeTravel = tester.getSize(shapeSlider).width - 16;
-      await tester.drag(shapeSlider, Offset(shapeTravel * (6 / 40), 0));
+      await tester.drag(shapeSlider, Offset(shapeTravel * (6 / 500), 0));
       await tester.pumpAndSettle();
       expect(
         session.numberValue('tool:shape', penStrokeWidth),

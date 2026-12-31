@@ -723,7 +723,7 @@ const List<ToolSpec> tools = [
         kind: ControlKind.slider,
         icon: Icons.line_weight,
         min: 0,
-        max: 100,
+        max: 500,
         defaultValue: 0,
         step: 1,
         unit: 'px',

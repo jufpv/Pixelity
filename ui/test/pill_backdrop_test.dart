@@ -203,29 +203,14 @@ void main() {
         }
       }
 
-      // Pilule des modes de dessin elle-même : teinte grise translucide issue
-      // du panneau Couleurs, flou conservé dans le groupe partagé.
-      final bottomPill = find.byKey(const ValueKey('bottom-pill-draw-mode'));
-      expectSameBackdrop(bottomPill);
-      final bottomGlass = tester.widget<GlassPanel>(
-        find.descendant(of: bottomPill, matching: find.byType(GlassPanel)),
-      );
-      expect(bottomGlass.tint, Pal.pillTint);
-      expect(bottomGlass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
-      expect(bottomGlass.tint!.a, lessThan(1));
-      expect(bottomGlass.blur, Pal.pillBlur);
-
-      // Les réglages de dessin vivent dans le panneau Propriétés.
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('layers-bottom-tab-properties')),
-      );
-      await tester.pumpAndSettle();
+      // Les modes et réglages de dessin vivent dans le panneau Propriétés ;
+      // le carrousel de modes n'est pas une pilule du bas.
+      expect(find.byKey(const ValueKey('bottom-pill-draw-mode')), findsNothing);
       expect(
         find.byKey(const ValueKey('draw-properties-panel')),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('draw-mode-carousel')), findsOneWidget);
 
       // Panneau Type de pinceau : même fenêtre flottante opaque que le
       // sélecteur de couleur, sans flou partagé ni GlassPanel.
@@ -258,11 +243,11 @@ void main() {
         findsOneWidget,
       );
 
-      // Mode Gomme (outil Dessin fusionné) : la pilule des modes reste dans
-      // le groupe de flou partagé.
+      // Mode Gomme (outil Dessin fusionné) : le carrousel reste dans le
+      // panneau Propriétés.
       session.setChoice('tool:draw', 'mode', 'Gomme');
       await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-draw-mode')));
+      expect(find.byKey(const ValueKey('draw-mode-carousel')), findsOneWidget);
 
       // Plume/Formes : les options de style sont dans le panneau Propriétés,
       // en curseurs en ligne, et les pilules restantes partagent le flou.
@@ -285,7 +270,15 @@ void main() {
         findsOneWidget,
       );
       expect(find.byType(PillSlider), findsNothing);
-      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-pen-mode')));
+      final penPill = find.byKey(const ValueKey('bottom-pill-pen-mode'));
+      expectSameBackdrop(penPill);
+      final penGlass = tester.widget<GlassPanel>(
+        find.descendant(of: penPill, matching: find.byType(GlassPanel)),
+      );
+      expect(penGlass.tint, Pal.pillTint);
+      expect(penGlass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
+      expect(penGlass.tint!.a, lessThan(1));
+      expect(penGlass.blur, Pal.pillBlur);
 
       penShapeMode.value = false;
       session.selectTool('pen');

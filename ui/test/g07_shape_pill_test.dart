@@ -209,6 +209,7 @@ void main() {
       expect(strokeOption, findsOneWidget);
       expect(widthIcon, findsOneWidget);
       expect(widthSlider, findsOneWidget);
+      expect(tester.widget<ElasticSlider>(widthSlider).max, 500);
       // L'aperçu n'est pas affiché par défaut : il apparaît en superposition
       // uniquement pendant le réglage.
       expect(
@@ -249,7 +250,7 @@ void main() {
           .options
           .firstWhere((o) => o.id == 'strokeWidth');
       final widthTravel = tester.getSize(widthSlider).width - 16;
-      await tester.drag(widthSlider, Offset(widthTravel * (4 / 40), 0));
+      await tester.drag(widthSlider, Offset(widthTravel * (4 / 500), 0));
       await tester.pumpAndSettle();
       expect(
         session.numberValue('tool:shape', strokeWidthSpec),
@@ -469,7 +470,7 @@ void main() {
       expect(slider, findsOneWidget);
       expect(find.byType(PillSlider), findsNothing);
       final travel = tester.getSize(slider).width - 16;
-      await tester.drag(slider, Offset(travel * (8 / 40), 0));
+      await tester.drag(slider, Offset(travel * (8 / 500), 0));
       await tester.pumpAndSettle();
       expect(
         session.numberValue(

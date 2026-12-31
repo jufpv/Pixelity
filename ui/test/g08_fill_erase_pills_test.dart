@@ -60,29 +60,23 @@ void main() {
     'Remplissage est au-dessus de Gomme et réutilise couleur et opacité de Dessin',
     (tester) async {
       final session = await _pumpTool(tester, 'draw');
-      await tester.tap(find.byKey(const ValueKey('draw-mode-Remplissage')));
+      final remplissage = find.byKey(const ValueKey('draw-mode-Remplissage'));
+      await tester.ensureVisible(remplissage);
+      await tester.pumpAndSettle();
+      await tester.tap(remplissage);
       await tester.pumpAndSettle();
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(2));
-      expect(
-        find.byKey(const ValueKey('bottom-pill-draw-eraser')),
-        findsOneWidget,
-      );
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byType(BottomPill), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-fill')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('bottom-pill-draw-mode')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('bottom-pill-draw-mode')), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
       expect(
-        find.descendant(
-          of: find.byType(BottomToolPill),
-          matching: find.byType(Text),
-        ),
-        findsNothing,
+        find.byKey(const ValueKey('draw-properties-panel')),
+        findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('draw-mode-carousel')), findsOneWidget);
 
       final draw = catalog.toolById('draw')!;
       final modeSpec = draw.options.firstWhere((o) => o.id == 'mode');
@@ -171,32 +165,43 @@ void main() {
       final session = await _pumpTool(tester, 'draw');
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsNWidgets(2));
-      final eraserPill = find.byKey(const ValueKey('bottom-pill-draw-eraser'));
-      final modePill = find.byKey(const ValueKey('bottom-pill-draw-mode'));
-      expect(eraserPill, findsOneWidget);
-      expect(modePill, findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byType(BottomPill), findsNothing);
+      final properties = find.byKey(const ValueKey('draw-properties-panel'));
+      expect(properties, findsOneWidget);
+      final carousel = find.byKey(const ValueKey('draw-mode-carousel'));
+      expect(carousel, findsOneWidget);
+      final carouselScroll = find.descendant(
+        of: carousel,
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(carouselScroll, findsOneWidget);
+      expect(
+        tester.widget<SingleChildScrollView>(carouselScroll).scrollDirection,
+        Axis.horizontal,
+      );
+      expect(
+        tester
+            .state<ScrollableState>(
+              find.descendant(of: carousel, matching: find.byType(Scrollable)),
+            )
+            .position
+            .maxScrollExtent,
+        greaterThan(0),
+      );
       expect(
         find.descendant(
-          of: find.byType(BottomToolPill),
-          matching: find.byType(Text),
+          of: properties,
+          matching: find.byKey(const ValueKey('draw-mode-switch')),
         ),
-        findsNothing,
-      );
-
-      final tool = catalog.toolById('draw')!;
-      final modeSpec = tool.options.firstWhere((o) => o.id == 'mode');
-      expect(session.choiceValue('tool:draw', modeSpec), 'Peinture');
-
-      final switchFinder = find.byKey(const ValueKey('draw-mode-switch'));
-      expect(
-        find.descendant(of: modePill, matching: switchFinder),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('draw-more-button')), findsNothing);
       expect(find.byKey(const ValueKey('draw-more-window')), findsNothing);
+
+      final tool = catalog.toolById('draw')!;
+      final modeSpec = tool.options.firstWhere((o) => o.id == 'mode');
+      expect(session.choiceValue('tool:draw', modeSpec), 'Peinture');
 
       const allModes = [
         'Peinture',
@@ -208,48 +213,37 @@ void main() {
         'Clonage',
         'Réparation',
         'Remplissage',
+        'Gomme',
       ];
       final modeTops = <double>[];
+      final modeLefts = <double>[];
       for (final mode in allModes) {
         final option = find.byKey(ValueKey('draw-mode-$mode'));
         expect(option, findsOneWidget, reason: mode);
         expect(
-          find.descendant(of: modePill, matching: option),
+          find.descendant(of: carousel, matching: option),
           findsOneWidget,
-          reason: '$mode dans la pilule',
+          reason: '$mode dans le carrousel',
         );
         expect(tester.getSize(option), const Size(40, 40), reason: mode);
         modeTops.add(tester.getTopLeft(option).dy);
+        modeLefts.add(tester.getTopLeft(option).dx);
       }
-      for (var i = 1; i < modeTops.length; i++) {
+      for (var i = 1; i < modeLefts.length; i++) {
         expect(
-          modeTops[i - 1],
-          lessThan(modeTops[i]),
-          reason: 'ordre des modes',
+          modeLefts[i - 1],
+          lessThan(modeLefts[i]),
+          reason: 'ordre horizontal des modes',
         );
+        expect(modeTops[i], closeTo(modeTops.first, 0.5));
       }
-      // La Gomme vit dans sa propre pilule, au-dessus de celle des modes.
       final eraserOption = find.byKey(const ValueKey('draw-mode-Gomme'));
-      expect(eraserOption, findsOneWidget);
-      expect(
-        find.descendant(of: eraserPill, matching: eraserOption),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: modePill, matching: eraserOption),
-        findsNothing,
-      );
-      expect(tester.getSize(eraserOption), const Size(40, 40));
       expect(
         find.descendant(
           of: eraserOption,
           matching: find.byKey(const ValueKey('draw-mode-eraser-icon')),
         ),
         findsOneWidget,
-      );
-      expect(
-        tester.getRect(eraserPill).top,
-        lessThan(tester.getRect(modePill).top),
       );
       for (final (mode, icon) in const [
         ('Peinture', Icons.brush),
@@ -270,10 +264,6 @@ void main() {
           reason: mode,
         );
       }
-
-      // Les réglages sont dans le panneau Propriétés, pas dans une pilule.
-      final properties = find.byKey(const ValueKey('draw-properties-panel'));
-      expect(properties, findsOneWidget);
       final ordered = [
         find.byKey(const ValueKey('brush-type-selector')),
         find.byKey(const ValueKey('control-color-tool:draw-color')),
@@ -327,7 +317,7 @@ void main() {
       // Bascule Gomme puis Estompe : mêmes réglages communs.
       await _selectDrawMode(tester, 'Gomme');
       expect(session.choiceValue('tool:draw', modeSpec), 'Gomme');
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byType(BottomPill), findsNothing);
       expect(
         tester.widget<PillButton>(eraserOption).active,
         isTrue,
@@ -341,7 +331,7 @@ void main() {
 
       await _selectDrawMode(tester, 'Estompe');
       expect(session.choiceValue('tool:draw', modeSpec), 'Estompe');
-      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(find.byType(BottomPill), findsNothing);
       expect(tester.widget<PillButton>(eraserOption).active, isFalse);
       for (final hidden in hiddenKeys) {
         expect(find.byKey(ValueKey(hidden)), findsNothing, reason: hidden);
@@ -375,7 +365,7 @@ void main() {
       ]) {
         await _selectDrawMode(tester, mode);
         expect(session.choiceValue('tool:draw', modeSpec), mode);
-        expect(find.byType(BottomPill), findsNWidgets(2));
+        expect(find.byType(BottomPill), findsNothing);
         expect(
           find.byKey(const ValueKey('bottom-pill-draw-options')),
           findsNothing,

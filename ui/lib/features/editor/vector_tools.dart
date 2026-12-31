@@ -30,7 +30,7 @@ const ControlSpec shapeStrokeWidthControl = ControlSpec(
   kind: ControlKind.slider,
   icon: Icons.line_weight,
   min: 0,
-  max: 40,
+  max: 500,
   defaultValue: 0,
   step: 1,
   unit: 'px',

@@ -593,13 +593,21 @@ void main() {
         await _tapKey(tester, const ValueKey('bottom-options-close-button'));
         await _tapKey(tester, const ValueKey('rail-tool-draw'));
         expect(session.activeToolId, 'draw');
-        expect(find.byType(BottomToolPill), findsOneWidget);
+        expect(find.byType(BottomToolPill), findsNothing);
         expect(
           find.byKey(const ValueKey('bottom-pill-draw-mode')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
         expect(find.byType(ToolSettingsPanel), findsNothing);
+        expect(
+          find.byKey(const ValueKey('draw-properties-panel')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('draw-mode-carousel')),
+          findsOneWidget,
+        );
       },
     );
   });

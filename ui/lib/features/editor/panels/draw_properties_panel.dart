@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/eraser_icon.dart';
 import '../../../core/format.dart';
+import '../../../core/pill.dart';
+import '../../../core/smudge_icon.dart';
 import '../../../core/stroke_size_preview_overlay.dart';
 import '../../../core/theme.dart';
 import '../../../domain/catalog.dart';
@@ -11,6 +14,42 @@ import '../canvas_zoom.dart';
 import 'color_picker.dart';
 
 const String _drawOwnerId = 'tool:draw';
+
+/// Tous les modes de dessin, affichés dans le carrousel horizontal du panneau.
+const List<String> _drawModes = [
+  'Peinture',
+  'Estompe',
+  'Netteté',
+  'Adoucir',
+  'Exposition',
+  'Saturer',
+  'Clonage',
+  'Réparation',
+  'Remplissage',
+  'Gomme',
+];
+
+Widget _drawModeIcon(String option, Color color, ControlSpec? modeControl) {
+  if (option == 'Estompe') {
+    return SmudgeIcon(
+      key: const ValueKey('draw-mode-smudge-icon'),
+      size: 18,
+      color: color,
+    );
+  }
+  if (option == 'Gomme') {
+    return EraserIcon(
+      key: const ValueKey('draw-mode-eraser-icon'),
+      size: 18,
+      color: color,
+    );
+  }
+  return Icon(
+    modeControl?.optionIcons[option] ?? Icons.brush,
+    size: 18,
+    color: color,
+  );
+}
 
 String _drawMode(PixelitySession session) {
   final control = controlById(toolById('draw')?.options ?? const [], 'mode');
@@ -37,8 +76,10 @@ class DrawPropertiesPanel extends StatelessWidget {
     return ListenableBuilder(
       listenable: listenable,
       builder: (context, _) {
-        final fillMode = _drawMode(session) == 'Remplissage';
+        final mode = _drawMode(session);
+        final fillMode = mode == 'Remplissage';
         final options = toolById('draw')?.options ?? const <ControlSpec>[];
+        final modeControl = controlById(options, 'mode');
         final zoomScale = zoom?.scale ?? 1.0;
         final displayScale = zoomScale.isFinite && zoomScale > 0
             ? zoomScale
@@ -94,10 +135,68 @@ class DrawPropertiesPanel extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: rows,
+            children: [
+              _DrawModeCarousel(
+                session: session,
+                modeControl: modeControl,
+                selected: mode,
+              ),
+              const SizedBox(height: 4),
+              ...rows,
+            ],
           ),
         );
       },
+    );
+  }
+}
+
+class _DrawModeCarousel extends StatelessWidget {
+  const _DrawModeCarousel({
+    required this.session,
+    required this.modeControl,
+    required this.selected,
+  });
+
+  final PixelitySession session;
+  final ControlSpec? modeControl;
+  final String selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return KeyedSubtree(
+      key: const ValueKey('draw-mode-switch'),
+      child: SizedBox(
+        key: const ValueKey('draw-mode-carousel'),
+        height: 40,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context)
+              .copyWith(overscroll: false, scrollbars: false),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const ClampingScrollPhysics(),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final option in _drawModes)
+                  SizedBox(
+                    width: PillButton.width,
+                    child: PillButton(
+                      key: ValueKey('draw-mode-$option'),
+                      icon: modeControl?.optionIcons[option] ?? Icons.brush,
+                      tooltip: option,
+                      active: selected == option,
+                      onTap: () =>
+                          session.setChoice(_drawOwnerId, 'mode', option),
+                      iconBuilder: (color) =>
+                          _drawModeIcon(option, color, modeControl),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
