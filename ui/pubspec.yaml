@@ -1,7 +1,7 @@
 name: pixelity
 description: "Pixelity — éditeur d'images par calques. UI Flutter, cœur Rust."
 publish_to: 'none'
-version: 0.393.0+393
+version: 0.394.0+394
 
 environment:
   sdk: ^3.14.0
