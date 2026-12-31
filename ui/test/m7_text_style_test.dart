@@ -115,12 +115,12 @@ void main() {
       expect(find.byKey(const ValueKey('text-pos-x')), findsNothing);
       expect(find.byKey(const ValueKey('text-pos-y')), findsNothing);
 
-      // Ligatures : bascule dans la pilule.
+      // Ligatures : bascule dans le panneau Propriétés.
       final ligatures = find.byKey(const ValueKey('text-ligatures'));
-      expect(tester.widget<PillButton>(ligatures).active, isTrue);
+      expect(tester.widget<Switch>(ligatures).value, isTrue);
       await _tapVisible(tester, ligatures);
       expect(session.selectedLayer!.text!.ligatures, isFalse);
-      expect(tester.widget<PillButton>(ligatures).active, isFalse);
+      expect(tester.widget<Switch>(ligatures).value, isFalse);
       await _tapVisible(tester, ligatures);
       expect(session.selectedLayer!.text!.ligatures, isTrue);
 

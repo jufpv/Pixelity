@@ -180,11 +180,15 @@ void main() {
       await tester.pumpAndSettle();
       await _tapKey(tester, 'rail-tool-text');
       expect(session.activeToolId, 'text');
-      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byType(BottomToolPill), findsNothing);
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(AdjustmentsPanel), findsNothing);
-      expect(find.byType(BottomPill), findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+      expect(find.byType(BottomPill), findsNothing);
+      expect(find.byKey(const ValueKey('bottom-pill-text')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('text-properties-panel')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('bottom-pill-text-actions')),

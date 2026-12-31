@@ -384,7 +384,6 @@ void main() {
         'detailBrush',
         'patch',
         'layerSelect',
-        'text',
       ]) {
         session.selectTool(id);
         await tester.pumpWidget(
@@ -430,6 +429,29 @@ void main() {
         }
         expect(tester.takeException(), isNull, reason: id);
       }
+    },
+  );
+
+  testWidgets(
+    'l’outil Texte n’a plus de pilule du bas : ses propriétés vivent dans Propriétés',
+    (tester) async {
+      _useSurface(tester, const Size(1200, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectTool('text');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Builder(
+            builder: (context) {
+              final pill = buildBottomToolPill(context, session);
+              return Scaffold(body: pill ?? const SizedBox.shrink());
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomToolPill), findsNothing);
     },
   );
 

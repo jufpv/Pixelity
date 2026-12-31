@@ -1,20 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/floating_card.dart';
-import '../../core/floating_window.dart';
-import '../../core/pill.dart';
-import '../../core/theme.dart';
-import '../../core/pill_popup.dart';
-import '../../core/pill_slider.dart';
-import '../../core/widgets.dart';
-import '../../domain/catalog.dart';
-import '../../domain/controls.dart';
-import '../../domain/models.dart';
-import '../../domain/session.dart';
-import 'bottom_option_controls.dart';
-import 'bottom_pill_layout.dart';
-import 'panels/color_picker.dart';
-import 'rich_text_controls.dart';
+import '../../../core/floating_card.dart';
+import '../../../core/floating_window.dart';
+import '../../../core/format.dart';
+import '../../../core/pill.dart';
+import '../../../core/pill_popup.dart';
+import '../../../core/theme.dart';
+import '../../../core/widgets.dart';
+import '../../../domain/catalog.dart';
+import '../../../domain/controls.dart';
+import '../../../domain/models.dart';
+import '../../../domain/session.dart';
+import '../bottom_pill_layout.dart';
+import 'color_picker.dart';
+import '../rich_text_controls.dart';
 
 const String _textOwnerId = 'tool:text';
 
@@ -78,6 +77,13 @@ IconData _alignmentIcon(String value) {
     if (alignValue == value) return icon;
   }
   return Icons.format_align_left;
+}
+
+String _alignmentLabel(String value) {
+  for (final (alignValue, label, _) in _textAlignments) {
+    if (alignValue == value) return label;
+  }
+  return 'Gauche';
 }
 
 const Map<String, int> _textWeightLabels = <String, int>{
@@ -148,19 +154,19 @@ String _currentTextAlign(PixelitySession session) {
   return 'left';
 }
 
-/// Pilule unique de l'outil Texte : couleur, police, graisse, alignement,
-/// réglages typographiques rapides (corps, interlettrage, interligne) et
-/// ligatures.
-class BottomTextControls extends StatefulWidget {
-  const BottomTextControls({super.key, required this.session});
+/// Panneau Propriétés de l'outil Texte : lignes compactes icône à gauche et
+/// réglage à droite (couleur, corps, police, graisse, alignement,
+/// interlettrage, interligne et ligatures).
+class TextPropertiesPanel extends StatefulWidget {
+  const TextPropertiesPanel({super.key, required this.session});
 
   final PixelitySession session;
 
   @override
-  State<BottomTextControls> createState() => _BottomTextControlsState();
+  State<TextPropertiesPanel> createState() => _TextPropertiesPanelState();
 }
 
-class _BottomTextControlsState extends State<BottomTextControls> {
+class _TextPropertiesPanelState extends State<TextPropertiesPanel> {
   final OverlayPortalController _windowPortal = OverlayPortalController();
   String? _openWindow;
 
@@ -183,7 +189,6 @@ class _BottomTextControlsState extends State<BottomTextControls> {
 
   @override
   Widget build(BuildContext context) {
-    final colorControl = _controlFor(_textOwnerId, 'color');
     return OverlayPortal(
       controller: _windowPortal,
       overlayChildBuilder: (context) {
@@ -202,88 +207,101 @@ class _BottomTextControlsState extends State<BottomTextControls> {
         listenable: session,
         builder: (context, _) {
           final layer = _selectedTextLayer(session);
-          final colorArgb =
-              layer?.text?.colorArgb ??
-              (colorControl == null
-                  ? defaultToolColor
-                  : session.numberValue(_textOwnerId, colorControl).toInt());
-          return BottomPillLayout(
-            children: [
-              if (colorControl != null)
-                BottomOptionColorButton(
-                  session: session,
-                  ownerId: _textOwnerId,
-                  control: colorControl,
-                  icon: Icons.format_color_text,
-                  swatchBuilder: (_, argb) => PillColorSwatch(argb: argb),
-                  initialColorFor: (_) => colorArgb,
-                  onTap: (context, _) => showColorPicker(
-                    context,
-                    title: colorControl.label,
-                    initialColor: colorArgb,
-                    onChanged: (value) {
-                      session.setNumber(_textOwnerId, colorControl.id, value);
-                      final target = _selectedTextLayer(session);
-                      if (target != null) {
-                        session.updateTextLayer(
-                          target.id,
-                          (target.text ?? const TextData()).copyWith(
-                            colorArgb: value,
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                ),
-              _BottomTextSliderButtons(
-                session: session,
-                ownerId: _textOwnerId,
-                controlIds: const ['size'],
-                icons: const {'size': Icons.format_size},
-                keyPrefix: 'text',
-              ),
-              SizedBox(
-                width: PillButton.width,
-                child: PillButton(
-                  key: const ValueKey('text-font-button'),
-                  icon: Icons.text_format,
-                  tooltip: 'Police',
-                  active: _openWindow == 'font',
-                  onTap: () => _toggleWindow('font'),
+          final data = layer?.text ?? const TextData();
+          final options = toolById('text')?.options ?? const <ControlSpec>[];
+          final colorControl = controlById(options, 'color');
+          final rows = <Widget>[];
+          if (colorControl != null) {
+            final argb =
+                layer?.text?.colorArgb ??
+                session.numberValue(_textOwnerId, colorControl).toInt();
+            rows.add(
+              _TextColorRow(
+                key: const ValueKey('control-color-tool:text-color'),
+                color: Color(argb),
+                onTap: () => showColorPicker(
+                  context,
+                  title: colorControl.label,
+                  initialColor: argb,
+                  onChanged: (value) {
+                    session.setNumber(_textOwnerId, colorControl.id, value);
+                    final target = _selectedTextLayer(session);
+                    if (target != null) {
+                      session.updateTextLayer(
+                        target.id,
+                        (target.text ?? const TextData()).copyWith(
+                          colorArgb: value,
+                        ),
+                      );
+                    }
+                  },
                 ),
               ),
-              SizedBox(
-                width: PillButton.width,
-                child: PillButton(
-                  key: const ValueKey('text-weight-button'),
-                  icon: Icons.format_bold,
-                  tooltip: 'Graisse',
-                  active: _openWindow == 'weight',
-                  onTap: () => _toggleWindow('weight'),
-                ),
+            );
+          }
+          final sizeControl = controlById(options, 'size');
+          if (sizeControl != null) {
+            rows.add(
+              _TextSliderRow(
+                key: const ValueKey('control-slider-tool:text-size'),
+                control: sizeControl,
+                icon: Icons.format_size,
+                value: _textNumericValue(session, _textOwnerId, 'size'),
+                onChanged: (v) =>
+                    _setTextNumericValue(session, _textOwnerId, 'size', v),
               ),
-              _BottomTextAlignButton(session: session),
-              _BottomTextSliderButtons(
-                session: session,
-                ownerId: _textOwnerId,
-                controlIds: const ['tracking', 'lineHeight'],
-                icons: const {
-                  'tracking': Icons.space_bar,
-                  'lineHeight': Icons.format_line_spacing,
-                },
-                keyPrefix: 'text',
+            );
+          }
+          rows.add(
+            _TextOptionRowButton(
+              key: const ValueKey('text-font-button'),
+              icon: Icons.text_format,
+              value: data.fontFamily,
+              valueFontFamily: data.fontFamily,
+              onTap: () => _toggleWindow('font'),
+            ),
+          );
+          rows.add(
+            _TextOptionRowButton(
+              key: const ValueKey('text-weight-button'),
+              icon: Icons.format_bold,
+              value: _weightLabelFor(data.fontWeight),
+              onTap: () => _toggleWindow('weight'),
+            ),
+          );
+          rows.add(_TextAlignPropertyRow(session: session));
+          for (final (id, icon) in const [
+            ('tracking', Icons.space_bar),
+            ('lineHeight', Icons.format_line_spacing),
+          ]) {
+            final control = controlById(options, id);
+            if (control == null) continue;
+            rows.add(
+              _TextSliderRow(
+                key: ValueKey('control-slider-tool:text-$id'),
+                control: control,
+                icon: icon,
+                value: _textNumericValue(session, _textOwnerId, id),
+                onChanged: (v) =>
+                    _setTextNumericValue(session, _textOwnerId, id, v),
               ),
-              SizedBox(
-                width: PillButton.width,
-                child: PillButton(
-                  key: const ValueKey('text-ligatures'),
-                  icon: Icons.link,
-                  tooltip: 'Ligatures',
-                  active: layer?.text?.ligatures ?? true,
-                  onTap: () => _toggleTextLigatures(session),
-                ),
-              ),
-            ],
+            );
+          }
+          rows.add(
+            _TextLigaturesRow(
+              key: const ValueKey('text-ligatures-row'),
+              value: data.ligatures,
+              onChanged: (_) => _toggleTextLigatures(session),
+            ),
+          );
+          return SingleChildScrollView(
+            key: const ValueKey('text-properties-panel'),
+            padding: const EdgeInsets.fromLTRB(8, 6, 10, 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            ),
           );
         },
       ),
@@ -291,18 +309,220 @@ class _BottomTextControlsState extends State<BottomTextControls> {
   }
 }
 
-/// Bouton unique d'alignement : ouvre une petite pilule avec les 4 options.
-class _BottomTextAlignButton extends StatefulWidget {
-  const _BottomTextAlignButton({required this.session});
+class _TextPropertyLeadingIcon extends StatelessWidget {
+  const _TextPropertyLeadingIcon({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(width: 28, height: 24, child: Center(child: child));
+  }
+}
+
+class _TextColorRow extends StatelessWidget {
+  const _TextColorRow({super.key, required this.color, required this.onTap});
+
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          _TextPropertyLeadingIcon(
+            child: Tooltip(
+              message: 'Couleur',
+              child: Icon(
+                Icons.format_color_text,
+                size: 20,
+                color: Pal.textDim,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Semantics(
+              button: true,
+              label: 'Couleur ${hexOf(color)}',
+              excludeSemantics: true,
+              child: Material(
+                color: color,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  side: const BorderSide(color: Pal.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey('text-color-option'),
+                  onTap: onTap,
+                  child: const SizedBox(height: 28),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TextSliderRow extends StatelessWidget {
+  const _TextSliderRow({
+    super.key,
+    required this.control,
+    required this.icon,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final ControlSpec control;
+  final IconData icon;
+  final double value;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final modified = (value - control.defaultValue).abs() > 1e-9;
+    final divisions = ((control.max - control.min) / control.step)
+        .round()
+        .clamp(1, 100000);
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          _TextPropertyLeadingIcon(
+            child: Tooltip(
+              message: control.label,
+              child: Icon(
+                icon,
+                size: 20,
+                color: modified ? Pal.accent : Pal.textDim,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 6.5,
+                ),
+              ),
+              child: Slider(
+                value: value.clamp(control.min, control.max).toDouble(),
+                min: control.min,
+                max: control.max,
+                divisions: divisions,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          SizedBox(
+            width: 52,
+            child: Text(
+              control.format(value),
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 11,
+                color: modified ? Pal.accent : Pal.textDim,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TextOptionRowButton extends StatelessWidget {
+  const _TextOptionRowButton({
+    super.key,
+    required this.icon,
+    required this.value,
+    required this.onTap,
+    this.valueFontFamily,
+  });
+
+  final IconData icon;
+  final String value;
+  final VoidCallback onTap;
+  final String? valueFontFamily;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          _TextPropertyLeadingIcon(
+            child: Icon(icon, size: 20, color: Pal.textDim),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Material(
+              color: Pal.surface.withValues(alpha: 0.35),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: const BorderSide(color: Pal.border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                child: SizedBox(
+                  height: 28,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            value,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: valueFontFamily ?? UiFont.family,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Pal.text,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.expand_more,
+                          size: 18,
+                          color: Pal.textDim,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TextAlignPropertyRow extends StatefulWidget {
+  const _TextAlignPropertyRow({required this.session});
 
   final PixelitySession session;
 
   @override
-  State<_BottomTextAlignButton> createState() => _BottomTextAlignButtonState();
+  State<_TextAlignPropertyRow> createState() => _TextAlignPropertyRowState();
 }
 
-class _BottomTextAlignButtonState extends State<_BottomTextAlignButton>
-    with SharedBackdropGroupState<_BottomTextAlignButton> {
+class _TextAlignPropertyRowState extends State<_TextAlignPropertyRow>
+    with SharedBackdropGroupState<_TextAlignPropertyRow> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
   final GlobalKey _triggerKey = GlobalKey();
@@ -398,20 +618,56 @@ class _BottomTextAlignButtonState extends State<_BottomTextAlignButton>
             link: _link,
             child: TapRegion(
               groupId: _tapGroup,
-              child: SizedBox(
-                width: PillButton.width,
-                child: PillButton(
-                  key: const ValueKey('text-align-button'),
-                  icon: _alignmentIcon(current),
-                  tooltip: 'Alignement',
-                  active: _open,
-                  onTap: _toggle,
-                ),
+              child: _TextOptionRowButton(
+                key: const ValueKey('text-align-button'),
+                icon: _alignmentIcon(current),
+                value: _alignmentLabel(current),
+                onTap: _toggle,
               ),
             ),
           ),
         );
       },
+    );
+  }
+}
+
+class _TextLigaturesRow extends StatelessWidget {
+  const _TextLigaturesRow({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          const _TextPropertyLeadingIcon(
+            child: Tooltip(
+              message: 'Ligatures',
+              child: Icon(Icons.link, size: 20, color: Pal.textDim),
+            ),
+          ),
+          const Spacer(),
+          SizedBox(
+            height: 28,
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: Switch(
+                key: const ValueKey('text-ligatures'),
+                value: value,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -657,154 +913,6 @@ class _TextOptionRow extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BottomTextSliderButtons extends StatefulWidget {
-  const _BottomTextSliderButtons({
-    required this.session,
-    required this.ownerId,
-    required this.controlIds,
-    required this.icons,
-    required this.keyPrefix,
-  });
-
-  final PixelitySession session;
-  final String ownerId;
-  final List<String> controlIds;
-  final Map<String, IconData> icons;
-  final String keyPrefix;
-
-  @override
-  State<_BottomTextSliderButtons> createState() =>
-      _BottomTextSliderButtonsState();
-}
-
-class _BottomTextSliderButtonsState extends State<_BottomTextSliderButtons>
-    with SharedBackdropGroupState<_BottomTextSliderButtons> {
-  final OverlayPortalController _portal = OverlayPortalController();
-  final Map<String, LayerLink> _links = {};
-  final Map<String, GlobalKey> _triggerKeys = {};
-  final Object _tapGroup = Object();
-  String? _openId;
-
-  void _toggle(String id) {
-    if (_openId == id && _portal.isShowing) {
-      _close();
-      return;
-    }
-    setState(() => _openId = id);
-    _portal.show();
-  }
-
-  void _close() {
-    if (_openId == null && !_portal.isShowing) return;
-    _portal.hide();
-    if (mounted) setState(() => _openId = null);
-  }
-
-  Widget _trigger(String id, ControlSpec control) {
-    final icon = widget.icons[id] ?? control.icon ?? Icons.tune;
-    final link = _links.putIfAbsent(id, LayerLink.new);
-    final triggerKey = _triggerKeys.putIfAbsent(id, GlobalKey.new);
-    return CompositedTransformTarget(
-      key: triggerKey,
-      link: link,
-      child: TapRegion(
-        groupId: _tapGroup,
-        child: SizedBox(
-          width: PillButton.width,
-          child: PillButton(
-            key: ValueKey('control-slider-${widget.ownerId}-$id'),
-            icon: icon,
-            tooltip: control.label,
-            active: _openId == id,
-            onTap: () => _toggle(id),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _popup(BuildContext overlayContext) {
-    final activeId = _openId;
-    if (activeId == null || !widget.controlIds.contains(activeId)) {
-      return const SizedBox.shrink();
-    }
-    final control = _controlFor(widget.ownerId, activeId);
-    final link = _links[activeId];
-    final triggerKey = _triggerKeys[activeId];
-    if (control == null || link == null || triggerKey == null) {
-      return const SizedBox.shrink();
-    }
-    final icon = widget.icons[activeId] ?? control.icon ?? Icons.tune;
-    return Align(
-      alignment: Alignment.topLeft,
-      child: PillPopupFollower(
-        link: link,
-        triggerKey: triggerKey,
-        popupWidth: PillSlider.defaultWidth + 6,
-        popupHeight: PillButton.height + 6,
-        child: TapRegion(
-          groupId: _tapGroup,
-          onTapOutside: (_) => _close(),
-          child: ListenableBuilder(
-            listenable: widget.session,
-            builder: (context, _) {
-              final value = _textNumericValue(
-                widget.session,
-                widget.ownerId,
-                activeId,
-              );
-              final prefix = widget.keyPrefix;
-              return inSharedBackdropGroup(
-                KeyedSubtree(
-                  key: ValueKey('$prefix-slider-pill'),
-                  child: Pill(
-                    key: ValueKey('$prefix-value-slider-pill'),
-                    child: PillSlider(
-                      key: ValueKey('$prefix-value-slider-$activeId'),
-                      icon: icon,
-                      label: control.label,
-                      value: value,
-                      min: control.min,
-                      max: control.max,
-                      step: control.step,
-                      defaultValue: control.defaultValue,
-                      valueFormatter: control.format,
-                      onChanged: (v) => _setTextNumericValue(
-                        widget.session,
-                        widget.ownerId,
-                        activeId,
-                        v,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return OverlayPortal(
-      controller: _portal,
-      overlayChildBuilder: _popup,
-      child: ListenableBuilder(
-        listenable: widget.session,
-        builder: (context, _) => BottomPillLayout(
-          children: [
-            for (final id in widget.controlIds)
-              if (_controlFor(widget.ownerId, id) case final control?)
-                _trigger(id, control),
-          ],
         ),
       ),
     );

@@ -603,8 +603,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
     expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+    expect(find.byType(BottomToolPill), findsNothing);
+    expect(find.byKey(const ValueKey('bottom-pill-text')), findsNothing);
+    expect(find.byKey(const ValueKey('text-properties-panel')), findsOneWidget);
     final textColorRow = find.byKey(
       const ValueKey('control-color-tool:text-color'),
     );
@@ -638,8 +639,6 @@ void main() {
 
     // Ouvrir un autre panneau puis cliquer sur le pinceau : l'autre panneau
     // ferme, les réglages du pinceau s'ouvrent.
-    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
-    await tester.pumpAndSettle();
     session.selectLayer('l-bg');
     await tester.pumpAndSettle();
     await _openPhotoPanel(tester, 'Réglages');
@@ -676,9 +675,10 @@ void main() {
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byKey(const ValueKey('editor-panel-left')), findsNothing);
     expect(find.byKey(const ValueKey('photo-panel-sheet-Outil')), findsNothing);
-    expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byType(BottomPill), findsOneWidget);
-    expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+    expect(find.byType(BottomToolPill), findsNothing);
+    expect(find.byType(BottomPill), findsNothing);
+    expect(find.byKey(const ValueKey('bottom-pill-text')), findsNothing);
+    expect(find.byKey(const ValueKey('text-properties-panel')), findsOneWidget);
     expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('bottom-pill-text-actions')),
@@ -687,10 +687,8 @@ void main() {
     expect(find.byKey(const ValueKey('bottom-pill-text-values')), findsNothing);
     expect(session.activeToolId, 'text');
 
-    // Fermer les options restaure le rail ; cliquer ensuite Disposition
-    // remplace les pilules Texte par celles de Disposition.
-    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
-    await tester.pumpAndSettle();
+    // Le rail reste affiché avec Texte ; sélectionner un calque puis cliquer
+    // Disposition remplace les propriétés Texte par celles de Disposition.
     session.selectLayer('l-bg');
     await tester.pumpAndSettle();
     final arrangeButton = find.byKey(const ValueKey('rail-tool-arrange'));

@@ -227,13 +227,8 @@ void main() {
       final docPillBefore = tester.widget<Pill>(
         find.byKey(const ValueKey('editor-document-pill')),
       );
-      final sliderTrigger = find.byKey(
-        const ValueKey('control-slider-tool:text-size'),
-      );
-      await tester.tap(sliderTrigger);
-      await tester.pumpAndSettle();
       final slider = find.descendant(
-        of: find.byKey(const ValueKey('text-value-slider-size')),
+        of: find.byKey(const ValueKey('control-slider-tool:text-size')),
         matching: find.byType(Slider),
       );
       expect(tester.widget<Slider>(slider).value, 55);

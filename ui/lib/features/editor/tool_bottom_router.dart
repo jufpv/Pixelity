@@ -14,7 +14,6 @@ import 'bottom_pill_layout.dart';
 import 'bottom_retouch_controls.dart';
 import 'bottom_select_controls.dart';
 import 'bottom_shape_controls.dart';
-import 'bottom_text_controls.dart';
 import 'bottom_tool_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'bottom_wand_controls.dart';
@@ -268,12 +267,9 @@ Widget? buildBottomToolPill(
     ]);
   }
   if (tool.id == 'text') {
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-text'),
-        child: BottomTextControls(session: session),
-      ),
-    ]);
+    // Les propriétés Texte vivent dans le panneau Propriétés ; aucune pilule
+    // d'options ne remplace la barre d'outils à gauche.
+    return null;
   }
   if (tool.id == 'pen') {
     final draft = penDraft;

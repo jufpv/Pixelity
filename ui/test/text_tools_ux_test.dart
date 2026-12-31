@@ -41,9 +41,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsOneWidget);
-      expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byType(BottomPill), findsNothing);
+      expect(find.byKey(const ValueKey('bottom-pill-text')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('text-properties-panel')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
       expect(find.byKey(const ValueKey('text-align-left')), findsNothing);
       expect(
@@ -125,7 +129,11 @@ void main() {
       expect(find.byTooltip('Plus d\'options'), findsNothing);
       expect(find.byKey(const ValueKey('text-ligatures')), findsOneWidget);
       expect(find.byKey(const ValueKey('text-convert-outline')), findsNothing);
-      expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-pill-text')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('text-properties-panel')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -156,15 +164,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
     await tester.pumpAndSettle();
 
-    // Une seule pilule regroupe couleur, police, graisse, alignement,
-    // réglages typographiques et ligatures ; les 4 options d'alignement ne
-    // s'affichent qu'après appui sur le bouton dédié. La conversion en contour
-    // vit dans Sélection de calque.
-    expect(find.byType(BottomPill), findsOneWidget);
-    final textPill = find.byKey(const ValueKey('bottom-pill-text'));
-    expect(textPill, findsOneWidget);
-    expect(tester.getSize(textPill).width, 46);
-    expect(tester.getSize(textPill).height, 8 * 40 + 6);
+    // Toutes les propriétés sont dans le panneau Propriétés ; les 4 options
+    // d'alignement ne s'affichent qu'après appui sur le bouton dédié. La
+    // conversion en contour vit dans Sélection de calque.
+    expect(find.byType(BottomPill), findsNothing);
+    expect(find.byKey(const ValueKey('bottom-pill-text')), findsNothing);
+    final properties = find.byKey(const ValueKey('text-properties-panel'));
+    expect(properties, findsOneWidget);
     expect(find.byKey(const ValueKey('text-align-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('text-edit-button')), findsNothing);
     expect(find.byKey(const ValueKey('text-ligatures')), findsOneWidget);
@@ -179,33 +185,31 @@ void main() {
     }
 
     // Corps est placé juste sous la couleur, avant police/graisse.
-    final colorButton = find.byKey(
-      const ValueKey('control-color-tool:text-color'),
+    final colorButton = find.descendant(
+      of: properties,
+      matching: find.byKey(const ValueKey('control-color-tool:text-color')),
     );
-    final sizeTrigger = find.byKey(
-      const ValueKey('control-slider-tool:text-size'),
+    final sizeRow = find.descendant(
+      of: properties,
+      matching: find.byKey(const ValueKey('control-slider-tool:text-size')),
     );
-    final fontButton = find.byKey(const ValueKey('text-font-button'));
+    final fontButton = find.descendant(
+      of: properties,
+      matching: find.byKey(const ValueKey('text-font-button')),
+    );
     expect(colorButton, findsOneWidget);
-    expect(sizeTrigger, findsOneWidget);
+    expect(sizeRow, findsOneWidget);
     expect(
       tester.getCenter(colorButton).dy,
-      lessThan(tester.getCenter(sizeTrigger).dy),
+      lessThan(tester.getCenter(sizeRow).dy),
     );
     expect(
-      tester.getCenter(sizeTrigger).dy,
+      tester.getCenter(sizeRow).dy,
       lessThan(tester.getCenter(fontButton).dy),
     );
-    await tester.tap(sizeTrigger);
-    await tester.pumpAndSettle();
-    final sliderPill = find.byKey(const ValueKey('text-value-slider-pill'));
-    expect(sliderPill, findsOneWidget);
-    final slider = find.descendant(
-      of: sliderPill,
-      matching: find.byType(Slider),
-    );
+    final slider = find.descendant(of: sizeRow, matching: find.byType(Slider));
     tester.widget<Slider>(slider).onChanged!(96);
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(session.selectedLayer!.text!.fontSize, 96);
     expect(
       session.numberValue(
@@ -218,7 +222,8 @@ void main() {
     // Le panneau « Plus d'options » n'existe plus.
     expect(find.byKey(const ValueKey('photo-panel-sheet-Texte')), findsNothing);
     expect(find.byKey(const ValueKey('text-edit-button')), findsNothing);
-    expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bottom-pill-text')), findsNothing);
+    expect(properties, findsOneWidget);
   });
 
   testWidgets(

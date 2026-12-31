@@ -69,11 +69,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(HistoryPanel), findsNothing);
 
-      // L'outil Texte migré affiche ses pilules dédiées, sans panneau.
+      // L'outil Texte migré affiche ses propriétés dans le panneau dédié,
+      // sans panneau latéral ni pilule d'outil.
       await tester.tap(find.byKey(const ValueKey('rail-tool-text')));
       await tester.pumpAndSettle();
       expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byKey(const ValueKey('bottom-pill-text')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-pill-text')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('text-properties-panel')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('text-edit-button')), findsNothing);
     },
   );

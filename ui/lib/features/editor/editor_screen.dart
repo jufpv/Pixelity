@@ -23,6 +23,7 @@ import 'canvas_zoom.dart';
 import 'panels/arrange_properties_panel.dart';
 import 'panels/draw_properties_panel.dart';
 import 'panels/pen_properties_panel.dart';
+import 'panels/text_properties_panel.dart';
 import 'export_sheet.dart';
 import 'editor_panel_window.dart';
 import 'layers_bottom_panel.dart';
@@ -295,12 +296,7 @@ class _EditorScreenState extends State<EditorScreen> {
               doc.seed,
             ),
       toolId: toolId,
-      hasBottomPill:
-          usesBottomToolPill(
-            toolId,
-            migrated: widget.migratedBottomPillTools,
-          ) &&
-          _toolHasOptions(toolId),
+      hasBottomPill: _toolHasBottomPill(toolId),
       canUndo: s.canUndo,
       canRedo: s.canRedo,
       layersDigest: Object.hashAll([
@@ -322,20 +318,26 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _toolHasOptions(String id) =>
       catalog.toolById(id)?.options.isNotEmpty ?? false;
 
-  /// Outils dont les réglages sont exposés dans le panneau Propriétés.
-  bool _toolHasProperties(String id) =>
-      id == 'draw' || id == 'arrange' || id == 'pen';
-
-  void _openToolProperties(String id) {
-    if (!_toolHasProperties(id)) return;
-    _layersPanelKey.currentState?.showProperties();
-  }
-
-  bool _toolShowsOptions(String id) {
-    if (id == 'hand') return false;
+  bool _toolHasBottomPill(String id) {
+    if (id == 'hand' || id == 'text') return false;
     return usesBottomToolPill(id, migrated: widget.migratedBottomPillTools) &&
         _toolHasOptions(id);
   }
+
+  /// Outils dont les réglages sont exposés dans le panneau Propriétés.
+  bool _toolHasProperties(String id) =>
+      id == 'draw' || id == 'arrange' || id == 'pen' || id == 'text';
+
+  bool _toolUsesProperties(String id) =>
+      usesBottomToolPill(id, migrated: widget.migratedBottomPillTools) &&
+      _toolHasProperties(id);
+
+  void _openToolProperties(String id) {
+    if (!_toolUsesProperties(id)) return;
+    _layersPanelKey.currentState?.showProperties();
+  }
+
+  bool _toolShowsOptions(String id) => _toolHasBottomPill(id);
 
   void _onShellStateChanged() {
     if (!mounted) return;
@@ -551,12 +553,7 @@ class _EditorScreenState extends State<EditorScreen> {
           layersPanelRightInset,
     );
     final layersBottomPanelWidth = math.min(300.0, availableLayersWidth);
-    final hasBottomPill =
-        usesBottomToolPill(
-          session.activeToolId,
-          migrated: widget.migratedBottomPillTools,
-        ) &&
-        _toolHasOptions(session.activeToolId);
+    final hasBottomPill = _toolHasBottomPill(session.activeToolId);
     final Widget? bottomPill = hasBottomPill
         ? ListenableBuilder(
             listenable: session,
@@ -585,7 +582,9 @@ class _EditorScreenState extends State<EditorScreen> {
     final panel = floatingPanel == 'Plus'
         ? null
         : (floatingPanel == _toolPanel &&
-                  (hasBottomPill || !_toolHasOptions(session.activeToolId))
+                  (hasBottomPill ||
+                      !_toolHasOptions(session.activeToolId) ||
+                      _toolUsesProperties(session.activeToolId))
               ? null
               : floatingPanel);
     final Widget? propertiesContent;
@@ -603,6 +602,8 @@ class _EditorScreenState extends State<EditorScreen> {
       propertiesContent = DrawPropertiesPanel(session: session, zoom: _zoom);
     } else if (session.activeToolId == 'pen') {
       propertiesContent = PenPropertiesPanel(session: session, zoom: _zoom);
+    } else if (session.activeToolId == 'text') {
+      propertiesContent = TextPropertiesPanel(session: session);
     } else {
       propertiesContent = null;
     }
@@ -958,7 +959,7 @@ class _EditorScreenState extends State<EditorScreen> {
       session.selectTool(id);
       setState(() {
         _panel = null;
-        _optionsExpanded = id != 'hand' && _toolHasOptions(id);
+        _optionsExpanded = _toolHasBottomPill(id);
       });
       _revealLayersAfterEmbeddedClose(wasEmbedded);
       _openToolProperties(id);
