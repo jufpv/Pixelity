@@ -57,8 +57,15 @@ if [[ ! -f android/key.properties ]]; then
   echo "⚠️  android/key.properties absent : signature debug." >&2
 fi
 
-VERSION="$(awk -F': ' '/^version:/{print $2; exit}' pubspec.yaml)"
-[[ -n "$VERSION" ]] || { echo "erreur : version introuvable dans ui/pubspec.yaml" >&2; exit 1; }
+RAW_VERSION="$(awk -F': ' '/^version:/{print $2; exit}' pubspec.yaml)"
+[[ -n "$RAW_VERSION" ]] || { echo "erreur : version introuvable dans ui/pubspec.yaml" >&2; exit 1; }
+# Numérotation simplifiée : le pubspec reste un semver Dart valide
+# (`0.387.0+387`, avec versionCode Android croissant) tandis que les
+# artefacts utilisent le nom court `0.387`.
+VERSION="${RAW_VERSION%%+*}"
+if [[ "$VERSION" == *.0 ]]; then
+  VERSION="${VERSION%.0}"
+fi
 
 # Évite de mélanger des APK d'un build précédent (universel / split).
 rm -f build/app/outputs/flutter-apk/app-*-release.apk \
