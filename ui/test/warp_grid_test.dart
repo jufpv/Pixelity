@@ -8,6 +8,7 @@ import 'support/mock_session.dart';
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
+import 'package:pixelity/features/editor/bottom_warp_controls.dart';
 import 'package:pixelity/features/editor/canvas_zoom.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
@@ -128,10 +129,6 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey('warp-options-carousel')),
-        findsOneWidget,
-      );
-      expect(
         find.byKey(const ValueKey('bottom-pill-arrange-mode')),
         findsNothing,
       );
@@ -149,11 +146,18 @@ void main() {
         'warp-mode-brush',
         'warp-reset-button',
         'warp-validate-button',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      // En mode grille, les réglages propres au pinceau sont masqués.
+      for (final key in const [
+        'warp-options-carousel',
+        'warp-options-switch',
         'control-choice-tool:warp-mode',
         'control-slider-tool:warp-size',
         'control-slider-tool:warp-strength',
       ]) {
-        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
       }
       expect(
         find.byKey(const ValueKey('control-choice-tool:arrange-warpMode')),
@@ -168,6 +172,64 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);
+      // Réinitialiser (rouge) et Valider (vert) occupent une ligne dédiée en
+      // bas du panneau, côte à côte, avec leur libellé à droite de l'icône.
+      final resetButton = find.byKey(const ValueKey('warp-reset-button'));
+      final validateButton = find.byKey(const ValueKey('warp-validate-button'));
+      final gridButton = find.byKey(const ValueKey('warp-mode-grid'));
+      expect(tester.widget(resetButton), isA<FilledButton>());
+      expect(tester.widget(validateButton), isA<FilledButton>());
+      expect(
+        tester.getCenter(resetButton).dy,
+        closeTo(tester.getCenter(validateButton).dy, 0.5),
+      );
+      expect(
+        tester.getCenter(resetButton).dx,
+        lessThan(tester.getCenter(validateButton).dx),
+      );
+      expect(
+        tester.getTopLeft(resetButton).dy,
+        greaterThan(tester.getBottomLeft(gridButton).dy),
+      );
+      expect(
+        tester
+            .widget<FilledButton>(resetButton)
+            .style!
+            .backgroundColor!
+            .resolve({}),
+        warpResetButtonColor,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(validateButton)
+            .style!
+            .backgroundColor!
+            .resolve({}),
+        warpValidateButtonColor,
+      );
+      expect(warpResetButtonColor, const Color(0xFFE5484D));
+      expect(warpValidateButtonColor, const Color(0xFF2ECC71));
+      for (final (button, icon, label) in [
+        (resetButton, Icons.restart_alt, 'Réinitialiser'),
+        (validateButton, Icons.check, 'Valider'),
+      ]) {
+        final iconFinder = find.descendant(
+          of: button,
+          matching: find.byIcon(icon),
+        );
+        final labelFinder = find.descendant(
+          of: button,
+          matching: find.text(label),
+        );
+        expect(iconFinder, findsOneWidget, reason: label);
+        expect(labelFinder, findsOneWidget, reason: label);
+        expect(
+          tester.getCenter(iconFinder).dx,
+          lessThan(tester.getCenter(labelFinder).dx),
+          reason: 'texte à droite de l\'icône pour $label',
+        );
+      }
+
       expect(
         tester
             .widget<PillButton>(find.byKey(const ValueKey('warp-mode-grid')))
@@ -181,7 +243,8 @@ void main() {
         isFalse,
       );
 
-      // Le mode pinceau reste accessible depuis la pilule d'actions.
+      // Le mode pinceau reste accessible depuis la bascule en haut et révèle
+      // ses réglages spécifiques (sens, taille, force).
       await _tapWarpControl(tester, 'warp-mode-brush');
       expect(
         tester
@@ -195,12 +258,43 @@ void main() {
             .active,
         isFalse,
       );
+      for (final key in const [
+        'warp-options-carousel',
+        'warp-options-switch',
+        'control-choice-tool:warp-mode',
+        'control-slider-tool:warp-size',
+        'control-slider-tool:warp-strength',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      // Ordre vertical : bascule en haut, réglages du pinceau, actions en bas.
+      final gridTop = tester.getTopLeft(
+        find.byKey(const ValueKey('warp-mode-grid')),
+      );
+      final carouselTop = tester.getTopLeft(
+        find.byKey(const ValueKey('warp-options-carousel')),
+      );
+      final resetTop = tester.getTopLeft(
+        find.byKey(const ValueKey('warp-reset-button')),
+      );
+      expect(gridTop.dy, lessThan(carouselTop.dy));
+      expect(carouselTop.dy, lessThan(resetTop.dy));
+
       await _tapWarpControl(tester, 'warp-mode-grid');
       expect(
         tester
             .widget<PillButton>(find.byKey(const ValueKey('warp-mode-grid')))
             .active,
         isTrue,
+      );
+      expect(find.byKey(const ValueKey('warp-options-carousel')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('control-choice-tool:warp-mode')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:warp-size')),
+        findsNothing,
       );
 
       final tool = catalog.toolById('warp')!;

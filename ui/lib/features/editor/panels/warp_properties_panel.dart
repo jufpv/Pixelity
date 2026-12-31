@@ -10,9 +10,9 @@ import 'property_carousel.dart';
 
 const String _warpOwnerId = 'tool:warp';
 
-/// Panneau Propriétés de l'outil Déformation : carrousel des sens de
-/// déformation, curseurs Taille et Force, puis actions grille/pinceau,
-/// réinitialisation et validation.
+/// Panneau Propriétés de l'outil Déformation : bascule grille / pinceau en
+/// haut, réglages du pinceau (sens, taille, force) dans ce mode uniquement,
+/// puis ligne inférieure réinitialisation / validation.
 class WarpPropertiesPanel extends StatelessWidget {
   const WarpPropertiesPanel({
     super.key,
@@ -25,9 +25,13 @@ class WarpPropertiesPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final listenable = controller == null
+        ? session
+        : Listenable.merge([session, controller!]);
     return ListenableBuilder(
-      listenable: session,
+      listenable: listenable,
       builder: (context, _) {
+        final grid = controller?.isGrid ?? true;
         final tool = toolById('warp') ?? session.activeTool;
         final options = tool.options;
         final mode = controlById(options, 'mode');
@@ -60,37 +64,43 @@ class WarpPropertiesPanel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (mode != null)
-                KeyedSubtree(
-                  key: const ValueKey('control-choice-tool:warp-mode'),
-                  child: PropertyCarousel(
-                    switchKey: const ValueKey('warp-options-switch'),
-                    carouselKey: const ValueKey('warp-options-carousel'),
-                    fadeKey: const ValueKey('warp-options-fade'),
-                    children: [
-                      for (final option in mode.options)
-                        PropertyCarouselButton(
-                          buttonKey: ValueKey(
-                            'control-option-tool:warp-mode-$option',
+              BottomWarpModeControls(session: session, controller: controller),
+              // Les réglages de sens, taille et force ne concernent que le
+              // pinceau ; la grille n'affiche que ses actions.
+              if (!grid) ...[
+                const SizedBox(height: 6),
+                if (mode != null)
+                  KeyedSubtree(
+                    key: const ValueKey('control-choice-tool:warp-mode'),
+                    child: PropertyCarousel(
+                      switchKey: const ValueKey('warp-options-switch'),
+                      carouselKey: const ValueKey('warp-options-carousel'),
+                      fadeKey: const ValueKey('warp-options-carousel-fade'),
+                      children: [
+                        for (final option in mode.options)
+                          PropertyCarouselButton(
+                            buttonKey: ValueKey(
+                              'control-option-tool:warp-mode-$option',
+                            ),
+                            icon: mode.optionIcons[option] ?? Icons.waves,
+                            tooltip: option,
+                            active: option == modeValue,
+                            onTap: () => session.setChoice(
+                              _warpOwnerId,
+                              mode.id,
+                              option,
+                            ),
                           ),
-                          icon: mode.optionIcons[option] ?? Icons.waves,
-                          tooltip: option,
-                          active: option == modeValue,
-                          onTap: () =>
-                              session.setChoice(_warpOwnerId, mode.id, option),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              const SizedBox(height: 4),
-              ...sliders,
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: BottomWarpActionsControls(
-                  session: session,
-                  controller: controller,
-                ),
+                const SizedBox(height: 4),
+                ...sliders,
+              ],
+              const SizedBox(height: 8),
+              BottomWarpActionsControls(
+                session: session,
+                controller: controller,
               ),
             ],
           ),

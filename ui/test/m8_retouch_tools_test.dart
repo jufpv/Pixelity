@@ -74,21 +74,38 @@ void main() {
         find.byKey(const ValueKey('warp-properties-panel')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('warp-options-carousel')),
-        findsOneWidget,
-      );
       for (final key in const [
         'warp-mode-grid',
         'warp-mode-brush',
         'warp-reset-button',
         'warp-validate-button',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      // En grille, les réglages du pinceau sont masqués ; ils apparaissent en
+      // mode pinceau.
+      for (final key in const [
+        'warp-options-carousel',
+        'control-choice-tool:warp-mode',
+        'control-slider-tool:warp-size',
+        'control-slider-tool:warp-strength',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+      }
+      await tester.ensureVisible(find.byKey(const ValueKey('warp-mode-brush')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('warp-mode-brush')));
+      await tester.pumpAndSettle();
+      for (final key in const [
+        'warp-options-carousel',
         'control-choice-tool:warp-mode',
         'control-slider-tool:warp-size',
         'control-slider-tool:warp-strength',
       ]) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
+      await tester.tap(find.byKey(const ValueKey('warp-mode-grid')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('canvas-overlay')), findsOneWidget);
 
       // Clonage et Réparation sont des modes de Dessin, sans pastille Tampon.
@@ -133,6 +150,19 @@ void main() {
           expect(find.byType(BottomToolPill), findsOneWidget, reason: id);
         }
         expect(find.byType(ToolSettingsPanel), findsNothing, reason: id);
+        if (id == 'warp') {
+          for (final option in tool.options) {
+            expect(
+              find.byKey(
+                ValueKey('control-${option.kind.name}-tool:$id-${option.id}'),
+              ),
+              findsNothing,
+              reason: '$id/${option.id} masqué en grille',
+            );
+          }
+          await tester.tap(find.byKey(const ValueKey('warp-mode-brush')));
+          await tester.pumpAndSettle();
+        }
         for (final option in tool.options) {
           expect(
             find.byKey(

@@ -259,7 +259,7 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
 
   /// Centroïde actif parmi les 9 points (index 4 = centre par défaut).
   int _anchor = 4;
-  bool _lockAspect = false;
+  bool _lockAspect = true;
   bool _dirtyX = false;
   bool _dirtyY = false;
   bool _dirtyW = false;

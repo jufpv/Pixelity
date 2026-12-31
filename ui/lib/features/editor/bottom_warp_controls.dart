@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n.dart';
 import '../../core/pill.dart';
+import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/catalog.dart';
 import '../../domain/controls.dart';
@@ -40,10 +42,16 @@ class BottomWarpOptionsControls extends StatelessWidget {
   }
 }
 
-/// Pilule de commande de la **Déformation** : bascule Grille / Pinceau,
-/// réinitialisation et validation de la grille.
-class BottomWarpActionsControls extends StatelessWidget {
-  const BottomWarpActionsControls({
+/// Vert du bouton de validation de la déformation.
+const Color warpValidateButtonColor = Color(0xFF2ECC71);
+
+/// Rouge du bouton de réinitialisation de la déformation.
+const Color warpResetButtonColor = Color(0xFFE5484D);
+
+/// Bascule de mode de la **Déformation** : grille (4 coins + centre) ou
+/// pinceau. Affichée tout en haut du panneau Propriétés.
+class BottomWarpModeControls extends StatelessWidget {
+  const BottomWarpModeControls({
     super.key,
     required this.session,
     this.controller,
@@ -52,9 +60,9 @@ class BottomWarpActionsControls extends StatelessWidget {
   final PixelitySession session;
   final WarpToolController? controller;
 
-  Widget _buttons(BuildContext context) {
+  Widget _buttons() {
     final grid = controller?.isGrid ?? true;
-    return BottomPillLayout(
+    return Row(
       children: [
         SizedBox(
           width: PillButton.width,
@@ -70,6 +78,7 @@ class BottomWarpActionsControls extends StatelessWidget {
             },
           ),
         ),
+        const SizedBox(width: 6),
         SizedBox(
           width: PillButton.width,
           child: PillButton(
@@ -84,14 +93,46 @@ class BottomWarpActionsControls extends StatelessWidget {
             },
           ),
         ),
-        SizedBox(
-          width: PillButton.width,
-          child: PillButton(
-            key: const ValueKey('warp-reset-button'),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = controller;
+    if (current == null) return _buttons();
+    return ListenableBuilder(
+      listenable: current,
+      builder: (context, _) => _buttons(),
+    );
+  }
+}
+
+/// Commandes de validation de la **Déformation** : ligne inférieure avec
+/// réinitialisation (rouge) et validation (vert) côte à côte.
+class BottomWarpActionsControls extends StatelessWidget {
+  const BottomWarpActionsControls({
+    super.key,
+    required this.session,
+    this.controller,
+  });
+
+  final PixelitySession session;
+  final WarpToolController? controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    return Row(
+      children: [
+        Expanded(
+          child: _WarpActionButton(
+            buttonKey: const ValueKey('warp-reset-button'),
+            label: strings.t('reset'),
             icon: Icons.restart_alt,
-            tooltip: 'Réinitialiser la déformation',
-            active: false,
-            onTap: () {
+            backgroundColor: warpResetButtonColor,
+            foregroundColor: Colors.white,
+            onPressed: () {
               session.cancelLayerWarp();
               controller?.requestGridReset();
               if (controller == null) {
@@ -100,31 +141,76 @@ class BottomWarpActionsControls extends StatelessWidget {
             },
           ),
         ),
-        SizedBox(
-          width: PillButton.width,
-          child: PillButton(
-            key: const ValueKey('warp-validate-button'),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _WarpActionButton(
+            buttonKey: const ValueKey('warp-validate-button'),
+            label: strings.t('penValidate'),
             icon: Icons.check,
-            tooltip: 'Valider la déformation',
-            active: false,
-            onTap: () {
+            backgroundColor: warpValidateButtonColor,
+            foregroundColor: const Color(0xFF06281B),
+            onPressed: () {
               session.commitLayerWarp();
               controller?.requestGridReset();
-              if (controller == null) showToast(context, 'Déformation validée');
+              if (controller == null) {
+                showToast(context, 'Déformation validée');
+              }
             },
           ),
         ),
       ],
     );
   }
+}
+
+class _WarpActionButton extends StatelessWidget {
+  const _WarpActionButton({
+    required this.buttonKey,
+    required this.label,
+    required this.icon,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final String label;
+  final IconData icon;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final current = controller;
-    if (current == null) return _buttons(context);
-    return ListenableBuilder(
-      listenable: current,
-      builder: (context, _) => _buttons(context),
+    return SizedBox(
+      height: 40,
+      child: FilledButton(
+        key: buttonKey,
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: backgroundColor,
+          foregroundColor: foregroundColor,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          minimumSize: const Size(0, 40),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          textStyle: const TextStyle(
+            fontFamily: UiFont.family,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

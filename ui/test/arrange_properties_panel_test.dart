@@ -250,6 +250,10 @@ void main() {
       await tester.pump();
       expect(_fieldText(tester, 'x'), '-20');
       expect(_fieldText(tester, 'y'), '-10');
+      // Le verrou de proportions est actif par défaut ; on le désactive
+      // pour appliquer des dimensions indépendantes.
+      await tester.tap(find.byKey(const ValueKey('arrange-aspect-lock')));
+      await tester.pump();
       await _setDimensions(tester, '100', '90');
       final resizedA = session.layers.firstWhere((l) => l.name == 'A');
       final resizedB = session.layers.firstWhere((l) => l.name == 'B');
@@ -370,43 +374,54 @@ void main() {
     expect(session.history.last.label, 'Transformer — 2 calques');
   });
 
-  testWidgets('Disposition : le verrou de proportions relie W et H', (
-    tester,
-  ) async {
-    final session = await _pumpArrangePanel(tester);
-    await tester.tap(find.byKey(const ValueKey('arrange-aspect-lock')));
-    await tester.pump();
+  testWidgets(
+    'Disposition : le verrou de proportions est actif par défaut et relie W et H',
+    (tester) async {
+      final session = await _pumpArrangePanel(tester);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('arrange-position-w')),
-      '160',
-    );
-    await tester.pump();
-    expect(_fieldText(tester, 'h'), '120');
+      // Sans réglage préalable, le verrou conserve le ratio 80/60.
+      await tester.enterText(
+        find.byKey(const ValueKey('arrange-position-w')),
+        '160',
+      );
+      await tester.pump();
+      expect(_fieldText(tester, 'h'), '120');
 
-    // La hauteur mise à jour est validée avec la largeur.
-    await tester.enterText(
-      find.byKey(const ValueKey('arrange-position-h')),
-      '120',
-    );
-    await tester.pump();
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    expect(_fieldText(tester, 'w'), '160');
-    expect(_fieldText(tester, 'h'), '120');
-    expect(
-      session.layers.firstWhere((l) => l.name == 'A').transform.a,
-      closeTo(2, 0.001),
-    );
+      // La hauteur mise à jour est validée avec la largeur.
+      await tester.enterText(
+        find.byKey(const ValueKey('arrange-position-h')),
+        '120',
+      );
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(_fieldText(tester, 'w'), '160');
+      expect(_fieldText(tester, 'h'), '120');
+      expect(
+        session.layers.firstWhere((l) => l.name == 'A').transform.a,
+        closeTo(2, 0.001),
+      );
 
-    // Modifier la hauteur verrouillée met à jour la largeur.
-    await tester.enterText(
-      find.byKey(const ValueKey('arrange-position-h')),
-      '60',
-    );
-    await tester.pump();
-    expect(_fieldText(tester, 'w'), '80');
-  });
+      // Modifier la hauteur verrouillée met à jour la largeur.
+      await tester.enterText(
+        find.byKey(const ValueKey('arrange-position-h')),
+        '60',
+      );
+      await tester.pump();
+      expect(_fieldText(tester, 'w'), '80');
+
+      // Déverrouiller autorise des dimensions indépendantes.
+      await tester.tap(find.byKey(const ValueKey('arrange-aspect-lock')));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('arrange-position-h')),
+        '100',
+      );
+      await tester.pump();
+      expect(_fieldText(tester, 'h'), '100');
+      expect(_fieldText(tester, 'w'), '80');
+    },
+  );
 
   testWidgets(
     'Disposition : cliquer dans un champ présélectionne sa valeur actuelle',
@@ -437,6 +452,8 @@ void main() {
     tester,
   ) async {
     final session = await _pumpArrangePanel(tester);
+    await tester.tap(find.byKey(const ValueKey('arrange-aspect-lock')));
+    await tester.pump();
     await _setDimensions(tester, '0', '60');
     expect(
       find.byKey(const ValueKey('arrange-position-error')),
