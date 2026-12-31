@@ -269,11 +269,28 @@ void main() {
     'Disposition : lignes groupées Position, Taille et Rotation compactes',
     (tester) async {
       await _pumpArrangePanel(tester);
-      expect(find.text('Position'), findsOneWidget);
-      expect(find.text('Taille'), findsOneWidget);
-      expect(find.text('Rotation'), findsOneWidget);
-      expect(find.text('XY'), findsNothing);
-      expect(find.text('WH'), findsNothing);
+      expect(find.text('Position XY'), findsOneWidget);
+      expect(find.text('Taille WH'), findsOneWidget);
+      expect(find.text('Rotation R'), findsOneWidget);
+      // Les lettres X/Y/W/H/R ne sont plus dans les champs et l'unité px a
+      // disparu ; seul le degré reste pour la rotation.
+      for (final label in const ['X', 'Y', 'W', 'H', 'R']) {
+        expect(find.text(label), findsNothing, reason: label);
+      }
+      expect(find.text('px'), findsNothing);
+      for (final id in const ['x', 'y', 'w', 'h']) {
+        final decoration = tester
+            .widget<TextField>(find.byKey(ValueKey('arrange-position-$id')))
+            .decoration!;
+        expect(decoration.suffixText, isNull, reason: id);
+      }
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('arrange-position-r')))
+            .decoration!
+            .suffixText,
+        '°',
+      );
       expect(
         find.byKey(const ValueKey('arrange-position-group')),
         findsOneWidget,

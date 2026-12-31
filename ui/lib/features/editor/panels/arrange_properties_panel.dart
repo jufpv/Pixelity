@@ -594,7 +594,7 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const _SectionLabel('Position'),
+                        const _SectionLabel('Position XY'),
                         const SizedBox(height: 2),
                         _JoinedFieldGroup(
                           containerKey: const ValueKey(
@@ -603,7 +603,7 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
                           children: [
                             Expanded(
                               child: _CompactField(
-                                label: 'X',
+                                fieldId: 'x',
                                 controller: _xController,
                                 focusNode: _xFocus,
                                 signed: true,
@@ -612,10 +612,9 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
                                 onSubmitted: (_) => _yFocus.requestFocus(),
                               ),
                             ),
-                            const _GroupDivider(),
                             Expanded(
                               child: _CompactField(
-                                label: 'Y',
+                                fieldId: 'y',
                                 controller: _yController,
                                 focusNode: _yFocus,
                                 signed: true,
@@ -627,14 +626,14 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
                           ],
                         ),
                         const SizedBox(height: 5),
-                        const _SectionLabel('Taille'),
+                        const _SectionLabel('Taille WH'),
                         const SizedBox(height: 2),
                         _JoinedFieldGroup(
                           containerKey: const ValueKey('arrange-size-group'),
                           children: [
                             Expanded(
                               child: _CompactField(
-                                label: 'W',
+                                fieldId: 'w',
                                 controller: _wController,
                                 focusNode: _wFocus,
                                 textInputAction: TextInputAction.next,
@@ -642,15 +641,13 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
                                 onSubmitted: (_) => _hFocus.requestFocus(),
                               ),
                             ),
-                            const _GroupDivider(),
                             _AspectLockButton(
                               locked: _lockAspect,
                               onTap: _toggleAspectLock,
                             ),
-                            const _GroupDivider(),
                             Expanded(
                               child: _CompactField(
-                                label: 'H',
+                                fieldId: 'h',
                                 controller: _hController,
                                 focusNode: _hFocus,
                                 textInputAction: TextInputAction.done,
@@ -661,7 +658,7 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
                           ],
                         ),
                         const SizedBox(height: 5),
-                        const _SectionLabel('Rotation'),
+                        const _SectionLabel('Rotation R'),
                         const SizedBox(height: 2),
                         _JoinedFieldGroup(
                           containerKey: const ValueKey(
@@ -672,7 +669,7 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
                               child: SizedBox(
                                 key: const ValueKey('arrange-rotation'),
                                 child: _CompactField(
-                                  label: 'R',
+                                  fieldId: 'r',
                                   suffix: '°',
                                   controller: _rController,
                                   focusNode: _rFocus,
@@ -787,21 +784,6 @@ class _JoinedFieldGroup extends StatelessWidget {
   }
 }
 
-class _GroupDivider extends StatelessWidget {
-  const _GroupDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: SizedBox(
-        width: 1,
-        child: ColoredBox(color: Pal.glassBorder.withValues(alpha: 0.65)),
-      ),
-    );
-  }
-}
-
 class _AspectLockButton extends StatelessWidget {
   const _AspectLockButton({required this.locked, required this.onTap});
 
@@ -844,17 +826,17 @@ class _AspectLockButton extends StatelessWidget {
 
 class _CompactField extends StatelessWidget {
   const _CompactField({
-    required this.label,
+    required this.fieldId,
     required this.controller,
     required this.focusNode,
     required this.textInputAction,
     required this.onChanged,
     required this.onSubmitted,
-    this.suffix = 'px',
+    this.suffix = '',
     this.signed = false,
   });
 
-  final String label;
+  final String fieldId;
   final TextEditingController controller;
   final FocusNode focusNode;
   final TextInputAction textInputAction;
@@ -874,56 +856,36 @@ class _CompactField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 13,
-          child: Center(
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: Pal.textFaint,
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          child: Center(
-            child: TextField(
-              key: ValueKey('arrange-position-${label.toLowerCase()}'),
-              controller: controller,
-              focusNode: focusNode,
-              keyboardType: TextInputType.numberWithOptions(
-                decimal: true,
-                signed: signed,
-              ),
-              textInputAction: textInputAction,
-              onTap: _selectAll,
-              onChanged: (_) => onChanged(),
-              onSubmitted: onSubmitted,
-              textAlignVertical: TextAlignVertical.center,
-              style: const TextStyle(
-                fontFamily: UiFont.family,
-                fontSize: 12,
-                color: Pal.text,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                disabledBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.only(top: 7, bottom: 8),
-                suffixText: suffix,
-                suffixStyle: const TextStyle(fontSize: 10, color: Pal.textDim),
-              ),
-            ),
-          ),
-        ),
-      ],
+    return TextField(
+      key: ValueKey('arrange-position-$fieldId'),
+      controller: controller,
+      focusNode: focusNode,
+      keyboardType: TextInputType.numberWithOptions(
+        decimal: true,
+        signed: signed,
+      ),
+      textInputAction: textInputAction,
+      onTap: _selectAll,
+      onChanged: (_) => onChanged(),
+      onSubmitted: onSubmitted,
+      textAlign: TextAlign.center,
+      textAlignVertical: TextAlignVertical.center,
+      style: const TextStyle(
+        fontFamily: UiFont.family,
+        fontSize: 12,
+        color: Pal.text,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+      decoration: InputDecoration(
+        isDense: true,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        suffixText: suffix.isEmpty ? null : suffix,
+        suffixStyle: const TextStyle(fontSize: 10, color: Pal.textDim),
+      ),
     );
   }
 }
