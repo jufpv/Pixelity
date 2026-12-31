@@ -53,9 +53,10 @@ class LayersBottomPanel extends StatefulWidget {
 class _LayersBottomPanelState extends State<LayersBottomPanel> {
   static const Duration _animationDuration = Duration(milliseconds: 220);
 
-  /// Même hauteur et même rayon qu'une pilule d'outil (PillButton 40 + 2×3).
-  static const double _collapsedPillHeight = PillButton.height + 6;
-  static const double _collapsedPillRadius = _collapsedPillHeight / 2;
+  /// Même hauteur et même rayon qu'une pilule d'outil (PillButton 40 + 2×3),
+  /// dans les deux états replié et déployé.
+  static const double _pillHeight = PillButton.height + 6;
+  static const double _pillRadius = _pillHeight / 2;
 
   late bool _expanded = widget.initiallyExpanded;
   bool _multiSelectMode = false;
@@ -135,7 +136,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
         onVerticalDragEnd: _onVerticalDragEnd,
         child: Container(
           key: const ValueKey('layers-bottom-header'),
-          height: _expanded ? 58 : _collapsedPillHeight,
+          height: _pillHeight,
           color: Colors.transparent,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(
@@ -160,7 +161,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
               const SizedBox(width: 4),
               Expanded(
                 child: _LayersModeSwitch(
-                  height: _expanded ? 46 : PillButton.height,
+                  height: PillButton.height,
                   value: _panelMode,
                   layersLabel: strings.t('propLayers'),
                   propertiesLabel: strings.t('layersProperties'),
@@ -236,7 +237,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
 
     return GlassPanel(
       key: const ValueKey('layers-bottom-panel'),
-      radius: _expanded ? Radii.l : _collapsedPillRadius,
+      radius: _pillRadius,
       blur: Pal.pillBlur,
       tint: Pal.pillTint,
       grouped: true,
@@ -281,15 +282,9 @@ class _LayersModeSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final properties = value == _LayersPanelMode.properties;
-    return Container(
+    return SizedBox(
       key: const ValueKey('layers-bottom-mode-slider'),
       height: height,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: Pal.surface.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(Radii.pill),
-        border: Border.all(color: Pal.glassBorder),
-      ),
       child: Stack(
         children: [
           AnimatedAlign(

@@ -69,17 +69,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LayersPanel), findsOneWidget);
     expect(expandedChanges, [true]);
-    expect(tester.widget<GlassPanel>(panelFinder).radius, Radii.l);
+    expect(tester.widget<GlassPanel>(panelFinder).radius, 23);
     final headerAfter = tester.getRect(
       find.byKey(const ValueKey('layers-bottom-header')),
     );
     expect(headerBefore.height, closeTo(46, 0.5));
-    expect(headerAfter.height, closeTo(58, 0.5));
-    expect(
-      headerAfter.bottom,
-      closeTo(headerBefore.bottom, 0.5),
-      reason: 'en-tête immobile en bas',
-    );
+    expect(headerAfter.height, closeTo(46, 0.5));
+    expect(headerAfter, headerBefore, reason: 'en-tête immobile en bas');
     final body = tester.getRect(
       find.byKey(const ValueKey('layers-bottom-body')),
     );
