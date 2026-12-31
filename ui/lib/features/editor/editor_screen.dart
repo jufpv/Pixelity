@@ -21,6 +21,7 @@ import '../../domain/session.dart';
 import 'canvas_view.dart';
 import 'canvas_zoom.dart';
 import 'panels/arrange_properties_panel.dart';
+import 'panels/crop_properties_panel.dart';
 import 'panels/draw_properties_panel.dart';
 import 'panels/pen_properties_panel.dart';
 import 'panels/text_properties_panel.dart';
@@ -320,6 +321,7 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _toolHasBottomPill(String id) {
     if (id == 'hand' ||
         id == 'arrange' ||
+        id == 'crop' ||
         id == 'shape' ||
         id == 'pen' ||
         id == 'draw' ||
@@ -334,6 +336,7 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _toolHasProperties(String id) =>
       id == 'draw' ||
       id == 'arrange' ||
+      id == 'crop' ||
       id == 'pen' ||
       id == 'shape' ||
       id == 'text';
@@ -608,6 +611,11 @@ class _EditorScreenState extends State<EditorScreen> {
       );
     } else if (session.activeToolId == 'arrange') {
       propertiesContent = ArrangePropertiesPanel(session: session);
+    } else if (session.activeToolId == 'crop') {
+      propertiesContent = CropPropertiesPanel(
+        session: session,
+        onValidate: _requestCropValidation,
+      );
     } else if (session.activeToolId == 'draw') {
       propertiesContent = DrawPropertiesPanel(session: session, zoom: _zoom);
     } else if (session.activeToolId == 'pen') {

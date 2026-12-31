@@ -826,14 +826,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
     await tester.pumpAndSettle();
     expect(session.activeToolId, 'crop');
-    expect(find.byType(BottomToolPill), findsOneWidget);
+    expect(find.byType(BottomToolPill), findsNothing);
     expect(find.byType(ToolSettingsPanel), findsNothing);
+    expect(find.byKey(const ValueKey('crop-properties-panel')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
       findsOneWidget,
     );
-    await tester.tap(find.byKey(const ValueKey('bottom-options-close-button')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('crop-validate-button')), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-arrange')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-arrange')));

@@ -121,8 +121,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // La rangée d'options (Recadrage) est ancrée en bas de l'écran, dans
-      // les zones sûres ; l'en-tête Calques reste visible en bas à droite.
+      // Le Rognage expose ses formats et son bouton de validation dans le
+      // panneau Propriétés, ancré dans les zones sûres en bas à droite.
       await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-crop')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
@@ -132,61 +132,36 @@ void main() {
         find.byKey(const ValueKey('layers-bottom-header')),
         findsOneWidget,
       );
-      final row = tester.getRect(
-        find.byKey(const ValueKey('editor-options-row')),
-      );
-      final pill = tester.getRect(
-        find.byKey(const ValueKey('bottom-tool-pill-surface')),
-      );
-      final viewport = tester.getRect(
-        find.byKey(const ValueKey('bottom-tool-pill-scroll')),
-      );
-      expect(row.left, closeTo(44 + 8, 1));
-      expect(row.right, closeTo(44 + 8 + 46, 1));
-      expect(layersPanel.left, greaterThanOrEqualTo(row.right - 0.5));
-      expect(row.top, closeTo(24 + 8 + 48 + 6, 1));
-      expect(row.bottom, closeTo(390 - 20 - 8, 1));
-      expect(pill.width, 46);
-      // 7 proportions dans la pilule Rognage ; la validation est dans une
-      // pilule indépendante en dessous.
-      expect(pill.height, 7 * 40 + 6);
-      expect(pill.left, greaterThanOrEqualTo(row.left - 0.5));
-      expect(pill.right, lessThanOrEqualTo(row.right + 0.5));
-      expect(pill.center.dx, closeTo(row.center.dx, 1));
-      final validatePill = tester.getRect(
-        find.byKey(const ValueKey('bottom-pill-crop-validate')),
-      );
-      expect(validatePill.top, greaterThan(pill.bottom));
-      expect(validatePill.width, 46);
-      expect(validatePill.height, 40 + 6);
-      expect(validatePill.center.dx, closeTo(row.center.dx, 1));
-      // Le défilement vertical occupe toute la zone du dock, croix de
-      // fermeture comprise : elle reste en tête du contenu scrollable.
-      expect(viewport.top, closeTo(row.top, 1));
-      expect(viewport.bottom, closeTo(row.bottom, 1));
-      expect(viewport.left, closeTo(row.left, 1));
-      expect(viewport.right, closeTo(row.right, 1));
-      final closePill = find.byKey(const ValueKey('bottom-options-close'));
+      expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+      expect(find.byType(BottomToolPill), findsNothing);
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('bottom-tool-pill-scroll')),
-          matching: closePill,
-        ),
+        find.byKey(const ValueKey('crop-properties-panel')),
         findsOneWidget,
       );
-      final closeBefore = tester.getTopLeft(closePill).dy;
-      expect(closeBefore, greaterThanOrEqualTo(viewport.top));
-      await tester.drag(
-        find.byKey(const ValueKey('bottom-tool-pill-scroll')),
-        const Offset(0, -120),
-      );
-      await tester.pumpAndSettle();
       expect(
-        tester.getTopLeft(closePill).dy,
-        lessThan(closeBefore),
-        reason: 'la croix de fermeture doit défiler avec les options',
+        find.byKey(const ValueKey('crop-options-carousel')),
+        findsOneWidget,
       );
-      expect(find.byType(BottomToolPill), findsOneWidget);
+      final validateButton = find.byKey(const ValueKey('crop-validate-button'));
+      expect(validateButton, findsOneWidget);
+      final cropPanel = tester.getRect(
+        find.byKey(const ValueKey('crop-properties-panel')),
+      );
+      final header = tester.getRect(
+        find.byKey(const ValueKey('layers-bottom-header')),
+      );
+      expect(cropPanel.left, greaterThanOrEqualTo(44 + 8 - 0.5));
+      expect(cropPanel.right, lessThanOrEqualTo(844 - 44 - 8 + 0.5));
+      expect(cropPanel.top, greaterThanOrEqualTo(24 - 0.5));
+      expect(cropPanel.bottom, lessThanOrEqualTo(header.top + 0.5));
+      expect(
+        tester.getCenter(validateButton).dy,
+        greaterThan(
+          tester
+              .getCenter(find.byKey(const ValueKey('crop-options-carousel')))
+              .dy,
+        ),
+      );
     },
   );
 

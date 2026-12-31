@@ -6,8 +6,7 @@ import 'support/mock_session.dart';
 
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
-import 'package:pixelity/features/editor/bottom_crop_controls.dart';
-import 'package:pixelity/features/editor/bottom_tool_controls.dart';
+import 'package:pixelity/features/editor/panels/crop_properties_panel.dart';
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/panels/adjustments_panel.dart';
@@ -18,28 +17,6 @@ void _useSurface(WidgetTester tester, Size size) {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
-}
-
-Future<void> _tapChoiceOption(
-  WidgetTester tester,
-  Key key,
-  String option,
-) async {
-  final control = find.byKey(key);
-  expect(control, findsOneWidget);
-  await tester.ensureVisible(control);
-  await tester.pumpAndSettle();
-  var inControl = find.descendant(of: control, matching: find.text(option));
-  if (inControl.evaluate().isEmpty) {
-    await tester.tap(control);
-    await tester.pumpAndSettle();
-    inControl = find.text(option);
-  }
-  final target = inControl.last;
-  await tester.ensureVisible(target);
-  await tester.pumpAndSettle();
-  await tester.tap(target);
-  await tester.pumpAndSettle();
 }
 
 Future<void> _tapKey(WidgetTester tester, Key key) async {
@@ -104,13 +81,14 @@ void main() {
     );
   });
 
-  group('G-02 Rognage dans la pilule du bas', () {
+  group('G-02 Rognage dans le panneau Propriétés', () {
     testWidgets(
-      'expose les contrôles du Rognage dans la pilule et les pilote',
+      'expose les formats dans le carrousel et le bouton vert de validation',
       (tester) async {
         _useSurface(tester, const Size(1200, 900));
         final session = MockSession();
         addTearDown(session.dispose);
+        session.selectLayer('l-bg');
         final crop = catalog.toolById('crop')!;
         ControlSpec option(String id) =>
             crop.options.firstWhere((o) => o.id == id);
@@ -126,52 +104,43 @@ void main() {
         await _tapKey(tester, const ValueKey('rail-tool-crop'));
         expect(session.activeToolId, 'crop');
         expect(catalog.toolById('crop')!.name, 'Rognage');
-        expect(find.byType(BottomToolPill), findsOneWidget);
+        expect(find.byType(BottomToolPill), findsNothing);
+        expect(find.byKey(const ValueKey('editor-options-row')), findsNothing);
+        expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
         expect(find.byType(ToolSettingsPanel), findsNothing);
+        expect(
+          find.byKey(const ValueKey('crop-properties-panel')),
+          findsOneWidget,
+        );
 
         final ratioKey = const ValueKey('control-choice-tool:crop-ratio');
         expect(find.byKey(ratioKey), findsOneWidget);
-        final ratioPill = find.byKey(const ValueKey('bottom-pill-crop'));
-        final validatePill = find.byKey(
-          const ValueKey('bottom-pill-crop-validate'),
-        );
-        expect(ratioPill, findsOneWidget);
-        expect(validatePill, findsOneWidget);
+        final carousel = find.byKey(const ValueKey('crop-options-carousel'));
+        expect(carousel, findsOneWidget);
         expect(
-          tester.getTopLeft(validatePill).dy,
-          greaterThan(tester.getTopLeft(ratioPill).dy),
-        );
-        final validateSurface = tester.widget<BottomPill>(validatePill);
-        expect(validateSurface.tint, cropValidatePillTint);
-        expect(validateSurface.borderColor, cropValidatePillBorder);
-        final validateButton = find.byKey(
-          const ValueKey('crop-validate-button'),
-        );
-        expect(
-          find.descendant(of: validatePill, matching: validateButton),
+          find.byKey(const ValueKey('crop-options-carousel-fade')),
           findsOneWidget,
         );
-        expect(
-          find.descendant(of: ratioPill, matching: validateButton),
-          findsNothing,
+        final carouselScroll = find.descendant(
+          of: carousel,
+          matching: find.byType(SingleChildScrollView),
         );
-        expect(validateButton, findsOneWidget);
+        expect(carouselScroll, findsOneWidget);
         expect(
-          find.descendant(
-            of: validateButton,
-            matching: find.byIcon(Icons.check),
-          ),
-          findsOneWidget,
+          tester.widget<SingleChildScrollView>(carouselScroll).scrollDirection,
+          Axis.horizontal,
         );
-        final ratioControl = find.byKey(ratioKey);
         for (final option in const ['1:1', '4:3', '3:2', '16:9', '9:16']) {
           expect(
-            find.descendant(of: ratioControl, matching: find.text(option)),
+            find.descendant(
+              of: find.byKey(ratioKey),
+              matching: find.text(option),
+            ),
             findsOneWidget,
           );
         }
-        // La pilule du Rognage utilise les mêmes boutons circulaires 40×40
-        // que Disposition, sans séparateur ni pastille personnalisée.
+
+        // Les options du carrousel sont des boutons circulaires 40×40.
         const standardSize = Size(40, 40);
         final ratioOptions = const [
           'Original',
@@ -186,57 +155,83 @@ void main() {
           final button = find.byKey(
             ValueKey('control-option-tool:crop-ratio-$option'),
           );
-          expect(button, findsOneWidget);
-          expect(tester.getSize(button), standardSize);
+          expect(button, findsOneWidget, reason: option);
+          expect(
+            find.descendant(of: carousel, matching: button),
+            findsOneWidget,
+            reason: option,
+          );
+          expect(tester.getSize(button), standardSize, reason: option);
           final material = tester.widget<Material>(
             find.descendant(of: button, matching: find.byType(Material)).first,
           );
-          expect(material.shape, const CircleBorder());
+          expect(material.shape, const CircleBorder(), reason: option);
           expect(
             material.color,
             option == 'Libre' ? Colors.white : Colors.transparent,
+            reason: option,
           );
         }
-        expect(tester.getSize(validateButton), standardSize);
-        final validateMaterial = tester.widget<Material>(
-          find
-              .descendant(of: validateButton, matching: find.byType(Material))
-              .first,
-        );
-        expect(validateMaterial.shape, const CircleBorder());
-        expect(validateMaterial.color, Colors.transparent);
-        expect(
-          find.descendant(
-            of: find.byType(BottomToolPill),
-            matching: find.byType(BottomControlDivider),
-          ),
-          findsNothing,
-        );
-        // Libre et Original n'affichent que leur icône, avec un libellé
-        // accessible en infobulle.
+        // Libre et Original n'affichent que leur icône.
         for (final hidden in const ['Libre', 'Original']) {
           expect(
-            find.descendant(of: ratioControl, matching: find.text(hidden)),
+            find.descendant(
+              of: find.byKey(ratioKey),
+              matching: find.text(hidden),
+            ),
             findsNothing,
           );
           expect(find.byTooltip(hidden), findsOneWidget);
         }
         final originalIcon = find.descendant(
-          of: ratioControl,
+          of: find.byKey(ratioKey),
           matching: find.byIcon(Icons.crop_original),
         );
         final libreIcon = find.descendant(
-          of: ratioControl,
+          of: find.byKey(ratioKey),
           matching: find.byIcon(Icons.crop_free),
         );
         expect(originalIcon, findsOneWidget);
         expect(libreIcon, findsOneWidget);
-        // Original est placé avant Libre (verticalement).
+        // Original précède Libre dans le carrousel.
         expect(
-          tester.getCenter(originalIcon).dy,
-          lessThan(tester.getCenter(libreIcon).dy),
+          tester.getCenter(originalIcon).dx,
+          lessThan(tester.getCenter(libreIcon).dx),
         );
-        // Plus aucun autre réglage de rognage dans la pilule.
+
+        // Bouton vert de validation sous le carrousel.
+        final validateButton = find.byKey(
+          const ValueKey('crop-validate-button'),
+        );
+        expect(validateButton, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('crop-validate-pill')),
+            matching: validateButton,
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: validateButton,
+            matching: find.byIcon(Icons.check),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Valider le rognage'), findsOneWidget);
+        expect(
+          tester.getCenter(validateButton).dy,
+          greaterThan(tester.getCenter(carousel).dy),
+        );
+        final filled = tester.widget<FilledButton>(validateButton);
+        expect(filled.onPressed, isNotNull);
+        expect(
+          filled.style?.backgroundColor?.resolve(const {}),
+          cropValidateButtonColor,
+        );
+        expect(tester.getSize(validateButton).height, 40);
+
+        // Aucun autre réglage de rognage dans le panneau.
         for (final key in const [
           'control-slider-tool:crop-straighten',
           'control-choice-tool:crop-cropOverlay',
@@ -247,7 +242,7 @@ void main() {
         }
         expect(
           find.descendant(
-            of: find.byType(BottomToolPill),
+            of: find.byKey(const ValueKey('crop-properties-panel')),
             matching: find.byType(Slider),
           ),
           findsNothing,
@@ -255,8 +250,15 @@ void main() {
 
         final ratio = option('ratio');
         expect(session.choiceValue('tool:crop', ratio), 'Libre');
-        await _tapChoiceOption(tester, ratioKey, '16:9');
+        final option169 = find.byKey(
+          const ValueKey('control-option-tool:crop-ratio-16:9'),
+        );
+        await tester.ensureVisible(option169);
+        await tester.pumpAndSettle();
+        await tester.tap(option169);
+        await tester.pumpAndSettle();
         expect(session.choiceValue('tool:crop', ratio), '16:9');
+
         await tester.ensureVisible(originalIcon);
         await tester.pumpAndSettle();
         await tester.tap(originalIcon);
@@ -272,58 +274,6 @@ void main() {
       _useSurface(tester, const Size(390, 844));
       final session = MockSession();
       addTearDown(session.dispose);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: EditorScreen(session: session),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await _tapKey(tester, const ValueKey('rail-tool-crop'));
-      expect(session.activeToolId, 'crop');
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('un second appui sur le Rognage sélectionné quitte l\'outil', (
-      tester,
-    ) async {
-      _useSurface(tester, const Size(1200, 900));
-      final session = MockSession();
-      addTearDown(session.dispose);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: EditorScreen(session: session),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await _tapKey(tester, const ValueKey('rail-tool-crop'));
-      expect(session.activeToolId, 'crop');
-      expect(find.byType(BottomToolPill), findsOneWidget);
-
-      // Fermer les options sélectionne la Main et réaffiche la barre d'outils.
-      await _tapKey(tester, const ValueKey('bottom-options-close-button'));
-      expect(session.activeToolId, 'hand');
-      expect(find.byType(BottomToolPill), findsNothing);
-      expect(find.byType(ToolSettingsPanel), findsNothing);
-      expect(find.byKey(const ValueKey('rail-tool-crop')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('le bouton vert de validation applique et quitte l\'outil', (
-      tester,
-    ) async {
-      _useSurface(tester, const Size(1200, 900));
-      final session = MockSession();
-      addTearDown(session.dispose);
-      // Le rognage ne gère pas les calques texte : on sélectionne ici le
-      // calque raster pour valider un rognage réel.
       session.selectLayer('l-bg');
 
       await tester.pumpWidget(
@@ -336,6 +286,71 @@ void main() {
 
       await _tapKey(tester, const ValueKey('rail-tool-crop'));
       expect(session.activeToolId, 'crop');
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(
+        find.byKey(const ValueKey('crop-properties-panel')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('crop-validate-button')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('un second appui sur le Rognage sélectionné quitte l\'outil', (
+      tester,
+    ) async {
+      _useSurface(tester, const Size(1200, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _tapKey(tester, const ValueKey('rail-tool-crop'));
+      expect(session.activeToolId, 'crop');
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(
+        find.byKey(const ValueKey('crop-properties-panel')),
+        findsOneWidget,
+      );
+
+      await _tapKey(tester, const ValueKey('rail-tool-crop'));
+      expect(session.activeToolId, 'hand');
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+      expect(find.byKey(const ValueKey('crop-properties-panel')), findsNothing);
+      expect(find.byKey(const ValueKey('rail-tool-crop')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('le bouton vert de validation applique et quitte l\'outil', (
+      tester,
+    ) async {
+      _useSurface(tester, const Size(1200, 900));
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _tapKey(tester, const ValueKey('rail-tool-crop'));
+      expect(session.activeToolId, 'crop');
+      expect(find.byType(BottomToolPill), findsNothing);
       expect(
         find.byKey(const ValueKey('crop-validate-button')),
         findsOneWidget,
@@ -345,6 +360,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.activeToolId, 'hand');
       expect(find.byType(BottomToolPill), findsNothing);
+      expect(find.byKey(const ValueKey('crop-properties-panel')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -365,21 +381,20 @@ void main() {
           );
           await tester.pumpAndSettle();
           await _tapKey(tester, const ValueKey('rail-tool-crop'));
-          expect(find.byType(BottomToolPill), findsOneWidget);
+          expect(find.byType(BottomToolPill), findsNothing);
           final validateButton = find.byKey(
             const ValueKey('crop-validate-button'),
           );
-          final validate = tester.widget<InkWell>(
-            find.descendant(of: validateButton, matching: find.byType(InkWell)),
+          expect(validateButton, findsOneWidget);
+          final filled = tester.widget<FilledButton>(validateButton);
+          expect(filled.onPressed, isNull);
+          expect(find.text('Valider le rognage'), findsOneWidget);
+          expect(
+            filled.style?.backgroundColor?.resolve(const {
+              WidgetState.disabled,
+            }),
+            isNot(cropValidateButtonColor),
           );
-          expect(validate.onTap, isNull);
-          expect(find.byTooltip('Valider le rognage'), findsOneWidget);
-          final material = tester.widget<Material>(
-            find
-                .descendant(of: validateButton, matching: find.byType(Material))
-                .first,
-          );
-          expect(material.color, isNot(const Color(0xFF2ECC71)));
           expect(tester.takeException(), isNull);
         }
       },
@@ -418,9 +433,7 @@ void main() {
           find.byKey(const ValueKey('arrange-properties-panel')),
           findsOneWidget,
         );
-        final carousel = find.byKey(
-          const ValueKey('arrange-options-carousel'),
-        );
+        final carousel = find.byKey(const ValueKey('arrange-options-carousel'));
         expect(carousel, findsOneWidget);
         expect(
           find.byKey(const ValueKey('arrange-options-switch')),
@@ -580,7 +593,10 @@ void main() {
         // Quitte l'outil actif initial (Pinceau) via un outil migré, puis
         // revient sur le Pinceau : ses réglages vivent dans les pilules du bas.
         await _tapKey(tester, const ValueKey('rail-tool-crop'));
-        await _tapKey(tester, const ValueKey('bottom-options-close-button'));
+        expect(
+          find.byKey(const ValueKey('crop-properties-panel')),
+          findsOneWidget,
+        );
         await _tapKey(tester, const ValueKey('rail-tool-draw'));
         expect(session.activeToolId, 'draw');
         expect(find.byType(BottomToolPill), findsNothing);

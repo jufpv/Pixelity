@@ -8,9 +8,8 @@ import 'package:pixelity/core/widgets.dart';
 import 'support/mock_session.dart';
 
 import 'package:pixelity/domain/catalog.dart' as catalog;
-import 'package:pixelity/features/editor/bottom_crop_controls.dart';
+import 'package:pixelity/features/editor/panels/crop_properties_panel.dart';
 import 'package:pixelity/features/editor/bottom_tool_controls.dart';
-import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/panels/color_picker.dart';
 import 'package:pixelity/features/editor/tool_settings_panel.dart';
@@ -180,19 +179,15 @@ void main() {
       addTearDown(session.dispose);
       session.selectTool('crop');
 
+      session.selectLayer('l-bg');
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(),
           home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: BottomToolPill(
-                children: [
-                  BottomCropValidateControls(
-                    session: session,
-                    onValidate: () {},
-                  ),
-                ],
+            body: Center(
+              child: SizedBox(
+                width: 320,
+                child: CropPropertiesPanel(session: session, onValidate: () {}),
               ),
             ),
           ),
@@ -201,8 +196,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final validate = find.byKey(const ValueKey('crop-validate-button'));
-      expect(tester.getSize(validate), const Size(40, 40));
-      expect(find.byTooltip('Valider le rognage'), findsOneWidget);
+      expect(tester.getSize(validate).height, 40);
+      expect(tester.getSize(validate).width, greaterThan(40));
+      expect(find.text('Valider le rognage'), findsOneWidget);
 
       await tester.pumpWidget(
         MaterialApp(

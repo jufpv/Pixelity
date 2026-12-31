@@ -58,16 +58,22 @@ void _expectLeftToolState(WidgetTester tester, MockSession session, String id) {
       findsNothing,
       reason: 'la Main ne montre ni pilule ni panneau',
     );
-  } else if (id == 'arrange') {
+  } else if (id == 'arrange' || id == 'crop') {
     expect(
       find.byType(BottomToolPill),
       findsNothing,
-      reason: 'Disposition expose ses options dans le panneau Propriétés',
+      reason: '$id expose ses options dans le panneau Propriétés',
     );
     expect(
-      find.byKey(const ValueKey('arrange-properties-panel')),
+      find.byKey(
+        ValueKey(
+          id == 'arrange'
+              ? 'arrange-properties-panel'
+              : 'crop-properties-panel',
+        ),
+      ),
       findsOneWidget,
-      reason: 'le panneau Propriétés de Disposition reste ouvert',
+      reason: 'le panneau Propriétés de $id reste ouvert',
     );
   } else {
     expect(
@@ -145,7 +151,6 @@ void main() {
 
       const cases = <(String, String)>[
         ('select', 'control-choice-tool:select-mode'),
-        ('crop', 'control-choice-tool:crop-ratio'),
       ];
 
       String? previousKey;
@@ -176,6 +181,21 @@ void main() {
         expect(tester.takeException(), isNull);
         previousKey = key;
       }
+
+      // Le Rognage n'a plus de pilule : ses options vivent dans Propriétés.
+      await _closeOptions(tester);
+      await _tapKey(tester, 'rail-tool-crop');
+      expect(session.activeToolId, 'crop');
+      expect(find.byType(BottomToolPill), findsNothing);
+      expect(
+        find.byKey(const ValueKey('crop-properties-panel')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
+        findsOneWidget,
+      );
+      expect(find.byType(ToolSettingsPanel), findsNothing);
     },
   );
 
@@ -333,7 +353,7 @@ void main() {
         expect(glass.tint!.a, lessThan(1));
       }
 
-      await verifyCloseButton('crop');
+      await verifyCloseButton('select');
       await _closeOptions(tester);
       await verifyCloseButton('layerSelect');
       expect(session.activeToolId, 'layerSelect');

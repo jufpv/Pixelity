@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
-import 'bottom_crop_controls.dart';
 import 'bottom_paint_controls.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_photo_controls.dart';
@@ -94,21 +93,9 @@ Widget? buildBottomToolPill(
   if (tool.options.isEmpty) return null;
 
   if (tool.id == 'crop') {
-    return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-crop'),
-        child: BottomCropControls(session: session),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-crop-validate'),
-        tint: cropValidatePillTint,
-        borderColor: cropValidatePillBorder,
-        child: BottomCropValidateControls(
-          session: session,
-          onValidate: onValidateCrop ?? () {},
-        ),
-      ),
-    ]);
+    // Les formats et la validation du Rognage vivent dans le panneau
+    // Propriétés : aucune pilule d'options à gauche.
+    return null;
   }
   if (tool.id == 'arrange') {
     // Les options de Disposition vivent dans le carrousel du panneau

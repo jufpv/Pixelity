@@ -6,7 +6,6 @@ import 'support/mock_session.dart';
 import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/controls.dart';
 import 'package:pixelity/features/editor/bottom_tool_controls.dart';
-import 'package:pixelity/features/editor/bottom_crop_controls.dart';
 import 'package:pixelity/features/editor/bottom_tool_pill.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/tool_bottom_router.dart';
@@ -353,16 +352,21 @@ void main() {
         expect(built, isNull);
         expect(find.byType(BottomToolPill), findsNothing);
 
-        // Outil migré avec options (Recadrage) : pilule et contrôles.
-        session.selectTool('crop');
-        await buildFor(const {'crop'});
+        // Outil migré avec options (Sélection) : pilule et contrôles.
+        session.selectTool('select');
+        await buildFor(const {'select'});
         expect(built, isA<BottomToolPill>());
         expect(find.byType(BottomToolPill), findsOneWidget);
-        expect(find.byType(BottomCropControls), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('control-choice-tool:crop-ratio')),
+          find.byKey(const ValueKey('control-choice-tool:select-mode')),
           findsOneWidget,
         );
+
+        // Les options de Recadrage vivent dans Propriétés : plus de pilule.
+        session.selectTool('crop');
+        await buildFor(const {'crop'});
+        expect(built, isNull);
+        expect(find.byType(BottomToolPill), findsNothing);
       },
     );
   });
@@ -375,7 +379,6 @@ void main() {
       addTearDown(session.dispose);
 
       for (final id in const [
-        'crop',
         'select',
         'fill',
         'detailBrush',
@@ -430,12 +433,12 @@ void main() {
   );
 
   testWidgets(
-    'Texte, Dessin et Plume n’ont plus de pilule du bas : leurs propriétés vivent dans Propriétés',
+    'Texte, Dessin, Plume et Rognage n’ont plus de pilule du bas : leurs propriétés vivent dans Propriétés',
     (tester) async {
       _useSurface(tester, const Size(1200, 900));
       final session = MockSession();
       addTearDown(session.dispose);
-      for (final id in const ['text', 'draw', 'pen']) {
+      for (final id in const ['text', 'draw', 'pen', 'crop']) {
         session.selectTool(id);
         await tester.pumpWidget(
           MaterialApp(
@@ -481,7 +484,7 @@ void main() {
     });
 
     testWidgets(
-      'migre Recadrage vers la pilule du bas et laisse les autres au panneau',
+      'expose Recadrage dans Propriétés et laisse Dessin au panneau de repli',
       (tester) async {
         _useSurface(tester, const Size(1200, 1200));
         final session = MockSession();
@@ -502,10 +505,11 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('rail-tool-crop')));
         await tester.pumpAndSettle();
         expect(session.activeToolId, 'crop');
-        expect(find.byType(BottomToolPill), findsOneWidget);
+        expect(find.byType(BottomToolPill), findsNothing);
         expect(find.byType(ToolSettingsPanel), findsNothing);
+        expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('bottom-tool-pill-surface')),
+          find.byKey(const ValueKey('crop-properties-panel')),
           findsOneWidget,
         );
         expect(
@@ -513,10 +517,6 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(
-          find.byKey(const ValueKey('bottom-options-close-button')),
-        );
-        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
         await tester.pumpAndSettle();
         expect(session.activeToolId, 'draw');
