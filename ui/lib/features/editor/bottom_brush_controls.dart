@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/eraser_icon.dart';
+import '../../core/pill.dart';
 import '../../core/pill_switch.dart';
 import '../../core/smudge_icon.dart';
 import '../../domain/catalog.dart';
@@ -31,7 +32,6 @@ const List<String> _drawModes = [
   'Clonage',
   'Réparation',
   'Remplissage',
-  'Gomme',
 ];
 
 Widget _drawModeIcon(String option, Color color, ControlSpec? modeControl) {
@@ -54,6 +54,39 @@ Widget _drawModeIcon(String option, Color color, ControlSpec? modeControl) {
     size: 18,
     color: color,
   );
+}
+
+/// Bouton Gomme indépendant, placé dans sa propre pilule tout en haut de la
+/// colonne des options Dessin.
+class BottomDrawEraserButton extends StatelessWidget {
+  const BottomDrawEraserButton({super.key, required this.session});
+
+  final PixelitySession session;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: PillButton.width,
+      child: ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          final active = _drawMode(session) == 'Gomme';
+          return PillButton(
+            key: const ValueKey('draw-mode-Gomme'),
+            icon: Icons.cleaning_services_outlined,
+            tooltip: 'Gomme',
+            active: active,
+            onTap: () => session.setChoice(_drawOwnerId, 'mode', 'Gomme'),
+            iconBuilder: (color) => EraserIcon(
+              key: const ValueKey('draw-mode-eraser-icon'),
+              size: 18,
+              color: color,
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// Interrupteur de tous les modes de dessin, dans la pilule des outils de

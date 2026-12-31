@@ -44,7 +44,7 @@ void main() {
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
       // Le switch est seul dans sa pilule ; l'Estompe n'a aucune option propre.
-      expect(find.byType(BottomPill), findsOneWidget);
+      expect(find.byType(BottomPill), findsNWidgets(2));
       expect(
         find.byKey(const ValueKey('bottom-pill-draw-mode')),
         findsOneWidget,
@@ -63,9 +63,7 @@ void main() {
 
       // Variables communes dans le panneau Propriétés : type, couleur, taille,
       // opacité, dureté.
-      final properties = find.byKey(
-        const ValueKey('draw-properties-panel'),
-      );
+      final properties = find.byKey(const ValueKey('draw-properties-panel'));
       expect(properties, findsOneWidget);
       for (final key in const [
         'brush-type-selector',

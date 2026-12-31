@@ -65,7 +65,7 @@ void main() {
 
     expect(find.byType(ToolSettingsPanel), findsNothing);
     expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byType(BottomPill), findsOneWidget);
+    expect(find.byType(BottomPill), findsNWidgets(2));
     expect(find.byKey(const ValueKey('bottom-pill-detailBrush')), findsNothing);
     expect(find.byKey(const ValueKey('bottom-pill-draw-mode')), findsOneWidget);
     expect(find.byKey(const ValueKey('bottom-pill-draw')), findsNothing);
@@ -81,9 +81,7 @@ void main() {
     final modeSpec = tool.options.firstWhere((option) => option.id == 'mode');
     expect(session.choiceValue('tool:draw', modeSpec), 'Saturer');
     final controls = {for (final control in tool.options) control.id: control};
-    final properties = find.byKey(
-      const ValueKey('draw-properties-panel'),
-    );
+    final properties = find.byKey(const ValueKey('draw-properties-panel'));
     expect(properties, findsOneWidget);
 
     for (final key in const [
@@ -130,9 +128,7 @@ void main() {
       final opacitySpec = tool.options.firstWhere(
         (option) => option.id == 'opacity',
       );
-      final properties = find.byKey(
-        const ValueKey('draw-properties-panel'),
-      );
+      final properties = find.byKey(const ValueKey('draw-properties-panel'));
       const commonKeys = [
         'brush-type-selector',
         'control-slider-tool:draw-size',
@@ -147,7 +143,7 @@ void main() {
         expect(session.choiceValue('tool:draw', modeSpec), mode);
         expect(find.byType(ToolSettingsPanel), findsNothing);
         expect(find.byType(BottomToolPill), findsOneWidget);
-        expect(find.byType(BottomPill), findsOneWidget);
+        expect(find.byType(BottomPill), findsNWidgets(2));
         expect(find.byKey(const ValueKey('bottom-pill-patch')), findsNothing);
         expect(
           find.byKey(const ValueKey('bottom-pill-patch-options')),
@@ -155,7 +151,10 @@ void main() {
         );
         for (final key in commonKeys) {
           expect(
-            find.descendant(of: properties, matching: find.byKey(ValueKey(key))),
+            find.descendant(
+              of: properties,
+              matching: find.byKey(ValueKey(key)),
+            ),
             findsOneWidget,
             reason: '$mode / $key',
           );

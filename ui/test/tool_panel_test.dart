@@ -1276,7 +1276,11 @@ void main() {
 
       expect(find.byType(ToolSettingsPanel), findsNothing);
       expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(BottomPill), findsOneWidget);
+      expect(find.byType(BottomPill), findsNWidgets(2));
+      expect(
+        find.byKey(const ValueKey('bottom-pill-draw-eraser')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('bottom-pill-draw-mode')),
         findsOneWidget,
@@ -1310,10 +1314,25 @@ void main() {
         'Clonage',
         'Réparation',
         'Remplissage',
-        'Gomme',
       ]) {
         expect(find.byKey(ValueKey('draw-mode-$mode')), findsOneWidget);
       }
+      final eraserPill = find.byKey(const ValueKey('bottom-pill-draw-eraser'));
+      final modePill = find.byKey(const ValueKey('bottom-pill-draw-mode'));
+      final eraserOption = find.byKey(const ValueKey('draw-mode-Gomme'));
+      expect(eraserOption, findsOneWidget);
+      expect(
+        find.descendant(of: eraserPill, matching: eraserOption),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: modePill, matching: eraserOption),
+        findsNothing,
+      );
+      expect(
+        tester.getRect(eraserPill).top,
+        lessThan(tester.getRect(modePill).top),
+      );
 
       // Les réglages sont dans le panneau Propriétés, plus dans une pilule.
       await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
@@ -1352,12 +1371,15 @@ void main() {
           reason: 'ordre des réglages dans Propriétés',
         );
       }
+      final waveIcon = find.byKey(const ValueKey('brush-type-wave-icon'));
       expect(
-        find.descendant(
-          of: selector,
-          matching: find.byKey(const ValueKey('brush-type-wave-icon')),
-        ),
+        find.descendant(of: properties, matching: waveIcon),
         findsOneWidget,
+      );
+      expect(find.descendant(of: selector, matching: waveIcon), findsNothing);
+      expect(
+        tester.getCenter(waveIcon).dx,
+        lessThan(tester.getCenter(selector).dx),
       );
       expect(find.byTooltip('Type de pinceau'), findsOneWidget);
       for (final hidden in const [
@@ -1475,6 +1497,112 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('vector-boolean-union')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'le panneau Propriétés Dessin compacte chaque réglage en icône à gauche et commande à droite',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-draw')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rail-tool-draw')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await tester.pumpAndSettle();
+
+      final properties = find.byKey(const ValueKey('draw-properties-panel'));
+      expect(properties, findsOneWidget);
+
+      // Aucun libellé superflu : ni titre, ni mode, ni intitulés de propriétés.
+      for (final label in const [
+        'Propriétés du dessin',
+        'Type de pinceau',
+        'Couleur',
+        'Taille',
+        'Opacité',
+        'Dureté',
+        'Toucher pour choisir',
+      ]) {
+        expect(
+          find.descendant(of: properties, matching: find.text(label)),
+          findsNothing,
+          reason: label,
+        );
+      }
+
+      final brushRow = find.byKey(const ValueKey('draw-properties-brush-row'));
+      final selector = find.byKey(const ValueKey('brush-type-selector'));
+      final waveIcon = find.byKey(const ValueKey('brush-type-wave-icon'));
+      final colorRow = find.byKey(
+        const ValueKey('control-color-tool:draw-color'),
+      );
+      final colorOption = find.byKey(const ValueKey('draw-color-option'));
+      final sizeRow = find.byKey(
+        const ValueKey('control-slider-tool:draw-size'),
+      );
+      final opacityRow = find.byKey(
+        const ValueKey('control-slider-tool:draw-opacity'),
+      );
+      final hardnessRow = find.byKey(
+        const ValueKey('control-slider-tool:draw-hardness'),
+      );
+
+      // Icône à gauche, commande à droite et même axe vertical sur chaque
+      // ligne ; toutes les icônes partagent la même colonne.
+      final leadingX = tester.getCenter(waveIcon).dx;
+      void expectIconLeftOf(String label, Finder icon, Finder control) {
+        final iconCenter = tester.getCenter(icon);
+        final controlCenter = tester.getCenter(control);
+        expect(controlCenter.dx, greaterThan(iconCenter.dx), reason: label);
+        expect(
+          (iconCenter.dy - controlCenter.dy).abs(),
+          lessThan(1.5),
+          reason: '$label aligné verticalement',
+        );
+        expect(iconCenter.dx, closeTo(leadingX, 0.5), reason: '$label icône');
+      }
+
+      expect(brushRow, findsOneWidget);
+      expect(find.descendant(of: brushRow, matching: selector), findsOneWidget);
+      expectIconLeftOf('type de pinceau', waveIcon, selector);
+      expectIconLeftOf(
+        'couleur',
+        find.descendant(of: colorRow, matching: find.byType(Icon)),
+        colorOption,
+      );
+      expectIconLeftOf(
+        'taille',
+        find.descendant(of: sizeRow, matching: find.byType(Icon)),
+        find.descendant(of: sizeRow, matching: find.byType(Slider)),
+      );
+      expectIconLeftOf(
+        'opacité',
+        find.descendant(of: opacityRow, matching: find.byType(Icon)),
+        find.descendant(of: opacityRow, matching: find.byType(Slider)),
+      );
+      expectIconLeftOf(
+        'dureté',
+        find.descendant(of: hardnessRow, matching: find.byType(Icon)),
+        find.descendant(of: hardnessRow, matching: find.byType(Slider)),
+      );
     },
   );
 

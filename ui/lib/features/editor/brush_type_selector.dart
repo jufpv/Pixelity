@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/floating_card.dart';
 import '../../core/floating_panel_host.dart';
-import '../../core/pill.dart';
 import '../../core/session_listenable.dart';
 import '../../core/theme.dart';
 import '../../domain/brush_presets.dart';
@@ -90,26 +89,95 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector> {
     );
   }
 
+  String _currentBrushName() {
+    for (final brush in catalog.brushes) {
+      if (brushPresetMatches(widget.session, _ownerId, brush)) {
+        return brush.name;
+      }
+    }
+    return 'Personnalisé';
+  }
+
   @override
   Widget build(BuildContext context) {
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: _popup,
-      child: SizedBox(
-        width: PillButton.width,
-        child: PillButton(
-          key: const ValueKey('brush-type-selector'),
-          icon: Icons.gesture,
-          tooltip: 'Type de pinceau',
-          active: _open,
-          onTap: _toggle,
-          iconBuilder: (color) => CustomPaint(
-            key: const ValueKey('brush-type-wave-icon'),
-            size: const Size(22, 18),
-            painter: _BrushTypeWavePainter(color: color),
-          ),
-        ),
+      child: ListenableBuilder(
+        listenable: widget.session,
+        builder: (context, _) {
+          final name = _currentBrushName();
+          return Tooltip(
+            message: 'Type de pinceau',
+            child: Semantics(
+              button: true,
+              label: 'Type de pinceau : $name',
+              excludeSemantics: true,
+              child: Material(
+                type: MaterialType.transparency,
+                borderRadius: BorderRadius.circular(Radii.s),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey('brush-type-selector'),
+                  onTap: _toggle,
+                  borderRadius: BorderRadius.circular(Radii.s),
+                  hoverColor: Colors.white.withValues(alpha: 0.12),
+                  child: SizedBox(
+                    height: 34,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              name,
+                              key: const ValueKey('draw-properties-brush-name'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: UiFont.family,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: Pal.text,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            _open ? Icons.expand_less : Icons.expand_more,
+                            size: 18,
+                            color: _open ? Pal.accent : Pal.textDim,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
+    );
+  }
+}
+
+/// Icône ondulée du type de pinceau, partagée avec les réglages Dessin.
+class BrushTypeWaveIcon extends StatelessWidget {
+  const BrushTypeWaveIcon({
+    super.key,
+    this.color = Colors.white,
+    this.size = const Size(22, 18),
+  });
+
+  final Color color;
+  final Size size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: size,
+      painter: _BrushTypeWavePainter(color: color),
     );
   }
 }

@@ -223,6 +223,10 @@ Widget? buildBottomToolPill(
   if (tool.id == 'draw') {
     return zone([
       BottomPill(
+        key: const ValueKey('bottom-pill-draw-eraser'),
+        child: BottomDrawEraserButton(session: session),
+      ),
+      BottomPill(
         key: const ValueKey('bottom-pill-draw-mode'),
         child: BottomDrawModeSwitch(session: session),
       ),
