@@ -2894,6 +2894,42 @@ class _CanvasPaneState extends State<CanvasPane> {
     return (xs: xs, ys: ys);
   }
 
+  /// Cibles d'aimantation pour le glissement d'un nœud vectoriel : repères du
+  /// document, bords/centres des autres calques et ancres des tracés visibles
+  /// (hors ancre en cours de déplacement).
+  ({Set<double> xs, Set<double> ys}) _nodeSnapTargets(
+    PixelitySession session,
+    String layerId,
+    NodeRef dragged,
+  ) {
+    final base = _snapTargets(session, {layerId});
+    final xs = <double>{...base.xs};
+    final ys = <double>{...base.ys};
+    final layers = session.layers;
+    for (final layer in layers) {
+      if (layer.kind != LayerKind.vector || layer.vector == null) continue;
+      if (!isLayerEffectivelyVisible(layers, layer.id)) continue;
+      final world = layerWorldTransform(layers, layer.id);
+      final subpaths = layer.vector!.path.subpaths;
+      for (var s = 0; s < subpaths.length; s++) {
+        final nodes = subpaths[s].nodes;
+        for (var n = 0; n < nodes.length; n++) {
+          if (layer.id == layerId &&
+              s == dragged.subpathIndex &&
+              n == dragged.nodeIndex) {
+            continue;
+          }
+          final point = world.applyPoint(
+            Offset(nodes[n].point.x, nodes[n].point.y),
+          );
+          if (point.dx.isFinite) xs.add(point.dx);
+          if (point.dy.isFinite) ys.add(point.dy);
+        }
+      }
+    }
+    return (xs: xs, ys: ys);
+  }
+
   Rect? _boundsUnionForIds(PixelitySession session, Iterable<String> ids) {
     Rect? union;
     for (final layer in session.layers) {
@@ -4659,6 +4695,8 @@ class _CanvasPaneState extends State<CanvasPane> {
           _nodeDragDownDoc = point;
           _nodeDragStarted = false;
           _nodeDragOverride = null;
+          _snapGuideX = null;
+          _snapGuideY = null;
           selectedNodeRef.value = hit.ref;
           _nodesDragLayerId = session.selectedLayer?.id;
           if (mounted) setState(() {});
@@ -4864,7 +4902,27 @@ class _CanvasPaneState extends State<CanvasPane> {
       _nodeEditActive = true;
     }
     final worldTransform = layerWorldTransform(session.layers, layerId);
-    final localPoint = worldTransform.inversePoint(point) ?? point;
+    var localPoint = worldTransform.inversePoint(point) ?? point;
+    double? guideX;
+    double? guideY;
+    if (session.snapEnabled && session.document != null) {
+      final worldPoint = worldTransform.applyPoint(localPoint);
+      final targets = _nodeSnapTargets(session, layerId, hit.ref);
+      final threshold = 9 / _safeDisplayScale;
+      final snappedX = _snapEdgeToTargets(worldPoint.dx, targets.xs, threshold);
+      final snappedY = _snapEdgeToTargets(worldPoint.dy, targets.ys, threshold);
+      if (snappedX.guide != null || snappedY.guide != null) {
+        final snappedWorld = Offset(
+          worldPoint.dx + snappedX.delta,
+          worldPoint.dy + snappedY.delta,
+        );
+        localPoint = worldTransform.inversePoint(snappedWorld) ?? localPoint;
+        guideX = snappedX.guide;
+        guideY = snappedY.guide;
+      }
+    }
+    _snapGuideX = guideX;
+    _snapGuideY = guideY;
     final part = switch (hit.kind) {
       _NodeHitKind.anchor => 'anchor',
       _NodeHitKind.inHandle => 'inHandle',
@@ -5457,6 +5515,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     _nodesDragLayerId = null;
     _nodeDragDownDoc = null;
     _nodeDragStarted = false;
+    _snapGuideX = null;
+    _snapGuideY = null;
     if (_nodeEditActive) {
       session.endNodeEdit();
       _nodeEditActive = false;

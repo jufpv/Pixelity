@@ -630,6 +630,108 @@ void main() {
   );
 
   testWidgets(
+    'outil Plume (édition de nœuds) : le magnétisme aimante l\'ancre sur les repères',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(20, 20),
+          VectorPointData(50, 20),
+          VectorPointData(50, 50),
+        ]),
+      );
+      final layerId = session.selectedLayer!.id;
+      session.selectTool('pen');
+      await tester.pump();
+
+      final start = _screenOf(tester, const Offset(20, 20));
+      final end = _screenOf(tester, const Offset(34, 33));
+      final gesture = await tester.startGesture(start);
+      await gesture.moveBy(end - start);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      final moved = layer.vector!.path.subpaths.single.nodes.first.point;
+      expect(moved.x, closeTo(100 / 3, 0.05));
+      expect(moved.y, closeTo(100 / 3, 0.05));
+    },
+  );
+
+  testWidgets(
+    'outil Plume (édition de nœuds) : le magnétisme aimante un nœud sur l\'ancre d\'un autre tracé',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(10, 10),
+          VectorPointData(90, 10),
+          VectorPointData(60, 42),
+          VectorPointData(90, 90),
+          VectorPointData(10, 90),
+        ]),
+        name: 'A',
+      );
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(20, 20),
+          VectorPointData(50, 20),
+          VectorPointData(50, 50),
+        ]),
+        name: 'B',
+      );
+      final layerId = session.selectedLayer!.id;
+      session.selectTool('pen');
+      await tester.pump();
+
+      final start = _screenOf(tester, const Offset(20, 20));
+      final end = _screenOf(tester, const Offset(61, 41));
+      final gesture = await tester.startGesture(start);
+      await gesture.moveBy(end - start);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      final moved = layer.vector!.path.subpaths.single.nodes.first.point;
+      expect(moved.x, closeTo(60, 0.05));
+      expect(moved.y, closeTo(42, 0.05));
+    },
+  );
+
+  testWidgets(
+    'outil Plume (édition de nœuds) : sans magnétisme l\'ancre reste au pointeur',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.toggleSnap();
+      session.addVectorLayer(
+        _pathVector(const [
+          VectorPointData(20, 20),
+          VectorPointData(50, 20),
+          VectorPointData(50, 50),
+        ]),
+      );
+      final layerId = session.selectedLayer!.id;
+      session.selectTool('pen');
+      await tester.pump();
+
+      final start = _screenOf(tester, const Offset(20, 20));
+      final end = _screenOf(tester, const Offset(34, 33));
+      final gesture = await tester.startGesture(start);
+      await gesture.moveBy(end - start);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      final layer = session.layers.firstWhere((l) => l.id == layerId);
+      final moved = layer.vector!.path.subpaths.single.nodes.first.point;
+      expect(moved.x, closeTo(34, 0.5));
+      expect(moved.y, closeTo(33, 0.5));
+    },
+  );
+
+  testWidgets(
     'outil Plume (édition de nœuds) après déplacement : points et glissement suivent la transformation',
     (tester) async {
       final session = await _pumpCanvas(tester);
@@ -645,6 +747,8 @@ void main() {
       session.beginLayerTransform(layerId);
       session.updateLayerTransform(layerId, 30, 10);
       session.endLayerTransform();
+      // Ce test vérifie la conversion de repère, pas l'aimantation.
+      session.toggleSnap();
       session.selectTool('pen');
       await tester.pump();
 
