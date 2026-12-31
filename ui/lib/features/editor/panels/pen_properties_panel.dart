@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/elastic_slider.dart';
 import '../../../core/format.dart';
-import '../../../core/pill_slider.dart';
+import '../../../core/stroke_size_preview_overlay.dart';
 import '../../../core/theme.dart';
 import '../../../domain/catalog.dart';
 import '../../../domain/controls.dart';
@@ -243,7 +243,7 @@ class _PenColorRow extends StatelessWidget {
   }
 }
 
-class _PenSliderRow extends StatelessWidget {
+class _PenSliderRow extends StatefulWidget {
   const _PenSliderRow({
     super.key,
     required this.control,
@@ -262,80 +262,81 @@ class _PenSliderRow extends StatelessWidget {
   final double displayScale;
 
   @override
+  State<_PenSliderRow> createState() => _PenSliderRowState();
+}
+
+class _PenSliderRowState extends State<_PenSliderRow> {
+  bool _adjusting = false;
+
+  void _setAdjusting(bool value) {
+    if (_adjusting == value) return;
+    setState(() => _adjusting = value);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final control = widget.control;
+    final value = widget.value;
     final modified = (value - control.defaultValue).abs() > 1e-9;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (previewKey != null)
-          Row(
-            children: [
-              const SizedBox(width: 34),
-              Expanded(
-                child: SizedBox(
-                  height: StrokeSizePreview.height,
-                  child: IgnorePointer(
-                    child: StrokeSizePreview(
-                      key: previewKey,
-                      value: value,
-                      min: control.min,
-                      max: control.max,
-                      color: previewColor,
-                      displayScale: displayScale,
-                      valueLabel: control.format(value),
-                    ),
-                  ),
-                ),
+    final slider = ElasticSlider(
+      value: value,
+      min: control.min,
+      max: control.max,
+      step: control.step,
+      semanticLabel: '${control.label} ${control.format(value)}',
+      onChangeStart: widget.previewKey == null
+          ? null
+          : () => _setAdjusting(true),
+      onChangeEnd: widget.previewKey == null
+          ? null
+          : () => _setAdjusting(false),
+      onChanged: widget.onChanged,
+    );
+    final track = widget.previewKey == null
+        ? slider
+        : StrokeSizePreviewOverlay(
+            visible: _adjusting && widget.previewKey != null,
+            value: value,
+            min: control.min,
+            max: control.max,
+            previewKey: widget.previewKey,
+            color: widget.previewColor,
+            displayScale: widget.displayScale,
+            valueLabel: control.format(value),
+            child: slider,
+          );
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          _PropertyLeadingIcon(
+            child: Tooltip(
+              message: control.label,
+              child: Icon(
+                control.icon ?? Icons.tune,
+                size: 20,
+                color: modified ? Pal.accent : Pal.textDim,
               ),
-              if (previewKey == null) const SizedBox(width: 48),
-            ],
+            ),
           ),
-        SizedBox(
-          height: 40,
-          child: Row(
-            children: [
-              _PropertyLeadingIcon(
-                child: Tooltip(
-                  message: control.label,
-                  child: Icon(
-                    control.icon ?? Icons.tune,
-                    size: 20,
-                    color: modified ? Pal.accent : Pal.textDim,
-                  ),
-                ),
+          const SizedBox(width: 6),
+          Expanded(child: track),
+          const SizedBox(width: 4),
+          SizedBox(
+            width: 44,
+            child: Text(
+              control.format(value),
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 11,
+                color: modified ? Pal.accent : Pal.textDim,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: ElasticSlider(
-                  value: value,
-                  min: control.min,
-                  max: control.max,
-                  step: control.step,
-                  semanticLabel: '${control.label} ${control.format(value)}',
-                  onChanged: onChanged,
-                ),
-              ),
-              if (previewKey == null) ...[
-                const SizedBox(width: 4),
-                SizedBox(
-                  width: 44,
-                  child: Text(
-                    control.format(value),
-                    textAlign: TextAlign.right,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: modified ? Pal.accent : Pal.textDim,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

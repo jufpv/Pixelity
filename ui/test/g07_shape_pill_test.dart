@@ -209,15 +209,11 @@ void main() {
       expect(strokeOption, findsOneWidget);
       expect(widthIcon, findsOneWidget);
       expect(widthSlider, findsOneWidget);
-      final preview = find.byKey(const ValueKey('shape-stroke-width-preview'));
-      expect(preview, findsOneWidget);
+      // L'aperçu n'est pas affiché par défaut : il apparaît en superposition
+      // uniquement pendant le réglage.
       expect(
-        tester.getCenter(preview).dx,
-        closeTo(tester.getCenter(widthSlider).dx, 0.5),
-      );
-      expect(
-        tester.getRect(preview).bottom,
-        lessThanOrEqualTo(tester.getRect(widthSlider).top + 0.5),
+        find.byKey(const ValueKey('shape-stroke-width-preview')),
+        findsNothing,
       );
 
       final leadingX = tester.getCenter(fillIcon).dx;

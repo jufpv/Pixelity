@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format.dart';
+import '../../../core/stroke_size_preview_overlay.dart';
 import '../../../core/theme.dart';
 import '../../../domain/catalog.dart';
 import '../../../domain/controls.dart';
 import '../../../domain/session.dart';
 import '../brush_type_selector.dart';
+import '../canvas_zoom.dart';
 import 'color_picker.dart';
 
 const String _drawOwnerId = 'tool:draw';
@@ -20,17 +22,34 @@ String _drawMode(PixelitySession session) {
 /// Panneau Propriétés de l'outil Dessin, compact : une icône à gauche et le
 /// curseur ou l'option correspondante à droite, sans libellés superflus.
 class DrawPropertiesPanel extends StatelessWidget {
-  const DrawPropertiesPanel({super.key, required this.session});
+  const DrawPropertiesPanel({super.key, required this.session, this.zoom});
 
   final PixelitySession session;
 
+  /// Zoom courant du canevas pour dimensionner l'aperçu de taille.
+  final CanvasZoom? zoom;
+
   @override
   Widget build(BuildContext context) {
+    final listenable = zoom == null
+        ? session
+        : Listenable.merge([session, zoom]);
     return ListenableBuilder(
-      listenable: session,
+      listenable: listenable,
       builder: (context, _) {
         final fillMode = _drawMode(session) == 'Remplissage';
         final options = toolById('draw')?.options ?? const <ControlSpec>[];
+        final zoomScale = zoom?.scale ?? 1.0;
+        final displayScale = zoomScale.isFinite && zoomScale > 0
+            ? zoomScale
+            : 1.0;
+        final colorControl = controlById(options, 'color');
+        final colorArgb = colorControl == null
+            ? defaultToolColor
+            : session.numberValue(_drawOwnerId, colorControl).toInt();
+        final previewColor = Color(colorArgb).a == 0
+            ? Colors.white
+            : Color(colorArgb);
         final rows = <Widget>[];
         if (!fillMode) {
           rows.add(
@@ -61,6 +80,11 @@ class DrawPropertiesPanel extends StatelessWidget {
               key: ValueKey('control-slider-tool:draw-${control.id}'),
               session: session,
               control: control,
+              previewKey: control.id == 'size'
+                  ? const ValueKey('draw-size-preview')
+                  : null,
+              previewColor: previewColor,
+              displayScale: displayScale,
             ),
           );
         }
@@ -175,23 +199,75 @@ class _DrawColorRow extends StatelessWidget {
   }
 }
 
-class _DrawSliderRow extends StatelessWidget {
+class _DrawSliderRow extends StatefulWidget {
   const _DrawSliderRow({
     super.key,
     required this.session,
     required this.control,
+    this.previewKey,
+    this.previewColor = Colors.white,
+    this.displayScale = 1.0,
   });
 
   final PixelitySession session;
   final ControlSpec control;
+  final Key? previewKey;
+  final Color previewColor;
+  final double displayScale;
+
+  @override
+  State<_DrawSliderRow> createState() => _DrawSliderRowState();
+}
+
+class _DrawSliderRowState extends State<_DrawSliderRow> {
+  bool _adjusting = false;
+
+  void _setAdjusting(bool value) {
+    if (_adjusting == value) return;
+    setState(() => _adjusting = value);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final session = widget.session;
+    final control = widget.control;
     final value = session.numberValue(_drawOwnerId, control).toDouble();
     final modified = (value - control.defaultValue).abs() > 1e-9;
     final divisions = ((control.max - control.min) / control.step)
         .round()
         .clamp(1, 100000);
+    final slider = SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: 3,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
+      ),
+      child: Slider(
+        value: value.clamp(control.min, control.max).toDouble(),
+        min: control.min,
+        max: control.max,
+        divisions: divisions,
+        onChangeStart: widget.previewKey == null
+            ? null
+            : (_) => _setAdjusting(true),
+        onChangeEnd: widget.previewKey == null
+            ? null
+            : (_) => _setAdjusting(false),
+        onChanged: (v) => session.setNumber(_drawOwnerId, control.id, v),
+      ),
+    );
+    final track = widget.previewKey == null
+        ? slider
+        : StrokeSizePreviewOverlay(
+            visible: _adjusting && widget.previewKey != null,
+            value: value,
+            min: control.min,
+            max: control.max,
+            previewKey: widget.previewKey,
+            color: widget.previewColor,
+            displayScale: widget.displayScale,
+            valueLabel: control.format(value),
+            child: slider,
+          );
     return SizedBox(
       height: 40,
       child: Row(
@@ -207,24 +283,7 @@ class _DrawSliderRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 6.5,
-                ),
-              ),
-              child: Slider(
-                value: value.clamp(control.min, control.max).toDouble(),
-                min: control.min,
-                max: control.max,
-                divisions: divisions,
-                onChanged: (v) =>
-                    session.setNumber(_drawOwnerId, control.id, v),
-              ),
-            ),
-          ),
+          Expanded(child: track),
           const SizedBox(width: 4),
           SizedBox(
             width: 44,

@@ -19,6 +19,8 @@ class ElasticSlider extends StatefulWidget {
     required this.max,
     required this.step,
     required this.onChanged,
+    this.onChangeStart,
+    this.onChangeEnd,
     this.semanticLabel,
     this.height = 40,
     this.trackColor = Pal.glassBorder,
@@ -31,6 +33,8 @@ class ElasticSlider extends StatefulWidget {
   final double max;
   final double step;
   final ValueChanged<double> onChanged;
+  final VoidCallback? onChangeStart;
+  final VoidCallback? onChangeEnd;
   final String? semanticLabel;
   final double height;
   final Color trackColor;
@@ -58,6 +62,7 @@ class _ElasticSliderState extends State<ElasticSlider> {
       _dragOffset = 0;
       _startValue = widget.value;
     });
+    widget.onChangeStart?.call();
   }
 
   void _move(PointerMoveEvent event) {
@@ -87,6 +92,7 @@ class _ElasticSliderState extends State<ElasticSlider> {
       _rawDragOffset = 0;
       _dragOffset = 0;
     });
+    widget.onChangeEnd?.call();
   }
 
   @override

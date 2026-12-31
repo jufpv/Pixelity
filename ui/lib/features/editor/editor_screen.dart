@@ -600,7 +600,7 @@ class _EditorScreenState extends State<EditorScreen> {
     } else if (session.activeToolId == 'arrange') {
       propertiesContent = ArrangePropertiesPanel(session: session);
     } else if (session.activeToolId == 'draw') {
-      propertiesContent = DrawPropertiesPanel(session: session);
+      propertiesContent = DrawPropertiesPanel(session: session, zoom: _zoom);
     } else if (session.activeToolId == 'pen') {
       propertiesContent = PenPropertiesPanel(session: session, zoom: _zoom);
     } else {
