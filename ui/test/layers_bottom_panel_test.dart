@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pixelity/core/theme.dart';
+import 'package:pixelity/core/widgets.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/layers_bottom_panel.dart';
 import 'package:pixelity/features/editor/panels/layers_panel.dart';
@@ -55,6 +56,10 @@ void main() {
       find.byKey(const ValueKey('layers-bottom-action-bar')),
       findsNothing,
     );
+    // Replié, le panneau a la hauteur et le rayon d'une pilule d'outil.
+    final panelFinder = find.byKey(const ValueKey('layers-bottom-panel'));
+    expect(tester.getSize(panelFinder).height, closeTo(46, 0.5));
+    expect(tester.widget<GlassPanel>(panelFinder).radius, 23);
 
     // Clic : le corps se déroule au-dessus de l'en-tête, qui reste en bas.
     final headerBefore = tester.getRect(
@@ -64,10 +69,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LayersPanel), findsOneWidget);
     expect(expandedChanges, [true]);
+    expect(tester.widget<GlassPanel>(panelFinder).radius, Radii.l);
     final headerAfter = tester.getRect(
       find.byKey(const ValueKey('layers-bottom-header')),
     );
-    expect(headerAfter, headerBefore, reason: 'en-tête immobile en bas');
+    expect(headerBefore.height, closeTo(46, 0.5));
+    expect(headerAfter.height, closeTo(58, 0.5));
+    expect(
+      headerAfter.bottom,
+      closeTo(headerBefore.bottom, 0.5),
+      reason: 'en-tête immobile en bas',
+    );
     final body = tester.getRect(
       find.byKey(const ValueKey('layers-bottom-body')),
     );

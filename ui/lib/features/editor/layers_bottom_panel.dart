@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n.dart';
+import '../../core/pill.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/session.dart';
@@ -51,6 +52,10 @@ class LayersBottomPanel extends StatefulWidget {
 
 class _LayersBottomPanelState extends State<LayersBottomPanel> {
   static const Duration _animationDuration = Duration(milliseconds: 220);
+
+  /// Même hauteur et même rayon qu'une pilule d'outil (PillButton 40 + 2×3).
+  static const double _collapsedPillHeight = PillButton.height + 6;
+  static const double _collapsedPillRadius = _collapsedPillHeight / 2;
 
   late bool _expanded = widget.initiallyExpanded;
   bool _multiSelectMode = false;
@@ -130,7 +135,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
         onVerticalDragEnd: _onVerticalDragEnd,
         child: Container(
           key: const ValueKey('layers-bottom-header'),
-          height: 58,
+          height: _expanded ? 58 : _collapsedPillHeight,
           color: Colors.transparent,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(
@@ -155,6 +160,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
               const SizedBox(width: 4),
               Expanded(
                 child: _LayersModeSwitch(
+                  height: _expanded ? 46 : PillButton.height,
                   value: _panelMode,
                   layersLabel: strings.t('propLayers'),
                   propertiesLabel: strings.t('layersProperties'),
@@ -230,7 +236,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
 
     return GlassPanel(
       key: const ValueKey('layers-bottom-panel'),
-      radius: Radii.l,
+      radius: _expanded ? Radii.l : _collapsedPillRadius,
       blur: Pal.pillBlur,
       tint: Pal.pillTint,
       grouped: true,
@@ -255,6 +261,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
 
 class _LayersModeSwitch extends StatelessWidget {
   const _LayersModeSwitch({
+    required this.height,
     required this.value,
     required this.layersLabel,
     required this.propertiesLabel,
@@ -263,6 +270,7 @@ class _LayersModeSwitch extends StatelessWidget {
     required this.onChanged,
   });
 
+  final double height;
   final _LayersPanelMode value;
   final String layersLabel;
   final String propertiesLabel;
@@ -275,7 +283,7 @@ class _LayersModeSwitch extends StatelessWidget {
     final properties = value == _LayersPanelMode.properties;
     return Container(
       key: const ValueKey('layers-bottom-mode-slider'),
-      height: 46,
+      height: height,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: Pal.surface.withValues(alpha: 0.55),

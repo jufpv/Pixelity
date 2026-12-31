@@ -77,7 +77,7 @@ void main() {
       expect(layers.right, closeTo(1200 - 8, 0.5));
       expect(layers.width, closeTo(300, 0.5));
       expect(layers.bottom, closeTo(900 - 8, 0.5));
-      expect(layers.top, closeTo(layers.bottom - 58, 0.5));
+      expect(layers.top, closeTo(layers.bottom - 46, 0.5));
       // La pilule d'en-tête Calques et son ajout ont été retirés.
       expect(find.byKey(const ValueKey('editor-layers-pill')), findsNothing);
       expect(find.byKey(const ValueKey('rail-panel-Calques')), findsNothing);
