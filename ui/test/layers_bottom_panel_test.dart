@@ -52,6 +52,20 @@ void main() {
       find.byKey(const ValueKey('layers-bottom-mode-slider')),
       findsOneWidget,
     );
+    // Plus de flèche animée à gauche de la pillule.
+    expect(find.byKey(const ValueKey('layers-bottom-chevron')), findsNothing);
+    // Replié : aucun des deux boutons n'est sélectionné.
+    expect(
+      find.byKey(const ValueKey('layers-bottom-mode-selection')),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('layers-bottom-title')))
+          .style
+          ?.color,
+      Pal.text,
+    );
     expect(
       find.byKey(const ValueKey('layers-bottom-action-bar')),
       findsNothing,
@@ -65,9 +79,13 @@ void main() {
     final headerBefore = tester.getRect(
       find.byKey(const ValueKey('layers-bottom-header')),
     );
-    await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+    await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
     await tester.pumpAndSettle();
     expect(find.byType(LayersPanel), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('layers-bottom-mode-selection')),
+      findsOneWidget,
+    );
     expect(expandedChanges, [true]);
     expect(tester.widget<GlassPanel>(panelFinder).radius, 23);
     final headerAfter = tester.getRect(
@@ -222,7 +240,7 @@ void main() {
       expect(find.byType(LayersPanel), findsOneWidget);
 
       // Replier puis choisir Propriétés depuis l'en-tête ouvre le panneau.
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsNothing);
       await tester.tap(
@@ -402,7 +420,7 @@ void main() {
         find.byKey(const ValueKey('layers-bottom-header')),
         findsOneWidget,
       );
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -451,10 +469,72 @@ void main() {
       expect(panel.left, greaterThan(rail.right));
       expect(panel.top, greaterThan(rail.top));
 
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'la pillule elle-même n’est pas cliquable, seuls les deux boutons le sont',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomLeft,
+              child: SizedBox(
+                width: 300,
+                child: LayersBottomPanel(session: session),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final header = tester.getRect(
+        find.byKey(const ValueKey('layers-bottom-header')),
+      );
+      // Marges gauche/droite et haute/basse de la pillule, hors boutons.
+      for (final point in [
+        Offset(header.left + 3, header.center.dy),
+        Offset(header.right - 3, header.center.dy),
+        Offset(header.center.dx, header.top + 3),
+        Offset(header.center.dx, header.bottom - 3),
+      ]) {
+        await tester.tapAt(point);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('layers-bottom-body-collapsed')),
+          findsOneWidget,
+        );
+        expect(find.byType(LayersPanel), findsNothing);
+      }
+
+      // Seul un des deux boutons ouvre le panneau.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LayersPanel), findsOneWidget);
+
+      for (final point in [
+        Offset(header.left + 3, header.center.dy),
+        Offset(header.right - 3, header.center.dy),
+        Offset(header.center.dx, header.top + 3),
+        Offset(header.center.dx, header.bottom - 3),
+      ]) {
+        await tester.tapAt(point);
+        await tester.pumpAndSettle();
+        expect(find.byType(LayersPanel), findsOneWidget);
+      }
     },
   );
 
@@ -502,6 +582,23 @@ void main() {
       expect(rightMargin, closeTo(8, 0.5));
       expect(topMargin, closeTo(rightMargin, 0.5));
       expect(bottomMargin, closeTo(rightMargin, 0.5));
+
+      // Les deux boutons ont exactement la taille de la sélection : l'onde
+      // de clic (InkWell) ne déborde ni en hauteur ni en largeur.
+      final layersTab = tester.getRect(
+        find.byKey(const ValueKey('layers-bottom-tab-layers')),
+      );
+      final propertiesTab = tester.getRect(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      for (final tab in [layersTab, propertiesTab]) {
+        expect(tab.height, closeTo(selection.height, 0.5));
+        expect(tab.width, closeTo(selection.width, 0.5));
+        expect(tab.top, closeTo(selection.top, 0.5));
+        expect(tab.bottom, closeTo(selection.bottom, 0.5));
+      }
+      expect(propertiesTab.left, closeTo(selection.left, 0.5));
+      expect(propertiesTab.right, closeTo(selection.right, 0.5));
     },
   );
 

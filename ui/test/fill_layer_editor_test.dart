@@ -209,7 +209,9 @@ void main() {
 
       // Ajout via le bouton « Ajouter » de la barre d'action du panneau Calques.
       if (find.byKey(const ValueKey('layers-bottom-body')).evaluate().isEmpty) {
-        await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+        await tester.tap(
+          find.byKey(const ValueKey('layers-bottom-tab-layers')),
+        );
         await tester.pumpAndSettle();
       }
       await tester.tap(find.byKey(const ValueKey('layers-bottom-add')));

@@ -1657,7 +1657,9 @@ void main() {
       );
 
       // Replié, un nouveau clic sur l'outil le rouvre systématiquement.
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-chevron')));
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('layers-bottom-body-collapsed')),
@@ -2011,8 +2013,8 @@ void main() {
       );
       expect(find.byType(LayersPanel), findsNothing);
 
-      // Un appui sur l'en-tête déroule la liste des calques.
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      // Un appui sur l'onglet Calques déroule la liste des calques.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsOneWidget);
       expect(find.byType(ToolSettingsPanel), findsNothing);
@@ -2049,9 +2051,9 @@ void main() {
       expect(session.layers.length, layerCount + 1);
       expect(session.layers.first.kind, LayerKind.vector);
 
-      // Un second appui sur l'en-tête replie le corps, sans faire disparaître
-      // l'en-tête.
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      // Un second appui sur l'onglet actif replie le corps, sans faire
+      // disparaître l'en-tête.
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsNothing);
       expect(

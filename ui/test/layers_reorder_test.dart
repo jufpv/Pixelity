@@ -284,7 +284,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byType(LayersPanel), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+      await tester.tap(find.byKey(const ValueKey('layers-bottom-tab-layers')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsOneWidget);
 

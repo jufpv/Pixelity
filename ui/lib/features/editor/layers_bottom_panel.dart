@@ -145,14 +145,12 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
     );
     final propertiesMode = _panelMode == _LayersPanelMode.properties;
     final header = Semantics(
-      button: true,
       expanded: _expanded,
       label: propertiesMode
           ? strings.t('layersPropertiesTitle')
           : strings.t('propLayers'),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _toggle,
         onVerticalDragStart: _onVerticalDragStart,
         onVerticalDragUpdate: _onVerticalDragUpdate,
         onVerticalDragEnd: _onVerticalDragEnd,
@@ -165,28 +163,10 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
           ),
           child: Row(
             children: [
-              SizedBox(
-                width: 36,
-                height: 44,
-                child: Center(
-                  child: AnimatedRotation(
-                    turns: _expanded ? 0.5 : 0.0,
-                    duration: _animationDuration,
-                    curve: Curves.easeOutCubic,
-                    child: const Icon(
-                      Icons.expand_less,
-                      key: ValueKey('layers-bottom-chevron'),
-                      size: 28,
-                      color: Pal.text,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
               Expanded(
                 child: _LayersModeSwitch(
-                  height: PillButton.height,
-                  selectionHeight: _pillHeight - _headerHorizontalPadding * 2,
+                  height: _pillHeight - _headerHorizontalPadding * 2,
+                  expanded: _expanded,
                   value: _panelMode,
                   layersLabel: strings.t('propLayers'),
                   propertiesLabel: strings.t('layersProperties'),
@@ -303,7 +283,7 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
 class _LayersModeSwitch extends StatelessWidget {
   const _LayersModeSwitch({
     required this.height,
-    required this.selectionHeight,
+    required this.expanded,
     required this.value,
     required this.layersLabel,
     required this.propertiesLabel,
@@ -312,11 +292,12 @@ class _LayersModeSwitch extends StatelessWidget {
     required this.onChanged,
   });
 
+  /// Hauteur commune aux deux boutons et à la sélection blanche : les zones
+  /// tactiles et les animations de clic couvrent exactement la sélection.
   final double height;
 
-  /// Hauteur de la sélection blanche, centrée avec la même marge haut/bas
-  /// que la marge horizontale de l'en-tête.
-  final double selectionHeight;
+  /// Panneau déployé : seul un panneau ouvert affiche une sélection.
+  final bool expanded;
   final _LayersPanelMode value;
   final String layersLabel;
   final String propertiesLabel;
@@ -327,23 +308,19 @@ class _LayersModeSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final properties = value == _LayersPanelMode.properties;
-    final selectionInset = ((height - selectionHeight) / 2).clamp(
-      0.0,
-      height / 2,
-    );
     return SizedBox(
       key: const ValueKey('layers-bottom-mode-slider'),
       height: height,
       child: Stack(
+        fit: StackFit.expand,
         children: [
-          AnimatedAlign(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            alignment: properties
-                ? Alignment.centerRight
-                : Alignment.centerLeft,
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: selectionInset),
+          if (expanded)
+            AnimatedAlign(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              alignment: properties
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: 0.5,
                 heightFactor: 1,
@@ -356,7 +333,6 @@ class _LayersModeSwitch extends StatelessWidget {
                 ),
               ),
             ),
-          ),
           Row(
             children: [
               Expanded(
@@ -365,7 +341,7 @@ class _LayersModeSwitch extends StatelessWidget {
                   label: layersLabel,
                   labelKey: const ValueKey('layers-bottom-title'),
                   semanticLabel: layersSemanticLabel,
-                  selected: !properties,
+                  selected: expanded && !properties,
                   onTap: () => onChanged(_LayersPanelMode.layers),
                 ),
               ),
@@ -374,7 +350,7 @@ class _LayersModeSwitch extends StatelessWidget {
                   buttonKey: const ValueKey('layers-bottom-tab-properties'),
                   label: propertiesLabel,
                   semanticLabel: propertiesSemanticLabel,
-                  selected: properties,
+                  selected: expanded && properties,
                   onTap: () => onChanged(_LayersPanelMode.properties),
                 ),
               ),

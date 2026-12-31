@@ -1087,7 +1087,9 @@ void main() {
   group('Éditeur — import de fichier dans le document', () {
     Future<void> openAddLayerMenu(WidgetTester tester) async {
       if (find.byKey(const ValueKey('layers-bottom-body')).evaluate().isEmpty) {
-        await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
+        await tester.tap(
+          find.byKey(const ValueKey('layers-bottom-tab-layers')),
+        );
         await tester.pumpAndSettle();
       }
       await tester.tap(find.byKey(const ValueKey('layers-bottom-add')));
