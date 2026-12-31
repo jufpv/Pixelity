@@ -1923,6 +1923,35 @@ class MockSession extends PixelitySessionBase implements ControlEntrySource {
   }
 
   @override
+  void setLayersTransform(Map<String, LayerTransform> transforms) {
+    var changed = 0;
+    String? singleName;
+    for (final entry in transforms.entries) {
+      final l = _layer(entry.key);
+      if (l == null) continue;
+      final t = entry.value;
+      if (l.transform.a == t.a &&
+          l.transform.b == t.b &&
+          l.transform.c == t.c &&
+          l.transform.d == t.d &&
+          l.transform.e == t.e &&
+          l.transform.f == t.f) {
+        continue;
+      }
+      l.transform = t;
+      changed++;
+      singleName = l.name;
+    }
+    if (changed == 0) return;
+    pushHistory(
+      changed == 1
+          ? 'Transformer — $singleName'
+          : 'Transformer — $changed calques',
+      Icons.open_with,
+    );
+  }
+
+  @override
   void beginLayerTransform(String id) {
     beginLayersTransform([id]);
   }

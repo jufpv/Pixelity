@@ -477,6 +477,74 @@ fn deplacement_groupe_deplace_tous_les_calques_et_s_annule_en_un_geste() {
 }
 
 #[test]
+fn transformation_multiple_applique_toutes_les_couches_en_un_seul_historique() {
+    let mut state = new_state(64, 64);
+    let first = state.snapshot().layers[0].id.clone();
+    apply(
+        &mut state,
+        SessionCommand::AddLayer {
+            kind: LayerKind::Raster,
+            name: "Second".to_string(),
+        },
+    );
+    let second = state.snapshot().layers[0].id.clone();
+    let history_before = state.snapshot().history.len();
+    apply(
+        &mut state,
+        SessionCommand::SetLayersTransform {
+            transforms: vec![
+                (
+                    first.clone(),
+                    pixelity_core::Affine {
+                        a: 0.5,
+                        b: 0.0,
+                        c: 0.0,
+                        d: 1.0,
+                        e: 5.0,
+                        f: 0.0,
+                    },
+                ),
+                (
+                    second.clone(),
+                    pixelity_core::Affine {
+                        a: 1.0,
+                        b: 0.0,
+                        c: 0.0,
+                        d: 0.5,
+                        e: 0.0,
+                        f: 5.0,
+                    },
+                ),
+            ],
+        },
+    );
+    let snapshot = state.snapshot();
+    assert_eq!(snapshot.history.len(), history_before + 1);
+    assert_eq!(
+        snapshot.history.last().unwrap().label,
+        "Transformer — 2 calques"
+    );
+    let first_layer = snapshot.layers.iter().find(|l| l.id == first).unwrap();
+    assert!((first_layer.transform.a - 0.5).abs() < 1e-6);
+    assert!((first_layer.transform.e - 5.0).abs() < 1e-6);
+    let second_layer = snapshot.layers.iter().find(|l| l.id == second).unwrap();
+    assert!((second_layer.transform.d - 0.5).abs() < 1e-6);
+    assert!((second_layer.transform.f - 5.0).abs() < 1e-6);
+
+    apply(&mut state, SessionCommand::Undo);
+    for id in [&first, &second] {
+        let transform = state
+            .snapshot()
+            .layers
+            .iter()
+            .find(|l| &l.id == id)
+            .unwrap()
+            .transform;
+        assert_eq!(transform, pixelity_core::Affine::IDENTITY);
+    }
+}
+
+#[test]
 fn selection_restreint_la_peinture_dans_le_repere_du_calque_deplace() {
     let mut state = new_state(64, 64);
     let id = state.snapshot().layers[0].id.clone();

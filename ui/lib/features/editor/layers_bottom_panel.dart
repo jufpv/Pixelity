@@ -51,6 +51,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
   static const Duration _animationDuration = Duration(milliseconds: 220);
 
   late bool _expanded = widget.initiallyExpanded;
+  bool _multiSelectMode = false;
   double _dragDelta = 0;
 
   @override
@@ -58,6 +59,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
       _dragDelta = 0;
+      _multiSelectMode = false;
     }
   }
 
@@ -145,6 +147,50 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
                 ),
               ),
               Tooltip(
+                message: _multiSelectMode
+                    ? strings.t('layersMultiSelectStop')
+                    : strings.t('layersMultiSelect'),
+                child: Semantics(
+                  button: true,
+                  selected: _multiSelectMode,
+                  label: strings.t('layersMultiSelect'),
+                  excludeSemantics: true,
+                  child: InkWell(
+                    key: const ValueKey('layers-bottom-multi-select'),
+                    customBorder: const CircleBorder(),
+                    onTap: () =>
+                        setState(() => _multiSelectMode = !_multiSelectMode),
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 140),
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: _multiSelectMode
+                                ? Pal.accent.withValues(alpha: 0.22)
+                                : Colors.transparent,
+                            shape: BoxShape.circle,
+                            border: _multiSelectMode
+                                ? Border.all(
+                                    color: Pal.accent.withValues(alpha: 0.7),
+                                  )
+                                : null,
+                          ),
+                          child: Icon(
+                            Icons.library_add_check_outlined,
+                            size: 24,
+                            color: _multiSelectMode ? Pal.accent : Pal.text,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Tooltip(
                 message: strings.t('newLayer'),
                 child: Semantics(
                   button: true,
@@ -180,7 +226,8 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
             height: bodyHeight,
             child: ListenableBuilder(
               listenable: session,
-              builder: (context, _) => LayersPanel(session: session),
+              builder: (context, _) =>
+                  LayersPanel(session: session, multiSelect: _multiSelectMode),
             ),
           )
         : const SizedBox(

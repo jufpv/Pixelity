@@ -60,7 +60,9 @@ void main() {
       find.byKey(const ValueKey('layers-bottom-header')),
     );
     expect(headerAfter, headerBefore, reason: 'en-tête immobile en bas');
-    final body = tester.getRect(find.byKey(const ValueKey('layers-bottom-body')));
+    final body = tester.getRect(
+      find.byKey(const ValueKey('layers-bottom-body')),
+    );
     expect(body.bottom, lessThanOrEqualTo(headerBefore.top));
 
     // Glissement vers le bas : le panneau se replie.
@@ -95,6 +97,85 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets(
+    'le bouton de sélection multiple dans l\'en-tête active le choix multiple',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-title');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomLeft,
+              child: SizedBox(
+                width: 360,
+                child: LayersBottomPanel(
+                  session: session,
+                  initiallyExpanded: true,
+                  onAddLayer: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final multiButton = find.byKey(
+        const ValueKey('layers-bottom-multi-select'),
+      );
+      final addButton = find.byKey(const ValueKey('layers-bottom-add'));
+      expect(multiButton, findsOneWidget);
+      expect(addButton, findsOneWidget);
+      final multiRect = tester.getRect(multiButton);
+      final addRect = tester.getRect(addButton);
+      expect(multiRect.right, lessThanOrEqualTo(addRect.left));
+      expect(multiRect.center.dy, closeTo(addRect.center.dy, 0.5));
+
+      Future<void> tapLayer(String id) async {
+        final tile = find.byKey(ValueKey('layer-tile-$id'));
+        await tester.ensureVisible(tile);
+        await tester.pumpAndSettle();
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(multiButton);
+      await tester.pumpAndSettle();
+      await tapLayer('l-bg');
+      expect(session.selectedLayerIds, {'l-title', 'l-bg'});
+      await tapLayer('l-bg');
+      expect(session.selectedLayerIds, {'l-title'});
+
+      // Un appui sur un groupe ajoute puis retire tous ses enfants visibles.
+      await tapLayer('l-group');
+      expect(session.selectedLayerIds, {'l-title', 'l-adjust', 'l-cutout'});
+      await tapLayer('l-group');
+      expect(session.selectedLayerIds, {'l-title'});
+
+      // Un calque masqué est exclu de la sélection multiple.
+      session.toggleLayerVisibility('l-bg');
+      await tester.pumpAndSettle();
+      await tapLayer('l-bg');
+      expect(session.selectedLayerIds, {'l-title'});
+      session.toggleLayerVisibility('l-bg');
+      await tester.pumpAndSettle();
+
+      // Désactiver le mode revient à la sélection simple par appui.
+      await tester.tap(multiButton);
+      await tester.pumpAndSettle();
+      await tapLayer('l-bg');
+      expect(session.selectedLayerIds, {'l-bg'});
+    },
+  );
 
   testWidgets(
     'le switch de visibilité se met à jour pour un calque non sélectionné',
@@ -177,7 +258,10 @@ void main() {
       expect(panel.right, lessThan(rail.left));
 
       // Visible aussi pour un outil autre que Sélection de calque.
-      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-header')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsOneWidget);

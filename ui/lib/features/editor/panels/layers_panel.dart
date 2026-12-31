@@ -23,7 +23,7 @@ double layersPanelWidth(List<PixelityLayer> layers) {
   var maxWidth = 72.0;
   for (final layer in layers) {
     var width = 6.0; // padding intérieur uniforme (3 px × 2)
-    if (layer.isGroup) width += 20;
+    if (layer.isGroup) width += 24;
     width += 68; // vignette (carré ×2)
     if (layer.hasMask) width += 4 + 12;
     if (layer.styles != null) width += 4 + 12;
@@ -41,11 +41,15 @@ class LayersPanel extends StatefulWidget {
     required this.session,
     this.shrinkWrap = false,
     this.thumbnailDebounce = const Duration(milliseconds: 200),
+    this.multiSelect = false,
   });
 
   final PixelitySession session;
   final bool shrinkWrap;
   final Duration thumbnailDebounce;
+
+  /// Active la sélection multiple par appui sur les lignes de la liste.
+  final bool multiSelect;
 
   @override
   State<LayersPanel> createState() => _LayersPanelState();
@@ -94,6 +98,8 @@ class _LayersPanelState extends State<LayersPanel> {
         ..write('|${layer.id}:${layer.depth}:${layer.isGroup ? 1 : 0}:')
         ..write('${layer.hasMask ? 1 : 0}:${layer.styles != null ? 1 : 0}:')
         ..write('${layer.effects.isNotEmpty ? 1 : 0}:')
+        ..write('${layer.expanded ? 1 : 0}:')
+        ..write('${layer.visible ? 1 : 0}:')
         ..write('${layer.locked ? 1 : 0}');
     }
     final signature = buffer.toString();
@@ -119,11 +125,134 @@ class _LayersPanelState extends State<LayersPanel> {
     _highlightedIds = highlightedIds;
   }
 
+  /// Lignes réellement affichées : les descendants d'un groupe replié sont
+  /// masqués de la liste. Chaque entrée conserve son index dans la pile
+  /// complète pour la réorganisation.
+  List<({PixelityLayer layer, int index})> _visibleEntries(
+    PixelitySession session,
+  ) {
+    final layers = session.layers;
+    final entries = <({PixelityLayer layer, int index})>[];
+    int? collapsedDepth;
+    for (var i = 0; i < layers.length; i++) {
+      final layer = layers[i];
+      if (collapsedDepth != null) {
+        if (layer.depth > collapsedDepth) continue;
+        collapsedDepth = null;
+      }
+      entries.add((layer: layer, index: i));
+      if (layer.isGroup && !layer.expanded) {
+        collapsedDepth = layer.depth;
+      }
+    }
+    return entries;
+  }
+
+  void _handleLayerTap(PixelitySession session, PixelityLayer layer) {
+    if (!widget.multiSelect) {
+      if (layer.isGroup) {
+        session.selectGroupChildren(layer.id);
+      } else {
+        session.selectLayer(layer.id);
+      }
+      return;
+    }
+    final layers = session.layers;
+    final targetIds = <String>{};
+    if (layer.isGroup) {
+      for (final id in session.descendantLayerIds(layer.id)) {
+        if (isLayerEffectivelyVisible(layers, id)) targetIds.add(id);
+      }
+    } else if (isLayerEffectivelyVisible(layers, layer.id)) {
+      targetIds.add(layer.id);
+    }
+    if (targetIds.isEmpty) return;
+    final current = session.selectedLayerIds;
+    final allSelected = targetIds.every(current.contains);
+    final next = <String>{...current};
+    if (allSelected) {
+      next.removeAll(targetIds);
+    } else {
+      next.addAll(targetIds);
+    }
+    if (next.isEmpty) {
+      session.clearLayerSelection();
+      return;
+    }
+    String? primary;
+    final currentPrimary = session.selectedLayer?.id;
+    if (currentPrimary != null && next.contains(currentPrimary)) {
+      primary = currentPrimary;
+    } else if (next.contains(layer.id) && !layer.isGroup) {
+      primary = layer.id;
+    } else {
+      for (final id in targetIds) {
+        if (next.contains(id)) {
+          primary = id;
+          break;
+        }
+      }
+    }
+    session.selectLayers(next, primary: primary);
+  }
+
+  void _handleReorder(
+    PixelitySession session,
+    List<({PixelityLayer layer, int index})> entries,
+    int oldIndex,
+    int newIndex,
+  ) {
+    final layers = session.layers;
+    if (oldIndex < 0 || oldIndex >= entries.length) return;
+    if (entries.length == layers.length) {
+      // Toutes les lignes sont visibles : même logique de bloc de groupe que
+      // dans la pile complète.
+      if (oldIndex < 0 || oldIndex >= layers.length) return;
+      final depth = layers[oldIndex].depth;
+      var end = oldIndex + 1;
+      while (end < layers.length && layers[end].depth > depth) {
+        end++;
+      }
+      final descendantsBefore = (newIndex - oldIndex).clamp(
+        0,
+        end - oldIndex - 1,
+      );
+      final target = (newIndex - descendantsBefore).clamp(
+        0,
+        layers.length - (end - oldIndex),
+      );
+      if (target == oldIndex) return;
+      session.moveLayer(layers[oldIndex].id, target - oldIndex);
+      return;
+    }
+    final oldEntry = entries[oldIndex];
+    final oldActual = oldEntry.index;
+    final depth = oldEntry.layer.depth;
+    var end = oldActual + 1;
+    while (end < layers.length && layers[end].depth > depth) {
+      end++;
+    }
+    final blockLength = end - oldActual;
+    final remaining = [...entries]..removeAt(oldIndex);
+    final insertVisible = newIndex.clamp(0, remaining.length);
+    final int targetInRemaining;
+    if (insertVisible >= remaining.length) {
+      targetInRemaining = layers.length - blockLength;
+    } else {
+      final targetActual = remaining[insertVisible].index;
+      targetInRemaining = targetActual < oldActual
+          ? targetActual
+          : targetActual - blockLength;
+    }
+    if (targetInRemaining == oldActual) return;
+    session.moveLayer(oldEntry.layer.id, targetInRemaining - oldActual);
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
     final highlightedIds = _highlightedIds;
-    final layers = session.layers;
+    final entries = _visibleEntries(session);
 
     return ReorderableListView.builder(
       shrinkWrap: widget.shrinkWrap,
@@ -139,31 +268,11 @@ class _LayersPanelState extends State<LayersPanel> {
           ? const NeverScrollableScrollPhysics()
           : const ClampingScrollPhysics(),
       buildDefaultDragHandles: false,
-      itemCount: session.layers.length,
-      onReorderItem: (oldIndex, newIndex) {
-        final layers = session.layers;
-        if (oldIndex < 0 || oldIndex >= layers.length) return;
-        // Un groupe déplace tout son sous-arbre : on retire ses descendants
-        // du calcul de l'indice cible pour obtenir la position finale dans la
-        // liste sans ce bloc.
-        final depth = layers[oldIndex].depth;
-        var end = oldIndex + 1;
-        while (end < layers.length && layers[end].depth > depth) {
-          end++;
-        }
-        final descendantsBefore = (newIndex - oldIndex).clamp(
-          0,
-          end - oldIndex - 1,
-        );
-        final target = (newIndex - descendantsBefore).clamp(
-          0,
-          layers.length - (end - oldIndex),
-        );
-        if (target == oldIndex) return;
-        session.moveLayer(layers[oldIndex].id, target - oldIndex);
-      },
+      itemCount: entries.length,
+      onReorderItem: (oldIndex, newIndex) =>
+          _handleReorder(session, entries, oldIndex, newIndex),
       itemBuilder: (context, i) {
-        final layer = layers[i];
+        final layer = entries[i].layer;
         // Un appui long sur un calque démarre sa réorganisation.
         return ReorderableDelayedDragStartListener(
           key: ValueKey('layer-item-${layer.id}'),
@@ -171,13 +280,7 @@ class _LayersPanelState extends State<LayersPanel> {
           child: _LayerTile(
             layer: layer,
             selected: highlightedIds.contains(layer.id),
-            onTap: () {
-              if (layer.isGroup) {
-                session.selectGroupChildren(layer.id);
-              } else {
-                session.selectLayer(layer.id);
-              }
-            },
+            onTap: () => _handleLayerTap(session, layer),
             session: session,
             thumbnailCache: _thumbnails,
           ),
@@ -628,7 +731,10 @@ class _LayerTile extends StatelessWidget {
                         clipBehavior: Clip.antiAlias,
                         child: Opacity(
                           opacity: layer.visible ? 1 : 0.4,
-                          child: _Thumbnail(layer: layer, cache: thumbnailCache),
+                          child: _Thumbnail(
+                            layer: layer,
+                            cache: thumbnailCache,
+                          ),
                         ),
                       ),
                       Positioned(
@@ -646,7 +752,7 @@ class _LayerTile extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            Flexible(
+                            Expanded(
                               child: Text(
                                 layer.name,
                                 key: ValueKey('layer-name-${layer.id}'),
@@ -655,27 +761,40 @@ class _LayerTile extends StatelessWidget {
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
-                                  color: layer.visible
-                                      ? Pal.text
-                                      : Pal.textDim,
+                                  color: layer.visible ? Pal.text : Pal.textDim,
                                 ),
                               ),
                             ),
                             if (layer.isGroup)
-                              InkWell(
-                                key: ValueKey('layer-group-toggle-${layer.id}'),
-                                onTap: () =>
-                                    session.toggleLayerExpanded(layer.id),
-                                borderRadius: BorderRadius.circular(10),
-                                child: SizedBox(
-                                  width: 20,
-                                  height: 24,
-                                  child: Icon(
-                                    layer.expanded
-                                        ? Icons.expand_more
-                                        : Icons.chevron_right,
-                                    size: 16,
-                                    color: Pal.textDim,
+                              Tooltip(
+                                message: layer.expanded
+                                    ? 'Replier le groupe'
+                                    : 'Déplier le groupe',
+                                child: Semantics(
+                                  button: true,
+                                  expanded: layer.expanded,
+                                  label: layer.expanded
+                                      ? 'Replier le groupe'
+                                      : 'Déplier le groupe',
+                                  excludeSemantics: true,
+                                  child: InkWell(
+                                    key: ValueKey(
+                                      'layer-group-toggle-${layer.id}',
+                                    ),
+                                    onTap: () =>
+                                        session.toggleLayerExpanded(layer.id),
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: SizedBox(
+                                      width: 24,
+                                      height: 28,
+                                      child: Icon(
+                                        layer.expanded
+                                            ? Icons.expand_more
+                                            : Icons.chevron_right,
+                                        size: 18,
+                                        color: Pal.textDim,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -746,11 +865,7 @@ class _LayerTile extends StatelessWidget {
                   ),
                   if (layer.locked) ...[
                     const SizedBox(width: 4),
-                    const Icon(
-                      Icons.lock_outline,
-                      size: 13,
-                      color: Pal.warn,
-                    ),
+                    const Icon(Icons.lock_outline, size: 13, color: Pal.warn),
                   ],
                   const SizedBox(width: 2),
                   Builder(
@@ -896,9 +1011,7 @@ class _LayerVisibilityToggle extends StatelessWidget {
             decoration: BoxDecoration(
               color: visible ? Pal.accent : Pal.surfaceHigh,
               borderRadius: BorderRadius.circular(Radii.pill),
-              border: Border.all(
-                color: visible ? Pal.accent : Pal.border,
-              ),
+              border: Border.all(color: visible ? Pal.accent : Pal.border),
             ),
             child: Container(
               width: 16,

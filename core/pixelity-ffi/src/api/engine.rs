@@ -3193,6 +3193,27 @@ impl SessionHandle {
         })
     }
 
+    /// Définit en une seule transaction les transformations de plusieurs
+    /// calques (sélection multiple ou groupe redimensionné/roté).
+    pub fn set_layers_transform(
+        &self,
+        ids: Vec<String>,
+        transforms: Vec<TransformDto>,
+    ) -> Result<(), PixelityError> {
+        if ids.len() != transforms.len() {
+            return Err(PixelityError {
+                code: "invalid_transform".to_string(),
+                message: "Nombre d'identifiants et de transformations incohérent.".to_string(),
+                detail: None,
+            });
+        }
+        let transforms = ids
+            .into_iter()
+            .zip(transforms.into_iter().map(Affine::from))
+            .collect();
+        self.dispatch(SessionCommand::SetLayersTransform { transforms })
+    }
+
     /// Translate un calque.
     pub fn translate_layer(&self, id: String, dx: f32, dy: f32) -> Result<(), PixelityError> {
         self.dispatch(SessionCommand::TranslateLayer { id, dx, dy })

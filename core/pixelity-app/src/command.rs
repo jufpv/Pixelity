@@ -423,6 +423,9 @@ pub enum SessionCommand {
     },
     /// Définit la transformation affine d'un calque.
     SetLayerTransform { id: String, transform: Affine },
+    /// Définit en une seule transaction les transformations de plusieurs
+    /// calques (redimensionnement/rotation d'une sélection multiple).
+    SetLayersTransform { transforms: Vec<(String, Affine)> },
     /// Démarre un geste de déplacement interactif coalescé (un seul historique).
     BeginLayerTransform { id: String },
     /// Démarre un déplacement interactif groupé de plusieurs calques.

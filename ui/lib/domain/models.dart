@@ -1404,6 +1404,28 @@ LayerTransform composeLayerTransforms(
   f: left.b * right.e + left.d * right.f + left.f,
 );
 
+/// Vrai si le calque et tous ses groupes ancêtres sont visibles. Un calque
+/// dont un ancêtre est masqué est effectivement masqué et ne doit pas être
+/// ciblé par la sélection de calques.
+bool isLayerEffectivelyVisible(List<PixelityLayer> layers, String layerId) {
+  final index = layers.indexWhere((layer) => layer.id == layerId);
+  if (index < 0) return false;
+  if (!layers[index].visible) return false;
+  var depth = layers[index].depth;
+  var currentIndex = index;
+  while (depth > 0) {
+    var parent = currentIndex - 1;
+    while (parent >= 0 && layers[parent].depth >= depth) {
+      parent--;
+    }
+    if (parent < 0) break;
+    if (!layers[parent].visible) return false;
+    depth = layers[parent].depth;
+    currentIndex = parent;
+  }
+  return true;
+}
+
 /// Transformation cumulée d'un calque dans le document (calque puis groupes
 /// ancêtres), identique à `world_transform_of_layer` côté cœur Rust.
 LayerTransform layerWorldTransform(List<PixelityLayer> layers, String layerId) {

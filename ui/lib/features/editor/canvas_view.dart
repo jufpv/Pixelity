@@ -288,6 +288,8 @@ class _CanvasPaneState extends State<CanvasPane> {
   Rect? _textFramePreview;
   LayerTransform _arrangeStartTransform = LayerTransform.identity;
   LayerTransform? _arrangePreviewTransform;
+  List<String> _arrangeMultiIds = const [];
+  Map<String, LayerTransform> _arrangeBaseTransforms = const {};
   Offset? _hoverDoc;
   String? _lastToolId;
   int _lastHistoryIndex = -1;
@@ -2559,13 +2561,14 @@ class _CanvasPaneState extends State<CanvasPane> {
     for (final layer in session.layers) {
       if (layer.kind != LayerKind.text ||
           layer.isGroup ||
-          !layer.visible ||
+          !isLayerEffectivelyVisible(session.layers, layer.id) ||
           layer.locked) {
         continue;
       }
       final bounds = _layerContentBounds(session, layer);
       if (bounds == null) continue;
-      final local = layer.transform.inversePoint(point);
+      final world = layerWorldTransform(session.layers, layer.id);
+      final local = world.inversePoint(point);
       if (local != null && bounds.inflate(tolerance).contains(local)) {
         return layer;
       }
@@ -2608,16 +2611,39 @@ class _CanvasPaneState extends State<CanvasPane> {
   }
 
   /// Emprise document (transformée) d'un calque pour le lasso de calques.
+  ///
+  /// Tient compte des transformations des groupes ancêtres. Pour un groupe,
+  /// renvoie l'union des emprises visibles de ses descendants.
   Rect? _layerDocumentBounds(PixelitySession session, PixelityLayer? layer) {
     if (layer == null) return null;
+    if (layer.isGroup) {
+      if (!layer.visible) return null;
+      final layers = session.layers;
+      final index = layers.indexWhere((l) => l.id == layer.id);
+      if (index < 0) return null;
+      final baseDepth = layers[index].depth;
+      Rect? union;
+      for (var i = index + 1; i < layers.length; i++) {
+        final child = layers[i];
+        if (child.depth <= baseDepth) break;
+        if (child.isGroup ||
+            !isLayerEffectivelyVisible(session.layers, child.id)) {
+          continue;
+        }
+        final bounds = _layerDocumentBounds(session, child);
+        if (bounds == null || bounds.isEmpty) continue;
+        union = union == null ? bounds : union.expandToInclude(bounds);
+      }
+      return union;
+    }
     final bounds = _layerContentBounds(session, layer);
     if (bounds == null) return null;
-    final t = layer.transform;
+    final world = layerWorldTransform(session.layers, layer.id);
     final corners = <Offset>[
-      t.applyPoint(bounds.topLeft),
-      t.applyPoint(bounds.topRight),
-      t.applyPoint(bounds.bottomRight),
-      t.applyPoint(bounds.bottomLeft),
+      world.applyPoint(bounds.topLeft),
+      world.applyPoint(bounds.topRight),
+      world.applyPoint(bounds.bottomRight),
+      world.applyPoint(bounds.bottomLeft),
     ];
     var minX = corners.first.dx;
     var maxX = corners.first.dx;
@@ -2632,14 +2658,117 @@ class _CanvasPaneState extends State<CanvasPane> {
     return Rect.fromLTRB(minX, minY, maxX, maxY);
   }
 
+  /// Transformation cumulée des groupes ancêtres d'un calque (sans sa propre
+  /// transformation). Identité pour un calque racine.
+  LayerTransform _layerParentWorldTransform(
+    PixelitySession session,
+    String layerId,
+  ) {
+    final layers = session.layers;
+    final index = layers.indexWhere((layer) => layer.id == layerId);
+    if (index < 0) return LayerTransform.identity;
+    final ancestors = <LayerTransform>[];
+    var depth = layers[index].depth;
+    var currentIndex = index;
+    while (depth > 0) {
+      var parent = currentIndex - 1;
+      while (parent >= 0 && layers[parent].depth >= depth) {
+        parent--;
+      }
+      if (parent < 0) break;
+      ancestors.add(layers[parent].transform);
+      depth = layers[parent].depth;
+      currentIndex = parent;
+    }
+    var world = LayerTransform.identity;
+    for (final transform in ancestors.reversed) {
+      world = _composeTransform(world, transform);
+    }
+    return world;
+  }
+
+  LayerTransform? _invertTransform(LayerTransform transform) {
+    final det = transform.a * transform.d - transform.b * transform.c;
+    if (!det.isFinite || det.abs() < 1e-9) return null;
+    final ia = transform.d / det;
+    final ib = -transform.b / det;
+    final ic = -transform.c / det;
+    final id = transform.a / det;
+    final ie = -(ia * transform.e + ic * transform.f);
+    final ifv = -(ib * transform.e + id * transform.f);
+    return LayerTransform(a: ia, b: ib, c: ic, d: id, e: ie, f: ifv);
+  }
+
+  /// Convertit une transformation exprimée dans le repère document en
+  /// transformation locale au calque (retire les transformations ancêtres).
+  LayerTransform? _worldTransformToLocal(
+    PixelitySession session,
+    String layerId,
+    LayerTransform world,
+  ) {
+    final parent = _layerParentWorldTransform(session, layerId);
+    final inverse = _invertTransform(parent);
+    if (inverse == null) return null;
+    return _composeTransform(inverse, world);
+  }
+
+  bool _hasSelectedAncestor(
+    PixelitySession session,
+    PixelityLayer layer,
+    Set<String> selectedIds,
+  ) {
+    final layers = session.layers;
+    final index = layers.indexWhere((l) => l.id == layer.id);
+    if (index < 0) return false;
+    var depth = layer.depth;
+    var currentIndex = index;
+    while (depth > 0) {
+      var parent = currentIndex - 1;
+      while (parent >= 0 && layers[parent].depth >= depth) {
+        parent--;
+      }
+      if (parent < 0) break;
+      if (selectedIds.contains(layers[parent].id)) return true;
+      depth = layers[parent].depth;
+      currentIndex = parent;
+    }
+    return false;
+  }
+
+  /// Calques racines de la sélection courante (un descendant dont un ancêtre
+  /// est aussi sélectionné n'est pas transformé deux fois), filtrés sur ceux
+  /// réellement déplaçables/redimensionnables.
+  List<PixelityLayer> _arrangeSelectionLayers(PixelitySession session) {
+    final selectedIds = session.selectedLayerIds;
+    if (selectedIds.isEmpty) return const [];
+    final result = <PixelityLayer>[];
+    for (final layer in session.layers) {
+      if (!selectedIds.contains(layer.id)) continue;
+      if (_hasSelectedAncestor(session, layer, selectedIds)) continue;
+      if (!isLayerEffectivelyVisible(session.layers, layer.id) ||
+          layer.locked) {
+        continue;
+      }
+      final bounds = _layerDocumentBounds(session, layer);
+      if (bounds == null || bounds.isEmpty) continue;
+      result.add(layer);
+    }
+    return result;
+  }
+
   /// Calque visible non verrouillé le plus haut sous [point] (document).
   PixelityLayer? _hitTestArrangeLayer(PixelitySession session, Offset point) {
     final tolerance = 6 / _safeDisplayScale;
     for (final layer in session.layers) {
-      if (layer.isGroup || !layer.visible || layer.locked) continue;
+      if (layer.isGroup ||
+          layer.locked ||
+          !isLayerEffectivelyVisible(session.layers, layer.id)) {
+        continue;
+      }
       final bounds = _layerContentBounds(session, layer);
       if (bounds == null) continue;
-      final local = layer.transform.inversePoint(point);
+      final world = layerWorldTransform(session.layers, layer.id);
+      final local = world.inversePoint(point);
       if (local == null) continue;
       if (bounds.inflate(tolerance).contains(local)) return layer;
     }
@@ -2652,12 +2781,27 @@ class _CanvasPaneState extends State<CanvasPane> {
     bool includeRotate = true,
   }) {
     final layer = session.selectedLayer;
-    if (layer == null || layer.isGroup || layer.locked || !layer.visible) {
+    if (layer == null ||
+        layer.locked ||
+        !isLayerEffectivelyVisible(session.layers, layer.id)) {
       return null;
     }
     final bounds = _layerContentBounds(session, layer);
     if (bounds == null) return null;
-    final transform = layer.transform;
+    return _hitTestArrangeHandleOn(
+      bounds,
+      layerWorldTransform(session.layers, layer.id),
+      point,
+      includeRotate: includeRotate,
+    );
+  }
+
+  _ArrangeHandle? _hitTestArrangeHandleOn(
+    Rect bounds,
+    LayerTransform transform,
+    Offset point, {
+    bool includeRotate = true,
+  }) {
     final scale = _safeDisplayScale;
     final tolerance = 20 / scale;
     final rotationTolerance = 15 / scale;
@@ -2738,7 +2882,10 @@ class _CanvasPaneState extends State<CanvasPane> {
     final xs = <double>{0, width / 2, width / 3, width * 2 / 3, width};
     final ys = <double>{0, height / 2, height / 3, height * 2 / 3, height};
     for (final layer in session.layers) {
-      if (excludedIds.contains(layer.id) || !layer.visible) continue;
+      if (excludedIds.contains(layer.id) ||
+          !isLayerEffectivelyVisible(session.layers, layer.id)) {
+        continue;
+      }
       final bounds = _layerDocumentBounds(session, layer);
       if (bounds == null || bounds.isEmpty) continue;
       xs.addAll([bounds.left, bounds.center.dx, bounds.right]);
@@ -2946,7 +3093,10 @@ class _CanvasPaneState extends State<CanvasPane> {
       return unchanged;
     }
     final threshold = 9 / _safeDisplayScale;
-    final targets = _snapTargets(session, {?_arrangeLayerId});
+    final excluded = _arrangeMultiIds.isNotEmpty
+        ? _arrangeMultiIds.toSet()
+        : {?_arrangeLayerId};
+    final targets = _snapTargets(session, excluded);
     final previewRect = _axisAlignedTransformRect(preview, localBounds);
     final movesLeft =
         handle == _ArrangeHandle.left ||
@@ -3628,7 +3778,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final layer = session.selectedLayer;
     if (layer == null ||
         layer.kind != LayerKind.raster ||
-        !layer.visible ||
+        !isLayerEffectivelyVisible(session.layers, layer.id) ||
         layer.locked) {
       return null;
     }
@@ -3716,7 +3866,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     final layer = session.selectedLayer;
     if (layer == null ||
         layer.kind != LayerKind.raster ||
-        !layer.visible ||
+        !isLayerEffectivelyVisible(session.layers, layer.id) ||
         layer.locked) {
       _panning = true;
       _pointerTool = 'view';
@@ -3881,13 +4031,50 @@ class _CanvasPaneState extends State<CanvasPane> {
             (_isBrushTool(session) || _isRetouchTool(session))
         ? _hoverDoc
         : null;
-    final handles =
-        ((session.activeToolId == 'arrange' && !_isWarpMode(session)) ||
-            textToolHandles) &&
+    final arrangeTool =
+        session.activeToolId == 'arrange' && !_isWarpMode(session);
+    final singleGroupSelected =
+        session.selectedLayerIds.length == 1 &&
+        (selectedLayer?.isGroup ?? false);
+    final multiArrange =
+        arrangeTool &&
+        (session.selectedLayerIds.length > 1 || singleGroupSelected);
+    final multiArrangeIds = multiArrange
+        ? [for (final layer in _arrangeSelectionLayers(session)) layer.id]
+        : const <String>[];
+    final multiArrangeBounds = multiArrange
+        ? (_arrangeStartBounds ??
+              (multiArrangeIds.isEmpty
+                  ? null
+                  : _boundsUnionForIds(session, multiArrangeIds)))
+        : null;
+    final singleArrangeHandles =
+        arrangeTool &&
+        !multiArrange &&
         session.selectedLayerIds.length <= 1 &&
         selectedLayer != null &&
         !selectedLayer.locked &&
+        selectedLayer.visible &&
         selectedBounds != null;
+    final multiArrangeHandles =
+        arrangeTool &&
+        multiArrange &&
+        multiArrangeBounds != null &&
+        !multiArrangeBounds.isEmpty;
+    final textHandles =
+        textToolHandles && !selectedLayer.locked && selectedBounds != null;
+    final handles = singleArrangeHandles || multiArrangeHandles || textHandles;
+    final Rect? handleBounds = multiArrangeHandles
+        ? multiArrangeBounds
+        : selectedBounds;
+    final LayerTransform singleWorld = selectedLayer == null
+        ? LayerTransform.identity
+        : layerWorldTransform(session.layers, selectedLayer.id);
+    final LayerTransform handleTransform = multiArrangeHandles
+        ? (_arrangePreviewTransform ?? LayerTransform.identity)
+        : (arrangeTool && _arrangePreviewTransform != null
+              ? _arrangePreviewTransform!
+              : singleWorld);
     final shapeDraft = penShapeMode.value ? _shapeDraftPreview(session) : null;
     final penDraftNodes = _penDraft.isEmpty
         ? null
@@ -3911,7 +4098,7 @@ class _CanvasPaneState extends State<CanvasPane> {
         cropFrame != null ||
         (warpPoints != null && warpPoints.length == 9) ||
         brushCursor != null ||
-        (handles && !selectedBounds.isEmpty) ||
+        (handles && handleBounds != null && !handleBounds.isEmpty) ||
         shapeDraft != null ||
         (penDraftNodes != null && penDraftNodes.isNotEmpty) ||
         (nodeEditing && nodeVector != null);
@@ -3936,12 +4123,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                   showRotateHandle: session.activeToolId != 'text',
                   snapGuideX: _snapGuideX,
                   snapGuideY: _snapGuideY,
-                  handleBounds: selectedBounds,
-                  handleTransform:
-                      session.activeToolId == 'arrange' &&
-                          _arrangePreviewTransform != null
-                      ? _arrangePreviewTransform!
-                      : (selectedLayer?.transform ?? LayerTransform.identity),
+                  handleBounds: handleBounds,
+                  handleTransform: handleTransform,
                   shapeDraft: shapeDraft,
                   penDraftNodes: penDraftNodes,
                   nodeEditing: nodeEditing,
@@ -4075,6 +4258,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     _snapGuideY = null;
     _arrangeStartTransform = LayerTransform.identity;
     _arrangePreviewTransform = null;
+    _arrangeMultiIds = const [];
+    _arrangeBaseTransforms = const {};
   }
 
   void _clearFillGesture() {
@@ -4305,30 +4490,66 @@ class _CanvasPaneState extends State<CanvasPane> {
     }
     if (tool == 'arrange') {
       final selectedIds = session.selectedLayerIds;
-      if (selectedIds.length > 1) {
+      final selectedLayer = session.selectedLayer;
+      final groupedSelection =
+          selectedIds.length == 1 && (selectedLayer?.isGroup ?? false);
+      if (selectedIds.length > 1 || groupedSelection) {
         final tolerance = 6 / _safeDisplayScale;
         final selectedLayers = [
           for (final layer in session.layers)
             if (selectedIds.contains(layer.id)) layer,
         ];
+        final movableLayers = _arrangeSelectionLayers(session);
+        final movableIds = [for (final layer in movableLayers) layer.id];
+        final unionBounds = movableIds.isEmpty
+            ? null
+            : _boundsUnionForIds(session, movableIds);
+        if (unionBounds != null) {
+          final multiHandle = _hitTestArrangeHandleOn(
+            unionBounds,
+            LayerTransform.identity,
+            point,
+          );
+          if (multiHandle != null) {
+            _pointerTool = 'arrange';
+            _arrangeStart = point;
+            _arrangeDelta = Offset.zero;
+            _arrangeLayerId = null;
+            _arrangeHandle = multiHandle;
+            _arrangeStartBounds = unionBounds;
+            _arrangeStartTransform = LayerTransform.identity;
+            _arrangeSnapBounds = unionBounds;
+            _arrangeMultiIds = List<String>.of(movableIds);
+            _arrangeBaseTransforms = {
+              for (final layer in movableLayers) layer.id: layer.transform,
+            };
+            _snapGuideX = null;
+            _snapGuideY = null;
+            _arrangePreviewTransform = null;
+            if (mounted) setState(() {});
+            return;
+          }
+        }
         var hitsSelection = false;
         for (final layer in selectedLayers) {
-          if (!layer.visible) continue;
+          if (!isLayerEffectivelyVisible(session.layers, layer.id)) continue;
+          if (layer.isGroup) {
+            final bounds = _layerDocumentBounds(session, layer);
+            if (bounds != null && bounds.inflate(tolerance).contains(point)) {
+              hitsSelection = true;
+              break;
+            }
+            continue;
+          }
           final bounds = _layerContentBounds(session, layer);
           if (bounds == null) continue;
-          final local = layer.transform.inversePoint(point);
+          final world = layerWorldTransform(session.layers, layer.id);
+          final local = world.inversePoint(point);
           if (local != null && bounds.inflate(tolerance).contains(local)) {
             hitsSelection = true;
             break;
           }
         }
-        final movableIds = [
-          for (final layer in selectedLayers)
-            if (layer.visible &&
-                !layer.locked &&
-                _layerContentBounds(session, layer) != null)
-              layer.id,
-        ];
         if (!hitsSelection || movableIds.isEmpty) {
           _pointerTool = '';
           return;
@@ -4336,25 +4557,27 @@ class _CanvasPaneState extends State<CanvasPane> {
         final primary = session.selectedLayer;
         final anchor = primary != null && movableIds.contains(primary.id)
             ? primary
-            : selectedLayers.firstWhere(
-                (layer) => layer.id == movableIds.first,
-              );
-        final anchorBounds = _layerContentBounds(session, anchor);
+            : movableLayers.first;
         _pointerTool = 'arrange';
         _arrangeStart = point;
         _arrangeDelta = Offset.zero;
         _arrangeLayerId = anchor.id;
         _arrangeHandle = _ArrangeHandle.move;
-        _arrangeStartBounds = anchorBounds;
-        _arrangeStartTransform = anchor.transform;
-        _arrangeSnapBounds = _boundsUnionForIds(session, movableIds);
+        _arrangeStartBounds = unionBounds;
+        _arrangeStartTransform = LayerTransform.identity;
+        _arrangeSnapBounds = unionBounds;
+        _arrangeMultiIds = const [];
+        _arrangeBaseTransforms = const {};
         _arrangePreviewTransform = null;
         session.beginLayersTransform(movableIds);
         if (mounted) setState(() {});
         return;
       }
-      final selected = session.selectedLayer;
+      final selected = selectedLayer;
       final selectedBounds = _layerContentBounds(session, selected);
+      final selectedWorld = selected == null
+          ? LayerTransform.identity
+          : layerWorldTransform(session.layers, selected.id);
       final handle = _hitTestArrangeHandle(session, point);
       if (handle != null && selected != null && selectedBounds != null) {
         _pointerTool = 'arrange';
@@ -4363,11 +4586,13 @@ class _CanvasPaneState extends State<CanvasPane> {
         _arrangeLayerId = selected.id;
         _arrangeHandle = handle;
         _arrangeStartBounds = selectedBounds;
-        _arrangeStartTransform = selected.transform;
+        _arrangeStartTransform = selectedWorld;
         _arrangeSnapBounds = _layerDocumentBounds(session, selected);
         _snapGuideX = null;
         _snapGuideY = null;
         _arrangePreviewTransform = null;
+        _arrangeMultiIds = const [];
+        _arrangeBaseTransforms = const {};
         if (selected.kind == LayerKind.text &&
             handle != _ArrangeHandle.move &&
             handle != _ArrangeHandle.rotate) {
@@ -4387,7 +4612,7 @@ class _CanvasPaneState extends State<CanvasPane> {
           selectedBounds != null &&
           selected.visible &&
           !selected.locked) {
-        final local = selected.transform.inversePoint(point);
+        final local = selectedWorld.inversePoint(point);
         final tolerance = 6 / _safeDisplayScale;
         if (local != null &&
             selectedBounds.inflate(tolerance).contains(local)) {
@@ -4397,11 +4622,13 @@ class _CanvasPaneState extends State<CanvasPane> {
           _arrangeLayerId = selected.id;
           _arrangeHandle = _ArrangeHandle.move;
           _arrangeStartBounds = selectedBounds;
-          _arrangeStartTransform = selected.transform;
+          _arrangeStartTransform = selectedWorld;
           _arrangeSnapBounds = _layerDocumentBounds(session, selected);
           _snapGuideX = null;
           _snapGuideY = null;
           _arrangePreviewTransform = null;
+          _arrangeMultiIds = const [];
+          _arrangeBaseTransforms = const {};
           session.beginLayerTransform(selected.id);
           if (mounted) setState(() {});
           return;
@@ -4472,7 +4699,8 @@ class _CanvasPaneState extends State<CanvasPane> {
         // Un appui à l'intérieur de la zone continue d'éditer le texte ; les
         // poignées ne prennent la main que sur le cadre ou à l'extérieur.
         final interiorPadding = 8 / _safeDisplayScale;
-        final local = selected.transform.inversePoint(point);
+        final selectedWorld = layerWorldTransform(session.layers, selected.id);
+        final local = selectedWorld.inversePoint(point);
         final insideText =
             local != null &&
             selectedBounds.width > interiorPadding * 2 &&
@@ -4489,7 +4717,7 @@ class _CanvasPaneState extends State<CanvasPane> {
           _arrangeLayerId = selected.id;
           _arrangeHandle = handle;
           _arrangeStartBounds = selectedBounds;
-          _arrangeStartTransform = selected.transform;
+          _arrangeStartTransform = selectedWorld;
           _arrangeSnapBounds = _layerDocumentBounds(session, selected);
           _snapGuideX = null;
           _snapGuideY = null;
@@ -5012,7 +5240,11 @@ class _CanvasPaneState extends State<CanvasPane> {
         if (isBand) {
           final ids = <String>{};
           for (final layer in session.layers) {
-            if (layer.isGroup || !layer.visible || layer.locked) continue;
+            if (layer.isGroup ||
+                layer.locked ||
+                !isLayerEffectivelyVisible(session.layers, layer.id)) {
+              continue;
+            }
             final bounds = _layerDocumentBounds(session, layer);
             if (bounds != null && rect.overlaps(bounds)) ids.add(layer.id);
           }
@@ -5048,7 +5280,34 @@ class _CanvasPaneState extends State<CanvasPane> {
       final id = _arrangeLayerId ?? session.selectedLayer?.id;
       final handle = _arrangeHandle;
       final preview = _arrangePreviewTransform;
-      if (id != null) {
+      final multiIds = List<String>.of(_arrangeMultiIds);
+      if (multiIds.isNotEmpty &&
+          handle != null &&
+          handle != _ArrangeHandle.move) {
+        if (moved && preview != null) {
+          final updates = <String, LayerTransform>{};
+          for (final layerId in multiIds) {
+            final base =
+                _arrangeBaseTransforms[layerId] ??
+                session.layers
+                    .where((layer) => layer.id == layerId)
+                    .map((layer) => layer.transform)
+                    .firstOrNull;
+            if (base != null) {
+              final parentWorld = _layerParentWorldTransform(session, layerId);
+              final worldBase = _composeTransform(parentWorld, base);
+              final worldNext = _composeTransform(preview, worldBase);
+              final inverseParent = _invertTransform(parentWorld);
+              if (inverseParent != null) {
+                updates[layerId] = _composeTransform(inverseParent, worldNext);
+              }
+            }
+          }
+          if (updates.isNotEmpty) {
+            session.setLayersTransform(updates);
+          }
+        }
+      } else if (id != null) {
         if (handle == null || handle == _ArrangeHandle.move) {
           if (_arrangeDelta.distance > 0.01) {
             session.updateLayerTransform(
@@ -5061,7 +5320,10 @@ class _CanvasPaneState extends State<CanvasPane> {
           // déplacement (le cœur ignore proprement un geste sans historique).
           session.endLayerTransform();
         } else if (moved && preview != null) {
-          session.setLayerTransform(id, preview);
+          final local = _worldTransformToLocal(session, id, preview);
+          if (local != null) {
+            session.setLayerTransform(id, local);
+          }
         }
       }
       _clearArrangeGesture();

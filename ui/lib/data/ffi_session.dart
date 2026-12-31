@@ -1474,47 +1474,37 @@ class FfiSession extends PixelitySessionBase {
         position: stroke.position,
       );
 
-  static ffi.LayerStyleDto _toLayerStyleDto(LayerStyleData style) =>
-      ffi.LayerStyleDto(
-        stroke: style.stroke == null ? null : _toStyleStrokeDto(style.stroke!),
-        strokes: [
-          for (final stroke in style.strokes) _toStyleStrokeDto(stroke),
-        ],
-        shadows: [for (final shadow in style.shadows) _toDropShadowDto(shadow)],
-        fill: style.fill == null ? null : _toFillDto(style.fill!),
-        innerShadows: [
-          for (final shadow in style.innerShadows) _toInnerShadowDto(shadow),
-        ],
-        outerGlow: style.outerGlow == null
-            ? null
-            : _toGlowDto(style.outerGlow!),
-        innerGlow: style.innerGlow == null
-            ? null
-            : _toGlowDto(style.innerGlow!),
-        bevel: style.bevel == null ? null : _toBevelDto(style.bevel!),
-        satin: style.satin == null ? null : _toSatinDto(style.satin!),
-      );
+  static ffi.LayerStyleDto _toLayerStyleDto(
+    LayerStyleData style,
+  ) => ffi.LayerStyleDto(
+    stroke: style.stroke == null ? null : _toStyleStrokeDto(style.stroke!),
+    strokes: [for (final stroke in style.strokes) _toStyleStrokeDto(stroke)],
+    shadows: [for (final shadow in style.shadows) _toDropShadowDto(shadow)],
+    fill: style.fill == null ? null : _toFillDto(style.fill!),
+    innerShadows: [
+      for (final shadow in style.innerShadows) _toInnerShadowDto(shadow),
+    ],
+    outerGlow: style.outerGlow == null ? null : _toGlowDto(style.outerGlow!),
+    innerGlow: style.innerGlow == null ? null : _toGlowDto(style.innerGlow!),
+    bevel: style.bevel == null ? null : _toBevelDto(style.bevel!),
+    satin: style.satin == null ? null : _toSatinDto(style.satin!),
+  );
 
-  static LayerStyleData _fromLayerStyle(ffi.LayerStyleDto style) =>
-      LayerStyleData(
-        stroke: style.stroke == null ? null : _fromStyleStrokeDto(style.stroke!),
-        strokes: [
-          for (final stroke in style.strokes) _fromStyleStrokeDto(stroke),
-        ],
-        shadows: [for (final shadow in style.shadows) _fromDropShadowDto(shadow)],
-        fill: style.fill == null ? null : _fromFillDto(style.fill!),
-        innerShadows: [
-          for (final shadow in style.innerShadows) _fromInnerShadowDto(shadow),
-        ],
-        outerGlow: style.outerGlow == null
-            ? null
-            : _fromGlowDto(style.outerGlow!),
-        innerGlow: style.innerGlow == null
-            ? null
-            : _fromGlowDto(style.innerGlow!),
-        bevel: style.bevel == null ? null : _fromBevelDto(style.bevel!),
-        satin: style.satin == null ? null : _fromSatinDto(style.satin!),
-      );
+  static LayerStyleData _fromLayerStyle(
+    ffi.LayerStyleDto style,
+  ) => LayerStyleData(
+    stroke: style.stroke == null ? null : _fromStyleStrokeDto(style.stroke!),
+    strokes: [for (final stroke in style.strokes) _fromStyleStrokeDto(stroke)],
+    shadows: [for (final shadow in style.shadows) _fromDropShadowDto(shadow)],
+    fill: style.fill == null ? null : _fromFillDto(style.fill!),
+    innerShadows: [
+      for (final shadow in style.innerShadows) _fromInnerShadowDto(shadow),
+    ],
+    outerGlow: style.outerGlow == null ? null : _fromGlowDto(style.outerGlow!),
+    innerGlow: style.innerGlow == null ? null : _fromGlowDto(style.innerGlow!),
+    bevel: style.bevel == null ? null : _fromBevelDto(style.bevel!),
+    satin: style.satin == null ? null : _fromSatinDto(style.satin!),
+  );
 
   // --- descripteurs -------------------------------------------------------
 
@@ -1851,9 +1841,7 @@ class FfiSession extends PixelitySessionBase {
       );
       _syncSnapshot();
       final report = _handle.lastImportReport();
-      _lastImportReport = report == null
-          ? null
-          : _mapPsdImportReport(report);
+      _lastImportReport = report == null ? null : _mapPsdImportReport(report);
       return true;
     },
     fallback: false,
@@ -2691,22 +2679,35 @@ class FfiSession extends PixelitySessionBase {
     ),
   );
 
+  static ffi.TransformDto _transformDto(LayerTransform transform) =>
+      ffi.TransformDto(
+        a: transform.a,
+        b: transform.b,
+        c: transform.c,
+        d: transform.d,
+        e: transform.e,
+        f: transform.f,
+      );
+
   @override
   void setLayerTransform(String id, LayerTransform transform) => unawaited(
     _enqueue(
       () => _handle.setLayerTransform(
         id: id,
-        transform: ffi.TransformDto(
-          a: transform.a,
-          b: transform.b,
-          c: transform.c,
-          d: transform.d,
-          e: transform.e,
-          f: transform.f,
-        ),
+        transform: _transformDto(transform),
       ),
     ),
   );
+
+  @override
+  void setLayersTransform(Map<String, LayerTransform> transforms) {
+    if (transforms.isEmpty) return;
+    final ids = transforms.keys.toList();
+    final values = [for (final id in ids) _transformDto(transforms[id]!)];
+    unawaited(
+      _enqueue(() => _handle.setLayersTransform(ids: ids, transforms: values)),
+    );
+  }
 
   @override
   void beginLayerTransform(String id) {

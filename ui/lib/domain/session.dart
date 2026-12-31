@@ -599,6 +599,10 @@ abstract class PixelitySession extends ChangeNotifier {
 
   void setLayerTransform(String id, LayerTransform transform);
 
+  /// Applique en une seule transaction les transformations de plusieurs
+  /// calques (sélection multiple ou groupe).
+  void setLayersTransform(Map<String, LayerTransform> transforms);
+
   /// Démarre le redimensionnement interactif de la boîte d'un calque texte.
   void beginTextFrameResize(String id);
 
@@ -994,9 +998,20 @@ abstract class PixelitySessionBase extends PixelitySession {
   /// et modifiables par les outils.
   @override
   void selectGroupChildren(String groupId) {
-    final ids = descendantLayerIds(groupId);
-    if (ids.isEmpty) return;
-    final byId = {for (final layer in layers) layer.id: layer};
+    final all = descendantLayerIds(groupId);
+    if (all.isEmpty) return;
+    final currentLayers = layers;
+    // Les calques masqués (directement ou via un groupe ancêtre) sont exclus
+    // de la sélection de calques.
+    final ids = <String>{
+      for (final id in all)
+        if (isLayerEffectivelyVisible(currentLayers, id)) id,
+    };
+    if (ids.isEmpty) {
+      clearLayerSelection();
+      return;
+    }
+    final byId = {for (final layer in currentLayers) layer.id: layer};
     final currentId = selectedLayer?.id;
     String? primary;
     if (currentId != null && ids.contains(currentId)) {
@@ -1004,10 +1019,10 @@ abstract class PixelitySessionBase extends PixelitySession {
     } else {
       // Préfère un calque raster visible et déverrouillé pour les outils de
       // peinture, sinon le premier calque de contenu non-réglage.
-      for (final layer in layers) {
+      for (final layer in currentLayers) {
         if (!ids.contains(layer.id)) continue;
         if (layer.kind == LayerKind.raster &&
-            layer.visible &&
+            isLayerEffectivelyVisible(currentLayers, layer.id) &&
             !layer.locked &&
             byId.containsKey(layer.id)) {
           primary = layer.id;
@@ -1707,6 +1722,11 @@ abstract class PixelitySessionBase extends PixelitySession {
 
   @override
   void setLayerTransform(String id, LayerTransform transform) {}
+
+  @override
+  void setLayersTransform(Map<String, LayerTransform> transforms) {
+    transforms.forEach(setLayerTransform);
+  }
 
   @override
   void beginTextFrameResize(String id) {}

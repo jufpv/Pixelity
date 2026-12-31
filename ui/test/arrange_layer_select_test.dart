@@ -207,6 +207,182 @@ void main() {
     return origin + Offset(28 + doc.dx * 3.44, 28 + doc.dy * 3.44);
   }
 
+  /// Deux rectangles vectoriels dont l'union couvre [10,50] × [10,60].
+  Future<(_InteractiveMockSession, String, String)> pumpWithTwoRects(
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 400);
+    addTearDown(tester.view.reset);
+    final session = _InteractiveMockSession();
+    addTearDown(session.dispose);
+    session.createDocument(
+      const NewDocumentSpec(name: 'Test', width: 100, height: 100),
+    );
+    session.addVectorLayer(
+      const VectorData(
+        path: VectorPathData([
+          SubpathData(
+            nodes: [
+              PathNodeData(point: VectorPointData(10, 10)),
+              PathNodeData(point: VectorPointData(40, 10)),
+              PathNodeData(point: VectorPointData(40, 30)),
+              PathNodeData(point: VectorPointData(10, 30)),
+            ],
+            closed: true,
+          ),
+        ]),
+      ),
+      name: 'A',
+    );
+    final first = session.selectedLayer!.id;
+    session.addVectorLayer(
+      const VectorData(
+        path: VectorPathData([
+          SubpathData(
+            nodes: [
+              PathNodeData(point: VectorPointData(20, 40)),
+              PathNodeData(point: VectorPointData(50, 40)),
+              PathNodeData(point: VectorPointData(50, 60)),
+              PathNodeData(point: VectorPointData(20, 60)),
+            ],
+            closed: true,
+          ),
+        ]),
+      ),
+      name: 'B',
+    );
+    final second = session.selectedLayer!.id;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: CanvasPane(session: session, zoom: CanvasZoom()),
+        ),
+      ),
+    );
+    await tester.pump();
+    return (session, first, second);
+  }
+
+  testWidgets(
+    'Disposition redimensionne ensemble tous les calques sélectionnés',
+    (tester) async {
+      final (session, first, second) = await pumpWithTwoRects(tester);
+      session.selectLayers({first, second}, primary: first);
+      session.selectTool('arrange');
+      await tester.pump();
+
+      final handle = screenOf(tester, const Offset(50, 35));
+      final target = screenOf(tester, const Offset(30, 35));
+      final historyBefore = session.history.length;
+      await tester.dragFrom(handle, target - handle);
+      await tester.pumpAndSettle();
+
+      for (final id in [first, second]) {
+        final layer = session.layers.firstWhere((l) => l.id == id);
+        expect(layer.transform.a, closeTo(0.5, 0.02), reason: id);
+        expect(layer.transform.d, closeTo(1, 0.01), reason: id);
+        expect(layer.transform.e, closeTo(5, 0.1), reason: id);
+        expect(layer.transform.f, closeTo(0, 0.1), reason: id);
+      }
+      expect(session.history.length, historyBefore + 1);
+      expect(session.history.last.label, 'Transformer — 2 calques');
+    },
+  );
+
+  testWidgets(
+    'Disposition redimensionne une sélection dont un calque est déjà déplacé',
+    (tester) async {
+      final (session, first, second) = await pumpWithTwoRects(tester);
+      session.setLayerTransform(first, const LayerTransform(e: 10));
+      session.selectLayers({first, second}, primary: first);
+      if (session.snapEnabled) session.toggleSnap();
+      session.selectTool('arrange');
+      await tester.pump();
+
+      // L'union tient compte de la translation du premier calque : x 20..50.
+      final handle = screenOf(tester, const Offset(50, 35));
+      final target = screenOf(tester, const Offset(35, 35));
+      await tester.dragFrom(handle, target - handle);
+      await tester.pumpAndSettle();
+
+      final moved = session.layers.firstWhere((layer) => layer.id == first);
+      expect(moved.transform.a, closeTo(0.5, 0.02));
+      expect(moved.transform.d, closeTo(1, 0.01));
+      expect(moved.transform.e, closeTo(15, 0.1));
+      expect(moved.transform.f, closeTo(0, 0.1));
+      final other = session.layers.firstWhere((layer) => layer.id == second);
+      expect(other.transform.a, closeTo(0.5, 0.02));
+      expect(other.transform.d, closeTo(1, 0.01));
+      expect(other.transform.e, closeTo(10, 0.1));
+      expect(other.transform.f, closeTo(0, 0.1));
+      expect(session.history.last.label, 'Transformer — 2 calques');
+    },
+  );
+
+  testWidgets(
+    'Disposition redimensionne tous les calques d\'un groupe sélectionné',
+    (tester) async {
+      final (session, first, second) = await pumpWithTwoRects(tester);
+      session.selectLayers({first, second}, primary: first);
+      session.groupLayers({first, second});
+      expect(session.selectedLayerIds, containsAll([first, second]));
+      session.selectTool('arrange');
+      await tester.pump();
+
+      final handle = screenOf(tester, const Offset(50, 35));
+      final target = screenOf(tester, const Offset(30, 35));
+      final historyBefore = session.history.length;
+      await tester.dragFrom(handle, target - handle);
+      await tester.pumpAndSettle();
+
+      for (final id in [first, second]) {
+        final layer = session.layers.firstWhere((l) => l.id == id);
+        expect(layer.transform.a, closeTo(0.5, 0.02), reason: id);
+        expect(layer.transform.d, closeTo(1, 0.01), reason: id);
+        expect(layer.transform.e, closeTo(5, 0.1), reason: id);
+        expect(layer.transform.f, closeTo(0, 0.1), reason: id);
+      }
+      final group = session.layers.firstWhere(
+        (layer) => layer.kind == LayerKind.group,
+      );
+      expect(group.transform, LayerTransform.identity);
+      expect(session.history.length, historyBefore + 1);
+      expect(session.history.last.label, 'Transformer — 2 calques');
+    },
+  );
+
+  testWidgets(
+    'Disposition redimensionne un calque de groupe via sa transformation',
+    (tester) async {
+      final (session, first, second) = await pumpWithTwoRects(tester);
+      session.selectLayers({first, second}, primary: first);
+      session.groupLayers({first, second});
+      final groupId = session.layers
+          .firstWhere((layer) => layer.kind == LayerKind.group)
+          .id;
+      session.selectLayer(groupId);
+      session.selectTool('arrange');
+      await tester.pump();
+
+      final handle = screenOf(tester, const Offset(50, 35));
+      final target = screenOf(tester, const Offset(30, 35));
+      await tester.dragFrom(handle, target - handle);
+      await tester.pumpAndSettle();
+
+      final group = session.layers.firstWhere((l) => l.id == groupId);
+      expect(group.transform.a, closeTo(0.5, 0.02));
+      expect(group.transform.d, closeTo(1, 0.01));
+      expect(group.transform.e, closeTo(5, 0.1));
+      expect(group.transform.f, closeTo(0, 0.1));
+      for (final id in [first, second]) {
+        final layer = session.layers.firstWhere((l) => l.id == id);
+        expect(layer.transform, LayerTransform.identity, reason: id);
+      }
+    },
+  );
+
   testWidgets(
     'un nouveau document laisse Disposition sélectionner et déplacer son calque',
     (tester) async {

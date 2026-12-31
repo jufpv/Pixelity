@@ -886,6 +886,33 @@ void main() {
       expect(session.selectedLayer, isNull);
     });
 
+    test(
+      'setLayersTransform applique une sélection multiple en une transaction',
+      () async {
+        session.selectLayers({'l-bg', 'l-cutout'});
+        await session.flush();
+        final before = session.history.length;
+        session.setLayersTransform({
+          'l-bg': const LayerTransform(a: 0.5, d: 0.5, e: 10, f: 5),
+          'l-cutout': const LayerTransform(a: 1, d: 2, e: 3, f: 4),
+        });
+        await session.flush();
+        expect(session.history.length, before + 1);
+        expect(session.history.last.label, 'Transformer — 2 calques');
+        final bg = session.layers.firstWhere((layer) => layer.id == 'l-bg');
+        expect(bg.transform.a, closeTo(0.5, 1e-5));
+        expect(bg.transform.d, closeTo(0.5, 1e-5));
+        expect(bg.transform.e, closeTo(10, 1e-5));
+        expect(bg.transform.f, closeTo(5, 1e-5));
+        final cutout = session.layers.firstWhere(
+          (layer) => layer.id == 'l-cutout',
+        );
+        expect(cutout.transform.d, closeTo(2, 1e-5));
+        expect(cutout.transform.e, closeTo(3, 1e-5));
+        expect(cutout.transform.f, closeTo(4, 1e-5));
+      },
+    );
+
     test('FfiSession réinitialise le mode de Sélection de calque', () async {
       final mode = catalog
           .toolById('layerSelect')!

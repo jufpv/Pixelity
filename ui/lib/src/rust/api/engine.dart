@@ -682,6 +682,13 @@ abstract class SessionHandle implements RustOpaqueInterface {
     VectorDataDto? vectorMask,
   });
 
+  /// Définit en une seule transaction les transformations de plusieurs
+  /// calques (sélection multiple ou groupe redimensionné/roté).
+  Future<void> setLayersTransform({
+    required List<String> ids,
+    required List<TransformDto> transforms,
+  });
+
   /// Masque ou affiche tous les calques ciblés en une seule intention.
   Future<void> setLayersVisibility({
     required List<String> ids,

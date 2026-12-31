@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1605777003;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1944935356;
 
 // Section: executor
 
@@ -6834,6 +6834,62 @@ fn wire__crate__api__engine__SessionHandle_set_layer_vector_mask_impl(
         },
     )
 }
+fn wire__crate__api__engine__SessionHandle_set_layers_transform_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SessionHandle_set_layers_transform",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SessionHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_ids = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_transforms =
+                <Vec<crate::api::dto::TransformDto>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::dto::PixelityError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::engine::SessionHandle::set_layers_transform(
+                        &*api_that_guard,
+                        api_ids,
+                        api_transforms,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__engine__SessionHandle_set_layers_visibility_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -9971,6 +10027,18 @@ impl SseDecode for Vec<crate::api::dto::TextParagraphStyleRunDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::dto::TransformDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::dto::TransformDto>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for crate::api::dto::NewDocumentSpecDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -11678,223 +11746,229 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        126 => wire__crate__api__engine__SessionHandle_set_layers_visibility_impl(
+        126 => wire__crate__api__engine__SessionHandle_set_layers_transform_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        127 => wire__crate__api__engine__SessionHandle_set_node_position_impl(
+        127 => wire__crate__api__engine__SessionHandle_set_layers_visibility_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        128 => wire__crate__api__engine__SessionHandle_set_node_smooth_impl(
+        128 => wire__crate__api__engine__SessionHandle_set_node_position_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        129 => wire__crate__api__engine__SessionHandle_set_number_impl(
+        129 => wire__crate__api__engine__SessionHandle_set_node_smooth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        130 => wire__crate__api__engine__SessionHandle_set_preview_bypass_impl(
+        130 => wire__crate__api__engine__SessionHandle_set_number_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        131 => wire__crate__api__engine__SessionHandle_set_storage_dir_impl(
+        131 => wire__crate__api__engine__SessionHandle_set_preview_bypass_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        132 => wire__crate__api__engine__SessionHandle_set_theme_name_impl(
+        132 => wire__crate__api__engine__SessionHandle_set_storage_dir_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        133 => wire__crate__api__engine__SessionHandle_set_tool_rail_side_impl(
+        133 => wire__crate__api__engine__SessionHandle_set_theme_name_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        134 => wire__crate__api__engine__SessionHandle_set_undo_depth_impl(
+        134 => wire__crate__api__engine__SessionHandle_set_tool_rail_side_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        135 => wire__crate__api__engine__SessionHandle_set_vector_fill_impl(
+        135 => wire__crate__api__engine__SessionHandle_set_undo_depth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        136 => wire__crate__api__engine__SessionHandle_set_vector_stroke_impl(
+        136 => wire__crate__api__engine__SessionHandle_set_vector_fill_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        137 => wire__crate__api__engine__SessionHandle_set_workspace_impl(
+        137 => wire__crate__api__engine__SessionHandle_set_vector_stroke_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        138 => wire__crate__api__engine__SessionHandle_shrink_selection_impl(
+        138 => wire__crate__api__engine__SessionHandle_set_workspace_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        141 => wire__crate__api__engine__SessionHandle_super_resolution_impl(
+        139 => wire__crate__api__engine__SessionHandle_shrink_selection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        142 => wire__crate__api__engine__SessionHandle_toggle_adjustment_impl(
+        142 => wire__crate__api__engine__SessionHandle_super_resolution_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        143 => wire__crate__api__engine__SessionHandle_toggle_effect_impl(
+        143 => wire__crate__api__engine__SessionHandle_toggle_adjustment_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        144 => wire__crate__api__engine__SessionHandle_toggle_grid_impl(
+        144 => wire__crate__api__engine__SessionHandle_toggle_effect_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        145 => wire__crate__api__engine__SessionHandle_toggle_guides_impl(
+        145 => wire__crate__api__engine__SessionHandle_toggle_grid_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        146 => wire__crate__api__engine__SessionHandle_toggle_layer_expanded_impl(
+        146 => wire__crate__api__engine__SessionHandle_toggle_guides_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        147 => wire__crate__api__engine__SessionHandle_toggle_layer_lock_impl(
+        147 => wire__crate__api__engine__SessionHandle_toggle_layer_expanded_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        148 => wire__crate__api__engine__SessionHandle_toggle_layer_visibility_impl(
+        148 => wire__crate__api__engine__SessionHandle_toggle_layer_lock_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        149 => wire__crate__api__engine__SessionHandle_toggle_rulers_impl(
+        149 => wire__crate__api__engine__SessionHandle_toggle_layer_visibility_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        150 => wire__crate__api__engine__SessionHandle_toggle_snap_impl(
+        150 => wire__crate__api__engine__SessionHandle_toggle_rulers_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        151 => wire__crate__api__engine__SessionHandle_tramer_layers_impl(
+        151 => wire__crate__api__engine__SessionHandle_toggle_snap_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        152 => wire__crate__api__engine__SessionHandle_translate_layer_impl(
+        152 => wire__crate__api__engine__SessionHandle_tramer_layers_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        153 => wire__crate__api__engine__SessionHandle_undo_impl(port, ptr, rust_vec_len, data_len),
-        154 => wire__crate__api__engine__SessionHandle_update_color_selection_impl(
+        153 => wire__crate__api__engine__SessionHandle_translate_layer_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        155 => wire__crate__api__engine__SessionHandle_update_flood_fill_impl(
+        154 => wire__crate__api__engine__SessionHandle_undo_impl(port, ptr, rust_vec_len, data_len),
+        155 => wire__crate__api__engine__SessionHandle_update_color_selection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        156 => wire__crate__api__engine__SessionHandle_update_layer_transform_impl(
+        156 => wire__crate__api__engine__SessionHandle_update_flood_fill_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        157 => wire__crate__api__engine__SessionHandle_update_layer_warp_impl(
+        157 => wire__crate__api__engine__SessionHandle_update_layer_transform_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        158 => wire__crate__api__engine__SessionHandle_update_node_drag_impl(
+        158 => wire__crate__api__engine__SessionHandle_update_layer_warp_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        159 => wire__crate__api__engine__SessionHandle_update_stroke_impl(
+        159 => wire__crate__api__engine__SessionHandle_update_node_drag_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        160 => wire__crate__api__engine__SessionHandle_update_text_frame_resize_impl(
+        160 => wire__crate__api__engine__SessionHandle_update_stroke_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        161 => wire__crate__api__engine__SessionHandle_update_text_layer_impl(
+        161 => wire__crate__api__engine__SessionHandle_update_text_frame_resize_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        162 => wire__crate__api__engine__SessionHandle_update_vector_layer_impl(
+        162 => wire__crate__api__engine__SessionHandle_update_text_layer_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        164 => wire__crate__api__engine__create_session_impl(port, ptr, rust_vec_len, data_len),
-        165 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
-        166 => wire__crate__api__dto__preview_dto_default_impl(port, ptr, rust_vec_len, data_len),
-        167 => wire__crate__api__dto__rect_dto_default_impl(port, ptr, rust_vec_len, data_len),
-        168 => wire__crate__api__dto__renderer_diagnostics_dto_default_impl(
+        163 => wire__crate__api__engine__SessionHandle_update_vector_layer_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        169 => wire__crate__api__dto__vec_2_dto_default_impl(port, ptr, rust_vec_len, data_len),
-        170 => wire__crate__api__engine__viewport_transport_stats_default_impl(
+        165 => wire__crate__api__engine__create_session_impl(port, ptr, rust_vec_len, data_len),
+        166 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
+        167 => wire__crate__api__dto__preview_dto_default_impl(port, ptr, rust_vec_len, data_len),
+        168 => wire__crate__api__dto__rect_dto_default_impl(port, ptr, rust_vec_len, data_len),
+        169 => wire__crate__api__dto__renderer_diagnostics_dto_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        170 => wire__crate__api__dto__vec_2_dto_default_impl(port, ptr, rust_vec_len, data_len),
+        171 => wire__crate__api__engine__viewport_transport_stats_default_impl(
             port,
             ptr,
             rust_vec_len,
@@ -11923,9 +11997,9 @@ fn pde_ffi_dispatcher_sync_impl(
             rust_vec_len,
             data_len,
         ),
-        139 => wire__crate__api__engine__SessionHandle_shutdown_impl(ptr, rust_vec_len, data_len),
-        140 => wire__crate__api__engine__SessionHandle_snapshot_impl(ptr, rust_vec_len, data_len),
-        163 => wire__crate__api__api_version_impl(ptr, rust_vec_len, data_len),
+        140 => wire__crate__api__engine__SessionHandle_shutdown_impl(ptr, rust_vec_len, data_len),
+        141 => wire__crate__api__engine__SessionHandle_snapshot_impl(ptr, rust_vec_len, data_len),
+        164 => wire__crate__api__api_version_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -13909,6 +13983,16 @@ impl SseEncode for Vec<crate::api::dto::TextParagraphStyleRunDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::dto::TextParagraphStyleRunDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::dto::TransformDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::dto::TransformDto>::sse_encode(item, serializer);
         }
     }
 }

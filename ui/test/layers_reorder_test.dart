@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
+
 import 'support/mock_session.dart';
+
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/panels/layers_panel.dart';
@@ -82,6 +84,61 @@ void main() {
     expect(session.layers.indexWhere((l) => l.id == 'l-title'), greaterThan(0));
   });
 
+  testWidgets('le bouton d\'un groupe replie et redéploie ses descendants', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 700);
+    addTearDown(tester.view.reset);
+
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.selectLayer('l-title');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: ListenableBuilder(
+              listenable: session,
+              builder: (_, _) => LayersPanel(session: session),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('layer-tile-l-group')), findsOneWidget);
+    expect(find.byKey(const ValueKey('layer-tile-l-cutout')), findsOneWidget);
+    expect(find.byKey(const ValueKey('layer-tile-l-adjust')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('layer-group-toggle-l-group')));
+    await tester.pumpAndSettle();
+    expect(
+      session.layers.firstWhere((l) => l.id == 'l-group').expanded,
+      isFalse,
+    );
+    expect(find.byKey(const ValueKey('layer-tile-l-group')), findsOneWidget);
+    expect(find.byKey(const ValueKey('layer-tile-l-cutout')), findsNothing);
+    expect(find.byKey(const ValueKey('layer-tile-l-adjust')), findsNothing);
+    expect(
+      session.selectedLayer?.id,
+      'l-title',
+      reason: 'le clic sur la flèche ne sélectionne pas le groupe',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('layer-group-toggle-l-group')));
+    await tester.pumpAndSettle();
+    expect(
+      session.layers.firstWhere((l) => l.id == 'l-group').expanded,
+      isTrue,
+    );
+    expect(find.byKey(const ValueKey('layer-tile-l-cutout')), findsOneWidget);
+    expect(find.byKey(const ValueKey('layer-tile-l-adjust')), findsOneWidget);
+  });
+
   testWidgets('le glissement ne pose aucun fond Material sombre sur la ligne', (
     tester,
   ) async {
@@ -91,10 +148,7 @@ void main() {
       MaterialApp(
         theme: buildTheme(),
         home: Scaffold(
-          body: SizedBox(
-            width: 320,
-            child: LayersPanel(session: session),
-          ),
+          body: SizedBox(width: 320, child: LayersPanel(session: session)),
         ),
       ),
     );
@@ -207,7 +261,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // L'en-tête est visible en bas à gauche ; le corps se déploie au clic.
-      expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('layers-bottom-header')),
+        findsOneWidget,
+      );
       expect(find.byType(LayersPanel), findsNothing);
       await tester.tap(find.byKey(const ValueKey('layers-bottom-header')));
       await tester.pumpAndSettle();
@@ -578,7 +635,10 @@ void main() {
 
       // Chaque ligne expose un bouton « … » avant l'interrupteur, qui seul
       // ouvre le menu d'actions.
-      expect(find.byIcon(Icons.more_horiz), findsNWidgets(session.layers.length));
+      expect(
+        find.byIcon(Icons.more_horiz),
+        findsNWidgets(session.layers.length),
+      );
       expect(
         find.byTooltip('Options du calque'),
         findsNWidgets(session.layers.length),

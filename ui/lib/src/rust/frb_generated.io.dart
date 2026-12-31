@@ -303,6 +303,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<TransformDto> dco_decode_list_transform_dto(dynamic raw);
+
+  @protected
   NewDocumentSpecDto dco_decode_new_document_spec_dto(dynamic raw);
 
   @protected
@@ -814,6 +817,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TextParagraphStyleRunDto> sse_decode_list_text_paragraph_style_run_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<TransformDto> sse_decode_list_transform_dto(
     SseDeserializer deserializer,
   );
 
@@ -1457,6 +1465,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_text_paragraph_style_run_dto(
     List<TextParagraphStyleRunDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_transform_dto(
+    List<TransformDto> self,
     SseSerializer serializer,
   );
 

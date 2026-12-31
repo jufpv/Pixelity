@@ -128,6 +128,36 @@ void main() {
   );
 
   testWidgets(
+    'le lasso exclut les enfants d\'un groupe masqué de la sélection',
+    (tester) async {
+      final session = await _pumpCanvas(tester);
+      session.toggleLayerVisibility('l-group');
+      await tester.pump();
+      expect(
+        session.layers.firstWhere((l) => l.id == 'l-cutout').visible,
+        isTrue,
+        reason: 'le calque enfant reste visible individuellement',
+      );
+
+      final center = tester.getCenter(find.byType(CanvasPane));
+      final gesture = await tester.startGesture(center - const Offset(80, 120));
+      await gesture.moveBy(const Offset(160, 240));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(session.selectedLayerIds, {'l-bg'});
+    },
+  );
+
+  test('la sélection d\'un groupe exclut ses calques masqués', () {
+    final session = MockSession();
+    addTearDown(session.dispose);
+    session.toggleLayerVisibility('l-cutout');
+    session.selectGroupChildren('l-group');
+    expect(session.selectedLayerIds, {'l-adjust'});
+  });
+
+  testWidgets(
     'un clic dans le vide avec Sélection de calque désélectionne tous les calques',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -263,10 +293,7 @@ void main() {
         find.byKey(const ValueKey('bottom-pill-layer-select')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('bottom-pill-booleans')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
       expect(
         find.byKey(const ValueKey('control-choice-tool:layerSelect-mode')),
         findsOneWidget,
@@ -438,116 +465,108 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Tramer est dans le menu des calques non Pixel',
-    (tester) async {
-      final session = await _pumpLayersPanel(tester);
-      Future<void> tramer(String id) async {
-        await _tapLayerMenuAction(tester, id, 'layer-menu-action-tramer');
-      }
-
-      // Pixel : pas d'action Tramer.
-      await _openLayerMenu(tester, 'l-bg');
-      expect(
-        find.byKey(const ValueKey('layer-menu-action-tramer')),
-        findsNothing,
-      );
-      await tester.tapAt(const Offset(5, 5));
-      await tester.pumpAndSettle();
-
-      // Texte -> Pixel.
-      await tramer('l-title');
-      expect(
-        session.layers.firstWhere((l) => l.id == 'l-title').kind,
-        LayerKind.raster,
-      );
-      await tester.pump(const Duration(seconds: 4));
-
-      // Réglage -> Pixel.
-      await tramer('l-adjust');
-      expect(
-        session.layers.firstWhere((l) => l.id == 'l-adjust').kind,
-        LayerKind.raster,
-      );
-      await tester.pump(const Duration(seconds: 4));
-
-      // Groupe -> Pixel, ses enfants sont fusionnés dans le calque Pixel.
-      await tramer('l-group');
-      expect(
-        session.layers.firstWhere((l) => l.id == 'l-group').kind,
-        LayerKind.raster,
-      );
-      expect(session.layers.any((l) => l.id == 'l-cutout'), isFalse);
-      await tester.pump(const Duration(seconds: 4));
-
-      // Vecteur -> Pixel.
-      session.addVectorLayer(const VectorData(), name: 'Vecteur');
-      final vectorId = session.selectedLayer!.id;
-      await tester.pumpAndSettle();
-      await tramer(vectorId);
-      expect(
-        session.layers.firstWhere((l) => l.id == vectorId).kind,
-        LayerKind.raster,
-      );
-      await tester.pumpAndSettle();
-      await _openLayerMenu(tester, vectorId);
-      expect(
-        find.byKey(const ValueKey('layer-menu-action-tramer')),
-        findsNothing,
-      );
-    },
-  );
-
-  testWidgets('les actions de calque du menu fonctionnent sur un calque unique', (
-    tester,
-  ) async {
+  testWidgets('Tramer est dans le menu des calques non Pixel', (tester) async {
     final session = await _pumpLayersPanel(tester);
-    session.selectLayer('l-bg');
+    Future<void> tramer(String id) async {
+      await _tapLayerMenuAction(tester, id, 'layer-menu-action-tramer');
+    }
+
+    // Pixel : pas d'action Tramer.
+    await _openLayerMenu(tester, 'l-bg');
+    expect(
+      find.byKey(const ValueKey('layer-menu-action-tramer')),
+      findsNothing,
+    );
+    await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
 
-    // Masquer via le menu d'actions.
-    await _tapLayerMenuAction(
-      tester,
-      'l-bg',
-      'layer-menu-action-visibility',
-    );
+    // Texte -> Pixel.
+    await tramer('l-title');
     expect(
-      session.layers.firstWhere((layer) => layer.id == 'l-bg').visible,
-      isFalse,
+      session.layers.firstWhere((l) => l.id == 'l-title').kind,
+      LayerKind.raster,
     );
+    await tester.pump(const Duration(seconds: 4));
 
-    // Dupliquer.
-    final beforeDuplicate = session.layers.length;
-    await _tapLayerMenuAction(
-      tester,
-      'l-bg',
-      'layer-menu-action-duplicate',
-    );
-    expect(session.layers.length, beforeDuplicate + 1);
+    // Réglage -> Pixel.
+    await tramer('l-adjust');
     expect(
-      session.layers.any(
-        (layer) => layer.id != 'l-bg' && layer.name == 'Arrière-plan copie',
-      ),
-      isTrue,
+      session.layers.firstWhere((l) => l.id == 'l-adjust').kind,
+      LayerKind.raster,
     );
+    await tester.pump(const Duration(seconds: 4));
 
-    // Grouper le calque.
-    await _tapLayerMenuAction(tester, 'l-bg', 'layer-menu-action-group');
-    final group = session.layers.firstWhere((layer) => layer.name == 'Groupe');
-    expect(group.isGroup, isTrue);
+    // Groupe -> Pixel, ses enfants sont fusionnés dans le calque Pixel.
+    await tramer('l-group');
     expect(
-      session.layers.any(
-        (layer) => layer.id == 'l-bg' && layer.depth == group.depth + 1,
-      ),
-      isTrue,
+      session.layers.firstWhere((l) => l.id == 'l-group').kind,
+      LayerKind.raster,
     );
+    expect(session.layers.any((l) => l.id == 'l-cutout'), isFalse);
+    await tester.pump(const Duration(seconds: 4));
 
-    // Supprimer.
-    final beforeDelete = session.layers.length;
-    await _tapLayerMenuAction(tester, 'l-cutout', 'layer-menu-action-delete');
-    expect(session.layers.length, beforeDelete - 1);
-    expect(session.layers.any((layer) => layer.id == 'l-cutout'), isFalse);
+    // Vecteur -> Pixel.
+    session.addVectorLayer(const VectorData(), name: 'Vecteur');
+    final vectorId = session.selectedLayer!.id;
+    await tester.pumpAndSettle();
+    await tramer(vectorId);
+    expect(
+      session.layers.firstWhere((l) => l.id == vectorId).kind,
+      LayerKind.raster,
+    );
+    await tester.pumpAndSettle();
+    await _openLayerMenu(tester, vectorId);
+    expect(
+      find.byKey(const ValueKey('layer-menu-action-tramer')),
+      findsNothing,
+    );
   });
+
+  testWidgets(
+    'les actions de calque du menu fonctionnent sur un calque unique',
+    (tester) async {
+      final session = await _pumpLayersPanel(tester);
+      session.selectLayer('l-bg');
+      await tester.pumpAndSettle();
+
+      // Masquer via le menu d'actions.
+      await _tapLayerMenuAction(tester, 'l-bg', 'layer-menu-action-visibility');
+      expect(
+        session.layers.firstWhere((layer) => layer.id == 'l-bg').visible,
+        isFalse,
+      );
+
+      // Dupliquer.
+      final beforeDuplicate = session.layers.length;
+      await _tapLayerMenuAction(tester, 'l-bg', 'layer-menu-action-duplicate');
+      expect(session.layers.length, beforeDuplicate + 1);
+      expect(
+        session.layers.any(
+          (layer) => layer.id != 'l-bg' && layer.name == 'Arrière-plan copie',
+        ),
+        isTrue,
+      );
+
+      // Grouper le calque.
+      await _tapLayerMenuAction(tester, 'l-bg', 'layer-menu-action-group');
+      final group = session.layers.firstWhere(
+        (layer) => layer.name == 'Groupe',
+      );
+      expect(group.isGroup, isTrue);
+      expect(
+        session.layers.any(
+          (layer) => layer.id == 'l-bg' && layer.depth == group.depth + 1,
+        ),
+        isTrue,
+      );
+
+      // Supprimer.
+      final beforeDelete = session.layers.length;
+      await _tapLayerMenuAction(tester, 'l-cutout', 'layer-menu-action-delete');
+      expect(session.layers.length, beforeDelete - 1);
+      expect(session.layers.any((layer) => layer.id == 'l-cutout'), isFalse);
+    },
+  );
 
   test('ouvrir Sélection de calque réinitialise le mode à « = » (Nouveau)', () {
     final session = MockSession();

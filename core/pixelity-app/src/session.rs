@@ -1919,6 +1919,10 @@ impl SessionState {
                 self.set_layer_transform(&id, transform);
                 Ok(EventKind::Content)
             }
+            C::SetLayersTransform { transforms } => {
+                self.set_layers_transform(&transforms);
+                Ok(EventKind::Content)
+            }
             C::BeginTextFrameResize { id } => {
                 self.begin_text_frame_resize(&id);
                 Ok(EventKind::Content)
@@ -4985,6 +4989,59 @@ impl SessionState {
         };
         let region = self.layer_change_region(id, old_bounds);
         self.push_history_region(format!("Transformer — {name}"), "open_with", region);
+    }
+
+    fn set_layers_transform(&mut self, updates: &[(String, Affine)]) {
+        // Calcule toutes les anciennes empreintes avant d'appliquer quoi que
+        // ce soit : si un groupe et un descendant figurent dans le même lot,
+        // la région sale reste l'union exacte avant/après.
+        let mut pending: Vec<(String, Affine, Rect, String)> = Vec::new();
+        for (id, transform) in updates {
+            let finite = [
+                transform.a,
+                transform.b,
+                transform.c,
+                transform.d,
+                transform.e,
+                transform.f,
+            ]
+            .iter()
+            .all(|value| value.is_finite());
+            if !finite || self.layer_index(id).is_none() {
+                continue;
+            }
+            let Some(layer) = self.layers.iter().find(|layer| &layer.id == id) else {
+                continue;
+            };
+            if layer.transform == *transform {
+                continue;
+            }
+            let old_bounds = self.layer_world_bounds(id);
+            pending.push((id.clone(), *transform, old_bounds, layer.name.clone()));
+        }
+        if pending.is_empty() {
+            return;
+        }
+        let mut region = Rect::empty();
+        let mut changed_names = Vec::new();
+        for (id, transform, old_bounds, name) in pending {
+            let Some(layer) = self.layer_mut(&id) else {
+                continue;
+            };
+            layer.transform = transform;
+            let change_region = self.layer_change_region(&id, old_bounds);
+            region = region.union(&change_region);
+            changed_names.push(name);
+        }
+        if changed_names.is_empty() {
+            return;
+        }
+        let label = if changed_names.len() == 1 {
+            format!("Transformer — {}", changed_names[0])
+        } else {
+            format!("Transformer — {} calques", changed_names.len())
+        };
+        self.push_history_region(label, "open_with", region);
     }
 
     fn begin_text_frame_resize(&mut self, id: &str) {
