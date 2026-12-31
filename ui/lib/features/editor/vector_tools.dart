@@ -3,45 +3,16 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../domain/catalog.dart' as catalog;
 import '../../domain/controls.dart';
 import '../../domain/models.dart';
 import '../../domain/session.dart';
 
-/// Descripteurs de style du mode Formes de la Plume, conservés sous le
-/// propriétaire interne `tool:shape` pour les dégradés et l'application au
-/// calque vectoriel sélectionné.
-const ControlSpec shapeFillControl = ControlSpec(
-  id: 'fill',
-  label: 'Remplissage',
-  kind: ControlKind.color,
-  icon: Icons.format_color_fill,
-  defaultValue: 0xFFF2E6D8,
+/// Descripteurs de style de l'outil Forme, lus dans le catalogue.
+ControlSpec? shapeControlById(String id) => controlById(
+  catalog.toolById('shape')?.options ?? const <ControlSpec>[],
+  id,
 );
-const ControlSpec shapeStrokeControl = ControlSpec(
-  id: 'stroke',
-  label: 'Contour',
-  kind: ControlKind.color,
-  icon: Icons.border_color,
-  defaultValue: 0xFFF2E6D8,
-);
-const ControlSpec shapeStrokeWidthControl = ControlSpec(
-  id: 'strokeWidth',
-  label: 'Épaisseur',
-  kind: ControlKind.slider,
-  icon: Icons.line_weight,
-  min: 0,
-  max: 500,
-  defaultValue: 0,
-  step: 1,
-  unit: 'px',
-);
-
-ControlSpec? shapeControlById(String id) => switch (id) {
-  'fill' => shapeFillControl,
-  'stroke' => shapeStrokeControl,
-  'strokeWidth' => shapeStrokeWidthControl,
-  _ => null,
-};
 
 /// Spécification d'une forme de la bibliothèque vectorielle (M7).
 class VectorShapeSpec {
@@ -85,9 +56,6 @@ String get currentShapeKind {
   return vectorShapeLibrary.any((s) => s.kind == kind) ? kind : 'rectangle';
 }
 
-/// Mode actif de l'outil Plume : dessin de tracés/nœuds (`false`) ou création
-/// de formes paramétriques (`true`).
-final ValueNotifier<bool> penShapeMode = ValueNotifier<bool>(false);
 
 /// Référence d'un nœud dans un calque vectoriel sélectionné (outil Nœuds).
 class NodeRef {

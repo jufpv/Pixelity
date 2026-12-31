@@ -6,20 +6,11 @@ import 'package:pixelity/domain/catalog.dart' as catalog;
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/canvas_zoom.dart';
 import 'package:pixelity/features/editor/panels/pen_properties_panel.dart';
-import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/mock_session.dart';
 
 void main() {
-  setUp(() {
-    penShapeMode.value = false;
-  });
-
-  tearDown(() {
-    penShapeMode.value = false;
-  });
-
   testWidgets(
     'l’aperçu d’épaisseur apparaît en superposition pendant le réglage et suit le zoom',
     (tester) async {
@@ -122,10 +113,22 @@ void main() {
       expect(preview, findsNothing);
       expect(find.text('20 px'), findsOneWidget);
 
-      // Le mode Formes utilise le même aperçu superposé et sa propre clé.
-      penShapeMode.value = true;
+      // L'outil Forme utilise le même aperçu superposé et sa propre clé.
       session.setNumber('tool:shape', 'strokeWidth', 4);
       zoom.setFactor(1);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 320,
+                child: ShapePropertiesPanel(session: session, zoom: zoom),
+              ),
+            ),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('shape-stroke-width-preview')),

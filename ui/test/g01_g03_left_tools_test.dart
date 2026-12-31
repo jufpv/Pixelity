@@ -387,187 +387,177 @@ void main() {
   });
 
   group('G-03 Disposition dans la pilule du bas', () {
-    testWidgets('expose uniquement les actions de la Disposition en icônes', (
-      tester,
-    ) async {
-      _useSurface(tester, const Size(1200, 900));
-      final session = MockSession();
-      addTearDown(session.dispose);
+    testWidgets(
+      'expose les actions de la Disposition dans le carrousel de Propriétés',
+      (tester) async {
+        _useSurface(tester, const Size(1200, 900));
+        final session = MockSession();
+        addTearDown(session.dispose);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: EditorScreen(session: session),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('rail-tool-arrange')),
-          matching: find.byIcon(Icons.open_with),
-        ),
-        findsOneWidget,
-      );
-      await _tapKey(tester, const ValueKey('rail-tool-arrange'));
-      expect(session.activeToolId, 'arrange');
-      expect(find.byType(BottomToolPill), findsOneWidget);
-      expect(find.byType(ToolSettingsPanel), findsNothing);
-
-      const actions = <String, (IconData?, String)>{
-        'align': (Icons.format_align_center, 'Aligner'),
-        'distribute': (Icons.horizontal_distribute, 'Répartir'),
-        'flipH': (null, 'Miroir horizontal'),
-        'flipV': (null, 'Miroir vertical'),
-        'rotate90': (Icons.rotate_90_degrees_cw, 'Rotation 90°'),
-        'resetTransform': (
-          Icons.restart_alt,
-          'Réinitialiser la transformation',
-        ),
-      };
-      const standardSize = Size(40, 40);
-      for (final entry in actions.entries) {
-        final button = find.byKey(
-          ValueKey('control-action-tool:arrange-${entry.key}'),
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(),
+            home: EditorScreen(session: session),
+          ),
         );
-        expect(button, findsOneWidget);
-        expect(tester.getSize(button), standardSize);
-        if (entry.value.$1 case final icon?) {
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('rail-tool-arrange')),
+            matching: find.byIcon(Icons.open_with),
+          ),
+          findsOneWidget,
+        );
+        await _tapKey(tester, const ValueKey('rail-tool-arrange'));
+        expect(session.activeToolId, 'arrange');
+        expect(find.byType(BottomToolPill), findsNothing);
+        expect(find.byType(ToolSettingsPanel), findsNothing);
+        expect(find.byKey(const ValueKey('editor-rail')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('arrange-properties-panel')),
+          findsOneWidget,
+        );
+        final carousel = find.byKey(
+          const ValueKey('arrange-options-carousel'),
+        );
+        expect(carousel, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('arrange-options-switch')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('arrange-options-carousel-fade')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('bottom-options-close')),
+          findsNothing,
+        );
+
+        const actions = <String, (IconData?, String)>{
+          'align': (Icons.format_align_center, 'Aligner'),
+          'distribute': (Icons.horizontal_distribute, 'Répartir'),
+          'flipH': (null, 'Miroir horizontal'),
+          'flipV': (null, 'Miroir vertical'),
+          'rotate90': (Icons.rotate_90_degrees_cw, 'Rotation 90°'),
+          'resetTransform': (
+            Icons.restart_alt,
+            'Réinitialiser la transformation',
+          ),
+        };
+        const standardSize = Size(40, 40);
+        for (final entry in actions.entries) {
+          final button = find.byKey(
+            ValueKey('control-action-tool:arrange-${entry.key}'),
+          );
+          expect(button, findsOneWidget);
           expect(
-            find.descendant(of: button, matching: find.byIcon(icon)),
+            find.descendant(of: carousel, matching: button),
             findsOneWidget,
+            reason: '${entry.key} dans le carrousel',
+          );
+          expect(tester.getSize(button), standardSize);
+          if (entry.value.$1 case final icon?) {
+            expect(
+              find.descendant(of: button, matching: find.byIcon(icon)),
+              findsOneWidget,
+            );
+          }
+          expect(
+            find.descendant(of: button, matching: find.text(entry.value.$2)),
+            findsNothing,
+          );
+          expect(find.byTooltip(entry.value.$2), findsOneWidget);
+          final material = tester.widget<Material>(
+            find.descendant(of: button, matching: find.byType(Material)).first,
+          );
+          expect(material.shape, const CircleBorder());
+          expect(material.color, Colors.transparent);
+        }
+        // Deux icônes SVG distinctes sont peintes pour les deux miroirs.
+        final flipHButton = find.byKey(
+          const ValueKey('control-action-tool:arrange-flipH'),
+        );
+        expect(
+          find.descendant(
+            of: flipHButton,
+            matching: find.byType(MirrorHorizontalIcon),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: flipHButton, matching: find.byType(RotatedBox)),
+          findsNothing,
+        );
+        final flipVButton = find.byKey(
+          const ValueKey('control-action-tool:arrange-flipV'),
+        );
+        expect(
+          find.descendant(
+            of: flipVButton,
+            matching: find.byType(MirrorVerticalIcon),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: flipVButton, matching: find.byType(RotatedBox)),
+          findsNothing,
+        );
+        for (final removed in const ['smartGuides', 'scale']) {
+          expect(
+            find.byKey(ValueKey('control-toggle-tool:arrange-$removed')),
+            findsNothing,
           );
         }
+        // La Déformation est désormais un outil racine distinct : Disposition
+        // n'expose plus de mode ni de pilule Déformation.
         expect(
-          find.descendant(of: button, matching: find.text(entry.value.$2)),
+          find.byKey(const ValueKey('bottom-pill-arrange-mode')),
           findsNothing,
         );
-        expect(find.byTooltip(entry.value.$2), findsOneWidget);
-        final material = tester.widget<Material>(
-          find.descendant(of: button, matching: find.byType(Material)).first,
-        );
-        expect(material.shape, const CircleBorder());
-        expect(material.color, Colors.transparent);
-      }
-      // Deux icônes SVG distinctes sont peintes pour les deux miroirs.
-      final flipHButton = find.byKey(
-        const ValueKey('control-action-tool:arrange-flipH'),
-      );
-      expect(
-        find.descendant(
-          of: flipHButton,
-          matching: find.byType(MirrorHorizontalIcon),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: flipHButton, matching: find.byType(RotatedBox)),
-        findsNothing,
-      );
-      final flipVButton = find.byKey(
-        const ValueKey('control-action-tool:arrange-flipV'),
-      );
-      expect(
-        find.descendant(
-          of: flipVButton,
-          matching: find.byType(MirrorVerticalIcon),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: flipVButton, matching: find.byType(RotatedBox)),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: find.byType(BottomToolPill),
-          matching: find.byType(BottomControlDivider),
-        ),
-        findsNothing,
-      );
-      for (final removed in const ['smartGuides', 'scale']) {
+        expect(find.byKey(const ValueKey('arrange-mode-switch')), findsNothing);
         expect(
-          find.byKey(ValueKey('control-toggle-tool:arrange-$removed')),
+          find.byKey(const ValueKey('arrange-mode-Classique')),
           findsNothing,
         );
-      }
-      // La Déformation est désormais un outil racine distinct : Disposition
-      // n'expose plus de mode ni de pilule Déformation.
-      expect(
-        find.byKey(const ValueKey('bottom-pill-arrange-mode')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('arrange-mode-switch')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('arrange-mode-Classique')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('arrange-mode-Déformation')),
-        findsNothing,
-      );
-      expect(find.byType(BottomPill), findsNWidgets(2));
-      final resetPill = find.byKey(const ValueKey('bottom-pill-arrange-reset'));
-      final arrangePill = find.byKey(const ValueKey('bottom-pill-arrange'));
-      expect(resetPill, findsOneWidget);
-      expect(arrangePill, findsOneWidget);
-      expect(
-        tester.getTopLeft(resetPill).dy,
-        greaterThan(
-          tester
-              .getTopLeft(find.byKey(const ValueKey('bottom-options-close')))
-              .dy,
-        ),
-      );
-      expect(
-        tester.getTopLeft(resetPill).dy,
-        lessThan(tester.getTopLeft(arrangePill).dy),
-      );
-      expect(
-        find.descendant(
-          of: resetPill,
-          matching: find.byKey(
-            const ValueKey('control-action-tool:arrange-resetTransform'),
-          ),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: arrangePill,
-          matching: find.byKey(
-            const ValueKey('control-action-tool:arrange-resetTransform'),
-          ),
-        ),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('bottom-pill-warp-actions')),
-        findsNothing,
-      );
-      expect(catalog.toolById('arrange')!.options.map((o) => o.id), [
-        'align',
-        'distribute',
-        'flipH',
-        'flipV',
-        'rotate90',
-        'resetTransform',
-      ]);
+        expect(
+          find.byKey(const ValueKey('arrange-mode-Déformation')),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('bottom-pill-arrange')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('bottom-pill-arrange-reset')),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('bottom-pill-warp')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('bottom-pill-warp-actions')),
+          findsNothing,
+        );
+        expect(catalog.toolById('arrange')!.options.map((o) => o.id), [
+          'align',
+          'distribute',
+          'flipH',
+          'flipV',
+          'rotate90',
+          'resetTransform',
+        ]);
 
-      // Une action sur un calque sélectionné s'exécute sans exception.
-      session.selectLayer(session.layers.first.id);
-      await tester.pumpAndSettle();
-      await _tapKey(
-        tester,
-        const ValueKey('control-action-tool:arrange-flipH'),
-      );
-      expect(tester.takeException(), isNull);
+        // Une action sur un calque sélectionné s'exécute sans exception.
+        session.selectLayer(session.layers.first.id);
+        await tester.pumpAndSettle();
+        await _tapKey(
+          tester,
+          const ValueKey('control-action-tool:arrange-flipH'),
+        );
+        expect(tester.takeException(), isNull);
 
-      // Laisse le toast éventuel expirer avant la fin du test.
-      await tester.pump(const Duration(seconds: 4));
-      await tester.pumpAndSettle();
-    });
+        // Laisse le toast éventuel expirer avant la fin du test.
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+      },
+    );
   });
 
   group('Migration progressive', () {

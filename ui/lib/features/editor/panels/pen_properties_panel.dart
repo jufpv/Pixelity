@@ -8,12 +8,13 @@ import '../../../domain/catalog.dart';
 import '../../../domain/controls.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
+import '../bottom_nodes_controls.dart';
 import '../canvas_zoom.dart';
 import '../shape_fill_picker.dart';
-import '../vector_tools.dart';
+import 'property_carousel.dart';
 
-/// Panneau Propriétés de l'outil Plume (modes Plume et Formes), compact :
-/// une icône à gauche et la couleur ou le curseur d'épaisseur à droite.
+/// Panneau Propriétés de l'outil Plume : carrousel d'actions de nœuds en haut
+/// puis réglages compacts de remplissage, contour et épaisseur.
 class PenPropertiesPanel extends StatelessWidget {
   const PenPropertiesPanel({super.key, required this.session, this.zoom});
 
@@ -22,7 +23,62 @@ class PenPropertiesPanel extends StatelessWidget {
   /// Zoom courant du canevas pour dimensionner l'aperçu d'épaisseur.
   final CanvasZoom? zoom;
 
-  Gradient? _shapeGradient(
+  @override
+  Widget build(BuildContext context) {
+    return _VectorPropertiesPanel(
+      session: session,
+      zoom: zoom,
+      toolId: 'pen',
+      panelKey: const ValueKey('pen-properties-panel'),
+      header: PropertyCarousel(
+        switchKey: const ValueKey('pen-options-switch'),
+        carouselKey: const ValueKey('pen-options-carousel'),
+        fadeKey: const ValueKey('pen-options-carousel-fade'),
+        children: [BottomNodesControls(session: session)],
+      ),
+    );
+  }
+}
+
+/// Panneau Propriétés de l'outil Forme : réglages compacts de remplissage,
+/// contour et épaisseur.
+class ShapePropertiesPanel extends StatelessWidget {
+  const ShapePropertiesPanel({super.key, required this.session, this.zoom});
+
+  final PixelitySession session;
+
+  /// Zoom courant du canevas pour dimensionner l'aperçu d'épaisseur.
+  final CanvasZoom? zoom;
+
+  @override
+  Widget build(BuildContext context) {
+    return _VectorPropertiesPanel(
+      session: session,
+      zoom: zoom,
+      toolId: 'shape',
+      panelKey: const ValueKey('shape-properties-panel'),
+    );
+  }
+}
+
+class _VectorPropertiesPanel extends StatelessWidget {
+  const _VectorPropertiesPanel({
+    required this.session,
+    required this.zoom,
+    required this.toolId,
+    required this.panelKey,
+    this.header,
+  });
+
+  final PixelitySession session;
+  final CanvasZoom? zoom;
+  final String toolId;
+  final Key panelKey;
+  final Widget? header;
+
+  String get _ownerId => 'tool:$toolId';
+
+  Gradient? _gradient(
     bool stroke,
     PixelityLayer? layer, {
     required bool shapesMode,
@@ -43,105 +99,93 @@ class PenPropertiesPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: penShapeMode,
-      builder: (context, shapesMode, _) {
-        final tool = toolById('pen');
-        final options = tool?.options ?? const <ControlSpec>[];
-        final fill = shapesMode
-            ? shapeControlById('fill')
-            : controlById(options, 'fill');
-        final stroke = shapesMode
-            ? shapeControlById('stroke')
-            : controlById(options, 'stroke');
-        final strokeWidth = shapesMode
-            ? shapeControlById('strokeWidth')
-            : controlById(options, 'strokeWidth');
-        final ownerId = shapesMode ? 'tool:shape' : 'tool:pen';
-        final listenable = zoom == null
-            ? session
-            : Listenable.merge([session, zoom]);
-        return ListenableBuilder(
-          listenable: listenable,
-          builder: (context, _) {
-            final layer = session.selectedLayer;
-            final zoomScale = zoom?.scale ?? 1.0;
-            final displayScale = zoomScale.isFinite && zoomScale > 0
-                ? zoomScale
-                : 1.0;
-            final strokeArg = stroke == null
-                ? defaultToolColor
-                : session.numberValue(ownerId, stroke).toInt();
-            final rows = <Widget>[];
-            if (fill != null) {
-              rows.add(
-                _PenColorRow(
-                  key: ValueKey('control-color-$ownerId-fill'),
-                  ownerId: ownerId,
-                  control: fill,
-                  icon: Icons.format_color_fill,
-                  argb: session.numberValue(ownerId, fill).toInt(),
-                  gradient: _shapeGradient(
-                    false,
-                    layer,
-                    shapesMode: shapesMode,
-                  ),
-                  onTap: () => showShapeFillPicker(
-                    context,
-                    session: session,
-                    title: fill.label,
-                    penMode: !shapesMode,
-                  ),
-                ),
-              );
-            }
-            if (stroke != null) {
-              rows.add(
-                _PenColorRow(
-                  key: ValueKey('control-color-$ownerId-stroke'),
-                  ownerId: ownerId,
-                  control: stroke,
-                  icon: Icons.border_color,
-                  stroke: true,
-                  argb: session.numberValue(ownerId, stroke).toInt(),
-                  gradient: _shapeGradient(true, layer, shapesMode: shapesMode),
-                  onTap: () => showShapeStrokePicker(
-                    context,
-                    session: session,
-                    title: stroke.label,
-                    penMode: !shapesMode,
-                  ),
-                ),
-              );
-            }
-            if (strokeWidth != null) {
-              rows.add(
-                _PenSliderRow(
-                  key: ValueKey('control-slider-$ownerId-strokeWidth'),
-                  control: strokeWidth,
-                  value: session.numberValue(ownerId, strokeWidth).toDouble(),
-                  previewKey: shapesMode
-                      ? const ValueKey('shape-stroke-width-preview')
-                      : const ValueKey('pen-stroke-width-preview'),
-                  previewColor: Color(strokeArg).a == 0
-                      ? Colors.white
-                      : Color(strokeArg),
-                  displayScale: displayScale,
-                  onChanged: (value) =>
-                      session.setNumber(ownerId, strokeWidth.id, value),
-                ),
-              );
-            }
-            return SingleChildScrollView(
-              key: const ValueKey('pen-properties-panel'),
-              padding: const EdgeInsets.fromLTRB(8, 6, 10, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: rows,
+    final shapesMode = toolId == 'shape';
+    final options = toolById(toolId)?.options ?? const <ControlSpec>[];
+    final fill = controlById(options, 'fill');
+    final stroke = controlById(options, 'stroke');
+    final strokeWidth = controlById(options, 'strokeWidth');
+    final listenable = zoom == null
+        ? session
+        : Listenable.merge([session, zoom]);
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (context, _) {
+        final layer = session.selectedLayer;
+        final zoomScale = zoom?.scale ?? 1.0;
+        final displayScale = zoomScale.isFinite && zoomScale > 0
+            ? zoomScale
+            : 1.0;
+        final strokeArg = stroke == null
+            ? defaultToolColor
+            : session.numberValue(_ownerId, stroke).toInt();
+        final rows = <Widget>[];
+        if (fill != null) {
+          rows.add(
+            _PenColorRow(
+              key: ValueKey('control-color-$_ownerId-fill'),
+              ownerId: _ownerId,
+              control: fill,
+              icon: Icons.format_color_fill,
+              argb: session.numberValue(_ownerId, fill).toInt(),
+              gradient: _gradient(false, layer, shapesMode: shapesMode),
+              onTap: () => showShapeFillPicker(
+                context,
+                session: session,
+                title: fill.label,
+                penMode: !shapesMode,
               ),
-            );
-          },
+            ),
+          );
+        }
+        if (stroke != null) {
+          rows.add(
+            _PenColorRow(
+              key: ValueKey('control-color-$_ownerId-stroke'),
+              ownerId: _ownerId,
+              control: stroke,
+              icon: Icons.border_color,
+              stroke: true,
+              argb: session.numberValue(_ownerId, stroke).toInt(),
+              gradient: _gradient(true, layer, shapesMode: shapesMode),
+              onTap: () => showShapeStrokePicker(
+                context,
+                session: session,
+                title: stroke.label,
+                penMode: !shapesMode,
+              ),
+            ),
+          );
+        }
+        if (strokeWidth != null) {
+          rows.add(
+            _PenSliderRow(
+              key: ValueKey('control-slider-$_ownerId-strokeWidth'),
+              control: strokeWidth,
+              value: session.numberValue(_ownerId, strokeWidth).toDouble(),
+              previewKey: shapesMode
+                  ? const ValueKey('shape-stroke-width-preview')
+                  : const ValueKey('pen-stroke-width-preview'),
+              previewColor: Color(strokeArg).a == 0
+                  ? Colors.white
+                  : Color(strokeArg),
+              displayScale: displayScale,
+              onChanged: (value) =>
+                  session.setNumber(_ownerId, strokeWidth.id, value),
+            ),
+          );
+        }
+        final header = this.header;
+        return SingleChildScrollView(
+          key: panelKey,
+          padding: const EdgeInsets.fromLTRB(8, 6, 10, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (header != null) ...[header, const SizedBox(height: 4)],
+              ...rows,
+            ],
+          ),
         );
       },
     );

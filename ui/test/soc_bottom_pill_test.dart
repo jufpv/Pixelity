@@ -376,7 +376,6 @@ void main() {
 
       for (final id in const [
         'crop',
-        'arrange',
         'select',
         'pen',
         'fill',

@@ -20,7 +20,7 @@ void main() {
       final session = MockSession();
       addTearDown(session.dispose);
       session.selectLayer('l-bg');
-      session.selectTool('draw');
+      session.selectTool('hand');
       session.setChoice('tool:draw', 'mode', 'Estompe');
 
       await tester.pumpWidget(

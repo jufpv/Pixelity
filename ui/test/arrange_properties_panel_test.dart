@@ -71,6 +71,25 @@ Future<void> _setPosition(WidgetTester tester, String x, String y) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _setDimensions(
+  WidgetTester tester,
+  String width,
+  String height,
+) async {
+  await tester.enterText(
+    find.byKey(const ValueKey('arrange-position-w')),
+    width,
+  );
+  await tester.enterText(
+    find.byKey(const ValueKey('arrange-position-h')),
+    height,
+  );
+  await tester.pump();
+  await tester.testTextInput.receiveAction(TextInputAction.done);
+  await tester.pumpAndSettle();
+}
+
+
 void main() {
   testWidgets(
     'Disposition : 9 centroïdes et position multi-sélection au pixel près',
@@ -199,6 +218,131 @@ void main() {
       expect(session.history.last.label, 'Transformer — Groupe');
     },
   );
+
+  testWidgets(
+    'Disposition : les champs X, Y, W et H affichent les bornes et modifient les dimensions',
+    (tester) async {
+      final session = await _pumpArrangePanel(tester);
+
+      // Bornes par défaut : union [20,100] × [20,80], ancrage centre.
+      expect(_fieldText(tester, 'x'), '60');
+      expect(_fieldText(tester, 'y'), '50');
+      expect(_fieldText(tester, 'w'), '80');
+      expect(_fieldText(tester, 'h'), '60');
+
+      // Ancrage centre : doubler W et H agrandit autour du centre (60,50).
+      await _setDimensions(tester, '160', '120');
+      final centeredA = session.layers.firstWhere((l) => l.name == 'A');
+      final centeredB = session.layers.firstWhere((l) => l.name == 'B');
+      for (final layer in [centeredA, centeredB]) {
+        expect(layer.transform.a, closeTo(2, 0.001), reason: layer.name);
+        expect(layer.transform.d, closeTo(2, 0.001), reason: layer.name);
+        expect(layer.transform.e, closeTo(-60, 0.001), reason: layer.name);
+        expect(layer.transform.f, closeTo(-50, 0.001), reason: layer.name);
+      }
+      expect(_fieldText(tester, 'x'), '60');
+      expect(_fieldText(tester, 'y'), '50');
+      expect(_fieldText(tester, 'w'), '160');
+      expect(_fieldText(tester, 'h'), '120');
+      expect(session.history.last.label, 'Transformer — 2 calques');
+
+      // Ancrage haut-gauche : la nouvelle dimension garde ce coin fixe.
+      await tester.tap(find.byKey(const ValueKey('arrange-centroid-0')));
+      await tester.pump();
+      expect(_fieldText(tester, 'x'), '-20');
+      expect(_fieldText(tester, 'y'), '-10');
+      await _setDimensions(tester, '100', '90');
+      final resizedA = session.layers.firstWhere((l) => l.name == 'A');
+      final resizedB = session.layers.firstWhere((l) => l.name == 'B');
+      // Facteur 100/160 = 0,625 puis 90/120 = 0,75.
+      for (final layer in [resizedA, resizedB]) {
+        expect(layer.transform.a, closeTo(1.25, 0.001), reason: layer.name);
+        expect(layer.transform.d, closeTo(1.5, 0.001), reason: layer.name);
+      }
+      expect(_fieldText(tester, 'x'), '-20');
+      expect(_fieldText(tester, 'y'), '-10');
+      expect(_fieldText(tester, 'w'), '100');
+      expect(_fieldText(tester, 'h'), '90');
+    },
+  );
+
+  testWidgets('Disposition : le verrou de proportions relie W et H', (
+    tester,
+  ) async {
+    final session = await _pumpArrangePanel(tester);
+    await tester.tap(find.byKey(const ValueKey('arrange-aspect-lock')));
+    await tester.pump();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('arrange-position-w')),
+      '160',
+    );
+    await tester.pump();
+    expect(_fieldText(tester, 'h'), '120');
+
+    // La hauteur mise à jour est validée avec la largeur.
+    await tester.enterText(
+      find.byKey(const ValueKey('arrange-position-h')),
+      '120',
+    );
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(_fieldText(tester, 'w'), '160');
+    expect(_fieldText(tester, 'h'), '120');
+    expect(
+      session.layers.firstWhere((l) => l.name == 'A').transform.a,
+      closeTo(2, 0.001),
+    );
+
+    // Modifier la hauteur verrouillée met à jour la largeur.
+    await tester.enterText(
+      find.byKey(const ValueKey('arrange-position-h')),
+      '60',
+    );
+    await tester.pump();
+    expect(_fieldText(tester, 'w'), '80');
+  });
+
+  testWidgets(
+    'Disposition : cliquer dans un champ présélectionne sa valeur actuelle',
+    (tester) async {
+      await _pumpArrangePanel(tester);
+      for (final entry in const {
+        'x': '60',
+        'y': '50',
+        'w': '80',
+        'h': '60',
+      }.entries) {
+        final field = find.byKey(ValueKey('arrange-position-${entry.key}'));
+        await tester.tap(field);
+        await tester.pump();
+        final controller = tester.widget<TextField>(field).controller!;
+        expect(controller.text, entry.value, reason: entry.key);
+        expect(
+          controller.selection,
+          TextSelection(baseOffset: 0, extentOffset: entry.value.length),
+          reason: entry.key,
+        );
+      }
+    },
+  );
+
+  testWidgets('Disposition : refuse une dimension nulle ou négative', (
+    tester,
+  ) async {
+    final session = await _pumpArrangePanel(tester);
+    await _setDimensions(tester, '0', '60');
+    expect(
+      find.byKey(const ValueKey('arrange-position-error')),
+      findsOneWidget,
+    );
+    expect(find.text('Dimensions invalides.'), findsOneWidget);
+    expect(
+      session.layers.firstWhere((l) => l.name == 'A').transform,
+      LayerTransform.identity,
+    );
+  });
 
   testWidgets(
     'le panneau Propriétés expose Disposition uniquement avec l\'outil actif',

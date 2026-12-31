@@ -22,7 +22,7 @@ Future<MockSession> _pumpTool(WidgetTester tester, String toolId) async {
   final session = MockSession();
   addTearDown(session.dispose);
   session.selectLayer('l-bg');
-  session.selectTool(toolId);
+  session.selectTool('hand');
   await tester.pumpWidget(
     MaterialApp(
       theme: buildTheme(),
@@ -180,15 +180,27 @@ void main() {
         tester.widget<SingleChildScrollView>(carouselScroll).scrollDirection,
         Axis.horizontal,
       );
+      final carouselScrollable = find.descendant(
+        of: carousel,
+        matching: find.byType(Scrollable),
+      );
       expect(
         tester
-            .state<ScrollableState>(
-              find.descendant(of: carousel, matching: find.byType(Scrollable)),
-            )
+            .state<ScrollableState>(carouselScrollable)
             .position
             .maxScrollExtent,
         greaterThan(0),
       );
+      // Un fondu à droite signale que le carrousel peut défiler.
+      final fade = find.byKey(const ValueKey('draw-mode-carousel-fade'));
+      expect(fade, findsOneWidget);
+      expect(tester.widget<ShaderMask>(fade).blendMode, BlendMode.dstIn);
+      await tester.drag(carouselScrollable, const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      final endPosition = tester
+          .state<ScrollableState>(carouselScrollable)
+          .position;
+      expect(endPosition.pixels, closeTo(endPosition.maxScrollExtent, 1));
       expect(
         find.descendant(
           of: properties,
@@ -204,16 +216,16 @@ void main() {
       expect(session.choiceValue('tool:draw', modeSpec), 'Peinture');
 
       const allModes = [
+        'Gomme',
         'Peinture',
+        'Remplissage',
+        'Réparation',
+        'Clonage',
         'Estompe',
         'Netteté',
         'Adoucir',
         'Exposition',
         'Saturer',
-        'Clonage',
-        'Réparation',
-        'Remplissage',
-        'Gomme',
       ];
       final modeTops = <double>[];
       final modeLefts = <double>[];

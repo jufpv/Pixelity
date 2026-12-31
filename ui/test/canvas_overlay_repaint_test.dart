@@ -5,7 +5,6 @@ import 'support/mock_session.dart';
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/canvas_view.dart';
 import 'package:pixelity/features/editor/canvas_zoom.dart';
-import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -45,9 +44,7 @@ void main() {
         ),
         name: 'Dégradé',
       );
-      penShapeMode.value = true;
-      addTearDown(() => penShapeMode.value = false);
-      session.selectTool('pen');
+      session.selectTool('shape');
       session.setShapeGradientOverlayVisible(true);
       session.toggleGrid();
 

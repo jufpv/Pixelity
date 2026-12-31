@@ -82,7 +82,7 @@ void main() {
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
-    const screenHeight = 360.0;
+    const screenHeight = 160.0;
     tester.view.physicalSize = const Size(500, screenHeight);
     addTearDown(tester.view.reset);
 
@@ -99,10 +99,6 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('rail-tool-pen')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('rail-tool-pen')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('shape-more-button')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('shape-chip-rectangle')));
     await tester.pumpAndSettle();
 
     final row = tester.getRect(
@@ -124,26 +120,20 @@ void main() {
     );
     final position = tester.state<ScrollableState>(scrollable).position;
     expect(position.maxScrollExtent, greaterThan(0));
-    for (final key in const [
-      'bottom-pill-pen-mode',
-      'bottom-pill-nodes',
-      'pen-validate-pill',
-    ]) {
-      final pill = find.byKey(ValueKey(key));
-      expect(pill, findsOneWidget, reason: key);
-      expect(tester.getSize(pill).width, 46, reason: key);
-      expect(
-        find.descendant(of: pill, matching: find.byType(Scrollable)),
-        findsNothing,
-        reason: key,
-      );
-    }
-    expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsOneWidget);
+    // Les options de la Plume (nœuds et styles) ont quitté la colonne :
+    // seule la validation de l'ébauche y reste.
+    final pill = find.byKey(const ValueKey('pen-validate-pill'));
+    expect(pill, findsOneWidget);
+    expect(tester.getSize(pill).width, 46);
+    expect(
+      find.descendant(of: pill, matching: find.byType(Scrollable)),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('bottom-pill-pen-mode')), findsNothing);
+    expect(find.byKey(const ValueKey('bottom-pill-nodes')), findsNothing);
+    expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsNothing);
     final glass = tester.widget<GlassPanel>(
-      find.descendant(
-        of: find.byKey(const ValueKey('bottom-pill-nodes')),
-        matching: find.byType(GlassPanel),
-      ),
+      find.descendant(of: pill, matching: find.byType(GlassPanel)),
     );
     expect(glass.grouped, isTrue);
     expect(glass.tint, Pal.pillTint);

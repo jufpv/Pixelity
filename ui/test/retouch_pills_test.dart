@@ -21,7 +21,7 @@ Future<MockSession> _pumpTool(WidgetTester tester, String toolId) async {
   final session = MockSession();
   addTearDown(session.dispose);
   session.selectLayer('l-bg');
-  session.selectTool(toolId);
+  session.selectTool('hand');
   await tester.pumpWidget(
     MaterialApp(
       theme: buildTheme(),

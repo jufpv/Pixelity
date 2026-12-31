@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/eraser_icon.dart';
 import '../../../core/format.dart';
-import '../../../core/pill.dart';
 import '../../../core/smudge_icon.dart';
 import '../../../core/stroke_size_preview_overlay.dart';
 import '../../../core/theme.dart';
@@ -12,21 +11,22 @@ import '../../../domain/session.dart';
 import '../brush_type_selector.dart';
 import '../canvas_zoom.dart';
 import 'color_picker.dart';
+import 'property_carousel.dart';
 
 const String _drawOwnerId = 'tool:draw';
 
 /// Tous les modes de dessin, affichés dans le carrousel horizontal du panneau.
 const List<String> _drawModes = [
+  'Gomme',
   'Peinture',
+  'Remplissage',
+  'Réparation',
+  'Clonage',
   'Estompe',
   'Netteté',
   'Adoucir',
   'Exposition',
   'Saturer',
-  'Clonage',
-  'Réparation',
-  'Remplissage',
-  'Gomme',
 ];
 
 Widget _drawModeIcon(String option, Color color, ControlSpec? modeControl) {
@@ -136,10 +136,23 @@ class DrawPropertiesPanel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _DrawModeCarousel(
-                session: session,
-                modeControl: modeControl,
-                selected: mode,
+              PropertyCarousel(
+                switchKey: const ValueKey('draw-mode-switch'),
+                carouselKey: const ValueKey('draw-mode-carousel'),
+                fadeKey: const ValueKey('draw-mode-carousel-fade'),
+                children: [
+                  for (final option in _drawModes)
+                    PropertyCarouselButton(
+                      buttonKey: ValueKey('draw-mode-$option'),
+                      icon: modeControl?.optionIcons[option] ?? Icons.brush,
+                      tooltip: option,
+                      active: mode == option,
+                      onTap: () =>
+                          session.setChoice(_drawOwnerId, 'mode', option),
+                      iconBuilder: (color) =>
+                          _drawModeIcon(option, color, modeControl),
+                    ),
+                ],
               ),
               const SizedBox(height: 4),
               ...rows,
@@ -147,56 +160,6 @@ class DrawPropertiesPanel extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _DrawModeCarousel extends StatelessWidget {
-  const _DrawModeCarousel({
-    required this.session,
-    required this.modeControl,
-    required this.selected,
-  });
-
-  final PixelitySession session;
-  final ControlSpec? modeControl;
-  final String selected;
-
-  @override
-  Widget build(BuildContext context) {
-    return KeyedSubtree(
-      key: const ValueKey('draw-mode-switch'),
-      child: SizedBox(
-        key: const ValueKey('draw-mode-carousel'),
-        height: 40,
-        child: ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context)
-              .copyWith(overscroll: false, scrollbars: false),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const ClampingScrollPhysics(),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final option in _drawModes)
-                  SizedBox(
-                    width: PillButton.width,
-                    child: PillButton(
-                      key: ValueKey('draw-mode-$option'),
-                      icon: modeControl?.optionIcons[option] ?? Icons.brush,
-                      tooltip: option,
-                      active: selected == option,
-                      onTap: () =>
-                          session.setChoice(_drawOwnerId, 'mode', option),
-                      iconBuilder: (color) =>
-                          _drawModeIcon(option, color, modeControl),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -140,7 +140,7 @@ void main() {
       // Document déjà modifié : le tick de contrôle ne change pas l'en-tête.
       session.document!.dirty = true;
       session.selectLayer('l-bg');
-      session.selectTool('select');
+      session.selectTool('hand');
 
       await tester.pumpWidget(
         MaterialApp(

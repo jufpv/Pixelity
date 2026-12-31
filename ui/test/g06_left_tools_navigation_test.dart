@@ -58,6 +58,17 @@ void _expectLeftToolState(WidgetTester tester, MockSession session, String id) {
       findsNothing,
       reason: 'la Main ne montre ni pilule ni panneau',
     );
+  } else if (id == 'arrange') {
+    expect(
+      find.byType(BottomToolPill),
+      findsNothing,
+      reason: 'Disposition expose ses options dans le panneau Propriétés',
+    );
+    expect(
+      find.byKey(const ValueKey('arrange-properties-panel')),
+      findsOneWidget,
+      reason: 'le panneau Propriétés de Disposition reste ouvert',
+    );
   } else {
     expect(
       find.byType(BottomToolPill),
@@ -92,9 +103,14 @@ void main() {
         }
         _expectLeftToolState(tester, session, id);
 
-        // Fermer les options de l'outil courant ramène le mode racine (Main)
-        // et réaffiche la barre d'outils.
-        await _closeOptions(tester);
+        // Quitter l'outil courant ramène le mode racine (Main) et réaffiche
+        // la barre d'outils. Disposition n'ayant plus de colonne d'options,
+        // un second appui sur son bouton actif le désélectionne.
+        if (id == 'arrange') {
+          await _tapKey(tester, 'rail-tool-arrange');
+        } else {
+          await _closeOptions(tester);
+        }
         expect(session.activeToolId, 'hand');
         _expectLeftToolState(tester, session, 'hand');
         expect(
@@ -129,7 +145,6 @@ void main() {
 
       const cases = <(String, String)>[
         ('select', 'control-choice-tool:select-mode'),
-        ('arrange', 'control-action-tool:arrange-align'),
         ('crop', 'control-choice-tool:crop-ratio'),
       ];
 

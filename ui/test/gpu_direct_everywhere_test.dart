@@ -14,7 +14,6 @@ import 'package:pixelity/features/editor/canvas_zoom.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/panels/effects_panel.dart';
 import 'package:pixelity/features/editor/panels/layers_panel.dart';
-import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:pixelity/features/startup/startup_failure_session.dart';
 import 'package:pixelity/features/startup/strict_gpu_gate.dart';
 import 'package:material_ui/material_ui.dart';
@@ -889,9 +888,7 @@ void main() {
             Offset(28 + docPoint.dx * 3.44, 28 + docPoint.dy * 3.44);
       }
 
-      penShapeMode.value = true;
-      addTearDown(() => penShapeMode.value = false);
-      session.selectTool('pen');
+      session.selectTool('shape');
       await tester.pump();
       var before = session.presented.length;
       final shape = await tester.startGesture(screenOf(const Offset(20, 55)));
@@ -905,7 +902,6 @@ void main() {
         isNotEmpty,
       );
 
-      penShapeMode.value = false;
       session.selectTool('pen');
       await tester.pump();
       for (final point in const [

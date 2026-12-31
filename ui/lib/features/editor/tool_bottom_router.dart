@@ -3,13 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/catalog.dart' as catalog;
 import '../../domain/models.dart';
 import '../../domain/session.dart';
-import 'bottom_arrange_controls.dart';
 import 'bottom_crop_controls.dart';
-import 'bottom_nodes_controls.dart';
 import 'bottom_paint_controls.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_photo_controls.dart';
-import 'bottom_pill_layout.dart';
 import 'bottom_retouch_controls.dart';
 import 'bottom_select_controls.dart';
 import 'bottom_shape_controls.dart';
@@ -18,7 +15,6 @@ import 'bottom_tool_pill.dart';
 import 'bottom_wand_controls.dart';
 import 'bottom_warp_controls.dart';
 import 'canvas_zoom.dart';
-import 'vector_tools.dart';
 import 'warp_tool_controller.dart';
 
 /// Outils basculés vers la nouvelle pastille d'outils en bas de l'écran.
@@ -31,6 +27,7 @@ const Set<String> kMigratedBottomPillTools = <String>{
   'hand',
   'crop',
   'arrange',
+  'shape',
   'photo',
   'select',
   'wand',
@@ -115,14 +112,15 @@ Widget? buildBottomToolPill(
     ]);
   }
   if (tool.id == 'arrange') {
+    // Les options de Disposition vivent dans le carrousel du panneau
+    // Propriétés ; aucune pilule d'options ne remplace la barre d'outils.
+    return null;
+  }
+  if (tool.id == 'shape') {
     return zone([
-      BottomPill(
-        key: const ValueKey('bottom-pill-arrange-reset'),
-        child: BottomArrangeResetControls(session: session),
-      ),
-      BottomPill(
-        key: const ValueKey('bottom-pill-arrange'),
-        child: BottomArrangeControls(session: session),
+      const BottomPill(
+        key: ValueKey('bottom-pill-shapes'),
+        child: BottomShapeShapesControls(),
       ),
     ]);
   }
@@ -264,43 +262,21 @@ Widget? buildBottomToolPill(
   }
   if (tool.id == 'pen') {
     final draft = penDraft;
-    return ValueListenableBuilder<bool>(
-      valueListenable: penShapeMode,
-      builder: (context, shapesMode, _) {
-        final modePill = BottomPill(
-          key: const ValueKey('bottom-pill-pen-mode'),
-          child: BottomPillLayout(
-            children: [
-              const BottomPenModeSwitch(),
-              const KeyedSubtree(
-                key: ValueKey('bottom-pill-shapes'),
-                child: BottomShapeShapesControls(),
-              ),
-            ],
-          ),
-        );
-        return zone([
-          modePill,
-          BottomPill(
-            key: const ValueKey('bottom-pill-nodes'),
-            child: BottomNodesControls(session: session),
-          ),
-          BottomPill(
-            key: const ValueKey('pen-validate-pill'),
-            child: KeyedSubtree(
-              key: const ValueKey('bottom-pill-pen-validate'),
-              child: draft == null
-                  ? const PenDraftActions(onValidate: null)
-                  : ListenableBuilder(
-                      listenable: draft,
-                      builder: (context, _) =>
-                          PenDraftActions(onValidate: draft.onValidate),
-                    ),
-            ),
-          ),
-        ]);
-      },
-    );
+    return zone([
+      BottomPill(
+        key: const ValueKey('pen-validate-pill'),
+        child: KeyedSubtree(
+          key: const ValueKey('bottom-pill-pen-validate'),
+          child: draft == null
+              ? const PenDraftActions(onValidate: null)
+              : ListenableBuilder(
+                  listenable: draft,
+                  builder: (context, _) =>
+                      PenDraftActions(onValidate: draft.onValidate),
+                ),
+        ),
+      ),
+    ]);
   }
   return zone([
     BottomPill(

@@ -57,8 +57,9 @@ bool _isToolAvailableForKinds(String toolId, Set<LayerKind> selectedKinds) {
       return selectedKinds.isNotEmpty &&
           selectedKinds.every((kind) => kind == LayerKind.raster);
     default:
-      // Sélection de calque, Texte et Plume restent toujours disponibles :
-      // ils créent leur propre calque ou n'agissent pas sur le contenu.
+      // Sélection de calque, Texte, Forme et Plume restent toujours
+      // disponibles : ils créent leur propre calque ou n'agissent pas sur le
+      // contenu.
       return true;
   }
 }
@@ -80,7 +81,7 @@ Widget Function(Color)? _railIconBuilder(
 ///    de bouton ni de pilule : c'est le mode racine quand on revient en
 ///    arrière ;
 /// 2. Disposition puis Recadrage, chacun dans sa propre pilule ;
-/// 3. outils texte et vectoriels (Plume / Formes), toujours accessibles ;
+/// 3. outils texte et vectoriels (Forme / Plume), toujours accessibles ;
 /// 4. Déformation, entre la Plume et la Sélection de pixels ;
 /// 5. Sélection de pixels (formes Rectangle ou Couleur) ;
 /// 6. Dessin (Peinture, Estompe, Netteté, Adoucir, Exposition, Saturer,
@@ -140,8 +141,8 @@ class ToolRail extends StatelessWidget {
     // Clonage, Réparation et Remplissage) sont dans sa pilule. Les outils
     // photo/retouche restants vivent dans la pilule juste en dessous.
     const pinnedDrawingToolIds = ['draw'];
-    // Ordre imposé de la pilule vectorielle : Forme, Plume, Édition de tracé.
-    const vectorToolOrder = ['pen'];
+    // Ordre imposé de la pilule vectorielle : Forme puis Plume.
+    const vectorToolOrder = ['shape', 'pen'];
     final toolsById = {for (final tool in catalog.tools) tool.id: tool};
     final selectedKinds = _selectedLayerKinds(session);
     final topTools = [

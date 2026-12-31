@@ -189,7 +189,7 @@ void main() {
       session.createDocument(
         const NewDocumentSpec(name: 'Remplissage', width: 160, height: 120),
       );
-      session.selectTool('layerSelect');
+      session.selectTool('hand');
 
       await tester.pumpWidget(
         MaterialApp(

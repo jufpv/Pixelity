@@ -14,7 +14,6 @@ import 'support/mock_session.dart';
 import 'package:pixelity/domain/models.dart';
 import 'package:pixelity/features/editor/editor_screen.dart';
 import 'package:pixelity/features/editor/panels/layers_panel.dart';
-import 'package:pixelity/features/editor/vector_tools.dart';
 import 'package:material_ui/material_ui.dart';
 
 RenderBackdropFilter _backdropOf(WidgetTester tester, Finder scope) {
@@ -170,6 +169,7 @@ void main() {
       final session = MockSession();
       addTearDown(session.dispose);
       session.selectLayer('l-bg');
+      session.selectTool('hand');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -249,15 +249,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('draw-mode-carousel')), findsOneWidget);
 
-      // Plume/Formes : les options de style sont dans le panneau Propriétés,
-      // en curseurs en ligne, et les pilules restantes partagent le flou.
+      // Forme : les options de style sont dans le panneau Propriétés, en
+      // curseurs en ligne, et les pilules restantes partagent le flou.
       session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
-      penShapeMode.value = true;
-      session.selectTool('pen');
+      session.selectTool('shape');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('pen-bottom-pill')), findsNothing);
       expect(
-        find.byKey(const ValueKey('pen-properties-panel')),
+        find.byKey(const ValueKey('shape-properties-panel')),
         findsOneWidget,
       );
       expect(
@@ -270,17 +269,16 @@ void main() {
         findsOneWidget,
       );
       expect(find.byType(PillSlider), findsNothing);
-      final penPill = find.byKey(const ValueKey('bottom-pill-pen-mode'));
-      expectSameBackdrop(penPill);
-      final penGlass = tester.widget<GlassPanel>(
-        find.descendant(of: penPill, matching: find.byType(GlassPanel)),
+      final shapePill = find.byKey(const ValueKey('bottom-pill-shapes'));
+      expectSameBackdrop(shapePill);
+      final shapeGlass = tester.widget<GlassPanel>(
+        find.descendant(of: shapePill, matching: find.byType(GlassPanel)),
       );
-      expect(penGlass.tint, Pal.pillTint);
-      expect(penGlass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
-      expect(penGlass.tint!.a, lessThan(1));
-      expect(penGlass.blur, Pal.pillBlur);
+      expect(shapeGlass.tint, Pal.pillTint);
+      expect(shapeGlass.tint!.withValues(alpha: 1), Pal.surfaceAlt);
+      expect(shapeGlass.tint!.a, lessThan(1));
+      expect(shapeGlass.blur, Pal.pillBlur);
 
-      penShapeMode.value = false;
       session.selectTool('pen');
       await tester.pumpAndSettle();
       expect(

@@ -1,10 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n.dart';
-import '../../core/pen_tool_icon.dart';
 import '../../core/pill.dart';
 import '../../core/theme.dart';
-import 'vector_tools.dart';
 
 /// État partagé de l'ébauche de Plume entre le canevas et la pilule du bas.
 ///
@@ -47,33 +45,6 @@ class PenDraftController extends ChangeNotifier {
   /// Efface l'ébauche publiée (changement d'outil, nouveau document, etc.).
   void clear() {
     sync(pointCount: 0);
-  }
-}
-
-/// Bouton Plume de la première pilule : désactive le mode Formes. Les formes
-/// sont affichées directement sous ce bouton.
-class BottomPenModeSwitch extends StatelessWidget {
-  const BottomPenModeSwitch({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: penShapeMode,
-      builder: (context, shapesMode, _) => KeyedSubtree(
-        key: const ValueKey('pen-mode-switch'),
-        child: SizedBox(
-          width: PillButton.width,
-          child: PillButton(
-            key: const ValueKey('pen-mode-Plume'),
-            icon: Icons.draw,
-            tooltip: 'Plume',
-            active: !shapesMode,
-            iconBuilder: (color) => PenToolIcon(size: 18, color: color),
-            onTap: () => penShapeMode.value = false,
-          ),
-        ),
-      ),
-    );
   }
 }
 

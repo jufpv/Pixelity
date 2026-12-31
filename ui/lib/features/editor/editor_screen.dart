@@ -31,7 +31,6 @@ import 'sidebar_groups.dart';
 import 'bottom_pen_controls.dart';
 import 'bottom_tool_pill.dart';
 import 'tool_bottom_router.dart';
-import 'vector_tools.dart';
 import 'warp_tool_controller.dart';
 
 enum _AddLayerAction { pixel, vector, text, fill, importFile }
@@ -319,14 +318,20 @@ class _EditorScreenState extends State<EditorScreen> {
       catalog.toolById(id)?.options.isNotEmpty ?? false;
 
   bool _toolHasBottomPill(String id) {
-    if (id == 'hand' || id == 'draw' || id == 'text') return false;
+    if (id == 'hand' || id == 'arrange' || id == 'draw' || id == 'text') {
+      return false;
+    }
     return usesBottomToolPill(id, migrated: widget.migratedBottomPillTools) &&
         _toolHasOptions(id);
   }
 
   /// Outils dont les réglages sont exposés dans le panneau Propriétés.
   bool _toolHasProperties(String id) =>
-      id == 'draw' || id == 'arrange' || id == 'pen' || id == 'text';
+      id == 'draw' ||
+      id == 'arrange' ||
+      id == 'pen' ||
+      id == 'shape' ||
+      id == 'text';
 
   bool _toolUsesProperties(String id) =>
       usesBottomToolPill(id, migrated: widget.migratedBottomPillTools) &&
@@ -602,6 +607,8 @@ class _EditorScreenState extends State<EditorScreen> {
       propertiesContent = DrawPropertiesPanel(session: session, zoom: _zoom);
     } else if (session.activeToolId == 'pen') {
       propertiesContent = PenPropertiesPanel(session: session, zoom: _zoom);
+    } else if (session.activeToolId == 'shape') {
+      propertiesContent = ShapePropertiesPanel(session: session, zoom: _zoom);
     } else if (session.activeToolId == 'text') {
       propertiesContent = TextPropertiesPanel(session: session);
     } else {
@@ -912,8 +919,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// Cliquer un outil ouvre systématiquement son volet de détails (en
   /// remplaçant tout autre panneau ouvert). Cliquer à nouveau sur l'outil
-  /// actif alors que son volet est déjà ouvert ferme le volet sans changer
-  /// d'outil : il reste prêt à l'emploi avec ses réglages conservés.
+  /// déjà sélectionné le désélectionne (retour Main) et ferme ses options.
   bool get _panelIsEmbedded => _embeddedPanelIds.contains(_panel);
 
   void _revealLayersAfterEmbeddedClose(bool wasEmbedded) {
@@ -941,20 +947,20 @@ class _EditorScreenState extends State<EditorScreen> {
       _revealLayersAfterEmbeddedClose(wasEmbedded);
       return;
     }
+    if (session.activeToolId == id) {
+      // Un second appui sur l'outil sélectionné le désélectionne : retour au
+      // mode racine Main, fermeture des options et du panneau d'outil.
+      final wasEmbedded = _panelIsEmbedded;
+      if (id == 'crop') _requestCropValidation();
+      session.selectTool('hand');
+      setState(() {
+        _panel = null;
+        _optionsExpanded = false;
+      });
+      _revealLayersAfterEmbeddedClose(wasEmbedded);
+      return;
+    }
     if (usesBottomToolPill(id, migrated: widget.migratedBottomPillTools)) {
-      // Un second appui sur le Rognage quitte l'outil, valide le cadre en
-      // cours et réaffiche la barre d'outils.
-      if (id == 'crop' && session.activeToolId == id) {
-        _requestCropValidation();
-        final wasEmbedded = _panelIsEmbedded;
-        setState(() {
-          _panel = null;
-          _optionsExpanded = false;
-        });
-        _revealLayersAfterEmbeddedClose(wasEmbedded);
-        return;
-      }
-      if (id == 'pen') penShapeMode.value = false;
       final wasEmbedded = _panelIsEmbedded;
       session.selectTool(id);
       setState(() {
@@ -966,12 +972,6 @@ class _EditorScreenState extends State<EditorScreen> {
       return;
     }
     // Un seul panneau à la fois : un autre panneau ouvert est remplacé.
-    final sameTool = session.activeToolId == id;
-    final showingToolPanel = _panel == _toolPanel;
-    if (sameTool && showingToolPanel) {
-      setState(() => _panel = null);
-      return;
-    }
     session.selectTool(id);
     setState(() {
       _panel = _toolPanel;

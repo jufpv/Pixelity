@@ -20,7 +20,7 @@ Future<MockSession> _pumpDraw(
   final session = MockSession();
   addTearDown(session.dispose);
   session.selectLayer('l-bg');
-  session.selectTool('draw');
+  session.selectTool('hand');
   session.setChoice('tool:draw', 'mode', mode);
   await tester.pumpWidget(
     MaterialApp(

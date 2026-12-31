@@ -2,9 +2,14 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/mirror_icons.dart';
 import '../../../core/theme.dart';
+import '../../../core/widgets.dart';
+import '../../../domain/catalog.dart';
+import '../../../domain/controls.dart';
 import '../../../domain/models.dart';
 import '../../../domain/session.dart';
+import 'property_carousel.dart';
 
 const List<String> _anchorLabels = [
   'Haut gauche',
@@ -229,13 +234,29 @@ class ArrangePropertiesPanel extends StatefulWidget {
 class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
   final TextEditingController _xController = TextEditingController();
   final TextEditingController _yController = TextEditingController();
+  final TextEditingController _wController = TextEditingController();
+  final TextEditingController _hController = TextEditingController();
   final FocusNode _xFocus = FocusNode();
   final FocusNode _yFocus = FocusNode();
+  final FocusNode _wFocus = FocusNode();
+  final FocusNode _hFocus = FocusNode();
 
   /// Centroïde actif parmi les 9 points (index 4 = centre par défaut).
   int _anchor = 4;
-  bool _edited = false;
+  bool _lockAspect = false;
+  bool _dirtyX = false;
+  bool _dirtyY = false;
+  bool _dirtyW = false;
+  bool _dirtyH = false;
   String? _error;
+
+  bool get _hasEdits => _dirtyX || _dirtyY || _dirtyW || _dirtyH;
+
+  bool get _anyFieldFocused =>
+      _xFocus.hasFocus ||
+      _yFocus.hasFocus ||
+      _wFocus.hasFocus ||
+      _hFocus.hasFocus;
 
   @override
   void initState() {
@@ -243,6 +264,8 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
     widget.session.addListener(_onSessionChanged);
     _xFocus.addListener(_onFocusChanged);
     _yFocus.addListener(_onFocusChanged);
+    _wFocus.addListener(_onFocusChanged);
+    _hFocus.addListener(_onFocusChanged);
     _syncControllers(force: true);
   }
 
@@ -252,7 +275,7 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
     if (oldWidget.session != widget.session) {
       oldWidget.session.removeListener(_onSessionChanged);
       widget.session.addListener(_onSessionChanged);
-      _edited = false;
+      _clearEdits();
       _error = null;
       _syncControllers(force: true);
     }
@@ -263,11 +286,24 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
     widget.session.removeListener(_onSessionChanged);
     _xFocus.removeListener(_onFocusChanged);
     _yFocus.removeListener(_onFocusChanged);
+    _wFocus.removeListener(_onFocusChanged);
+    _hFocus.removeListener(_onFocusChanged);
     _xFocus.dispose();
     _yFocus.dispose();
+    _wFocus.dispose();
+    _hFocus.dispose();
     _xController.dispose();
     _yController.dispose();
+    _wController.dispose();
+    _hController.dispose();
     super.dispose();
+  }
+
+  void _clearEdits() {
+    _dirtyX = false;
+    _dirtyY = false;
+    _dirtyW = false;
+    _dirtyH = false;
   }
 
   void _onSessionChanged() {
@@ -287,9 +323,11 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
   void _syncControllers({bool force = false}) {
     final bounds = _selectionBounds(widget.session);
     if (bounds == null) {
-      if (force || (!_xFocus.hasFocus && !_yFocus.hasFocus)) {
+      if (force || !_anyFieldFocused) {
         _setController(_xController, '');
         _setController(_yController, '');
+        _setController(_wController, '');
+        _setController(_hController, '');
       }
       return;
     }
@@ -300,57 +338,120 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
     if (force || !_yFocus.hasFocus) {
       _setController(_yController, _formatPixel(point.dy));
     }
+    if (force || !_wFocus.hasFocus) {
+      _setController(_wController, _formatPixel(bounds.width));
+    }
+    if (force || !_hFocus.hasFocus) {
+      _setController(_hController, _formatPixel(bounds.height));
+    }
   }
 
   void _onFocusChanged() {
-    if (_xFocus.hasFocus || _yFocus.hasFocus) return;
-    if (_edited) _applyPosition();
+    if (_anyFieldFocused) return;
+    if (_hasEdits) _applyEdits();
   }
 
-  void _onChanged() {
+  void _onFieldChanged(String field) {
     setState(() {
-      _edited = true;
+      switch (field) {
+        case 'x':
+          _dirtyX = true;
+        case 'y':
+          _dirtyY = true;
+        case 'w':
+          _dirtyW = true;
+          if (_lockAspect) _syncLockedDimension('w');
+        case 'h':
+          _dirtyH = true;
+          if (_lockAspect) _syncLockedDimension('h');
+      }
       _error = null;
     });
+  }
+
+  void _syncLockedDimension(String changed) {
+    final bounds = _selectionBounds(widget.session);
+    if (bounds == null || bounds.width <= 0 || bounds.height <= 0) return;
+    final aspect = bounds.width / bounds.height;
+    if (!aspect.isFinite || aspect <= 0) return;
+    if (changed == 'w') {
+      final width = _parsePixel(_wController.text);
+      if (width == null || width <= 0) return;
+      _setController(_hController, _formatPixel(width / aspect));
+      _dirtyH = true;
+    } else {
+      final height = _parsePixel(_hController.text);
+      if (height == null || height <= 0) return;
+      _setController(_wController, _formatPixel(height * aspect));
+      _dirtyW = true;
+    }
+  }
+
+  void _toggleAspectLock() {
+    setState(() => _lockAspect = !_lockAspect);
   }
 
   void _selectAnchor(int index) {
     if (_anchor == index) return;
     setState(() {
       _anchor = index;
-      _edited = false;
+      _clearEdits();
       _error = null;
     });
     _syncControllers(force: true);
   }
 
-  void _applyPosition() {
+  void _applyEdits() {
     final targets = _selectionTargets(widget.session);
-    if (targets.isEmpty) return;
-    Rect? union;
-    for (final target in targets) {
-      union = union == null
-          ? target.bounds
-          : union.expandToInclude(target.bounds);
-    }
-    if (union == null) return;
-    final x = _parsePixel(_xController.text);
-    final y = _parsePixel(_yController.text);
-    if (x == null || y == null) {
+    final bounds = _selectionBounds(widget.session);
+    if (targets.isEmpty || bounds == null) return;
+
+    final current = _anchorPoint(bounds, _anchor);
+    final x = _dirtyX ? _parsePixel(_xController.text) : current.dx;
+    final y = _dirtyY ? _parsePixel(_yController.text) : current.dy;
+    final w = _dirtyW ? _parsePixel(_wController.text) : bounds.width;
+    final h = _dirtyH ? _parsePixel(_hController.text) : bounds.height;
+    if (x == null || y == null || w == null || h == null) {
       setState(() => _error = 'Valeur numérique invalide.');
       return;
     }
-    final current = _anchorPoint(union, _anchor);
+    if (!w.isFinite || !h.isFinite || w <= 0 || h <= 0) {
+      setState(() => _error = 'Dimensions invalides.');
+      return;
+    }
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      setState(() => _error = 'Dimensions invalides.');
+      return;
+    }
+
+    final sx = w / bounds.width;
+    final sy = h / bounds.height;
+    if (!sx.isFinite || !sy.isFinite || sx <= 0 || sy <= 0) {
+      setState(() => _error = 'Dimensions invalides.');
+      return;
+    }
     final delta = Offset(x - current.dx, y - current.dy);
-    if (delta.dx.abs() < 1e-6 && delta.dy.abs() < 1e-6) {
+    final unchanged =
+        (sx - 1).abs() < 1e-9 &&
+        (sy - 1).abs() < 1e-9 &&
+        delta.dx.abs() < 1e-9 &&
+        delta.dy.abs() < 1e-9;
+    if (unchanged) {
       setState(() {
-        _edited = false;
+        _clearEdits();
         _error = null;
       });
       return;
     }
-    final layers = widget.session.layers;
+
+    final scale = LayerTransform(
+      a: sx,
+      d: sy,
+      e: current.dx * (1 - sx),
+      f: current.dy * (1 - sy),
+    );
     final translation = LayerTransform(e: delta.dx, f: delta.dy);
+    final layers = widget.session.layers;
     final updates = <String, LayerTransform>{};
     for (final target in targets) {
       final layer = target.layer;
@@ -358,102 +459,239 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
       final inverseParent = _invertTransform(parent);
       if (inverseParent == null) continue;
       final baseWorld = _compose(parent, layer.transform);
-      final translatedWorld = _compose(translation, baseWorld);
-      updates[layer.id] = _compose(inverseParent, translatedWorld);
+      final scaledWorld = _compose(scale, baseWorld);
+      final nextWorld = _compose(translation, scaledWorld);
+      updates[layer.id] = _compose(inverseParent, nextWorld);
     }
     if (updates.isNotEmpty) {
       widget.session.setLayersTransform(updates);
     }
     _setController(_xController, _formatPixel(x));
     _setController(_yController, _formatPixel(y));
+    _setController(_wController, _formatPixel(w));
+    _setController(_hController, _formatPixel(h));
     setState(() {
-      _edited = false;
+      _clearEdits();
       _error = null;
     });
   }
 
+  Widget _actionButton(BuildContext context, ControlSpec control) {
+    return PropertyCarouselButton(
+      buttonKey: ValueKey('control-action-tool:arrange-${control.id}'),
+      icon: control.icon ?? Icons.play_circle_outline,
+      tooltip: control.label,
+      active: false,
+      iconBuilder: switch (control.id) {
+        'flipH' => (color) => MirrorHorizontalIcon(size: 18, color: color),
+        'flipV' => (color) => MirrorVerticalIcon(size: 18, color: color),
+        _ => null,
+      },
+      onTap: () {
+        widget.session.runToolAction('tool:arrange', control.id);
+        showToast(context, control.label);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final controls = toolById('arrange')?.options ?? const <ControlSpec>[];
     final targets = _selectionTargets(widget.session);
     final bounds = _selectionBounds(widget.session);
-    if (bounds == null || targets.isEmpty) {
-      return const Padding(
-        key: ValueKey('arrange-properties-empty'),
-        padding: EdgeInsets.fromLTRB(12, 16, 12, 16),
-        child: SizedBox(
-          width: double.infinity,
-          child: Text(
-            'Aucune sélection',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12.5, color: Pal.textDim),
-          ),
-        ),
-      );
-    }
+    final hasSelection = bounds != null && targets.isNotEmpty;
+    bool invalid(String text) =>
+        text.trim().isNotEmpty && _parsePixel(text) == null;
     final hasError =
-        (_xController.text.trim().isNotEmpty &&
-            _parsePixel(_xController.text) == null) ||
-        (_yController.text.trim().isNotEmpty &&
-            _parsePixel(_yController.text) == null);
+        hasSelection &&
+        (invalid(_xController.text) ||
+            invalid(_yController.text) ||
+            invalid(_wController.text) ||
+            invalid(_hController.text));
+    final content = hasSelection
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (targets.length > 1) ...[
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    '${targets.length} calques',
+                    key: const ValueKey('arrange-properties-count'),
+                    style: const TextStyle(fontSize: 11, color: Pal.textDim),
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _AnchorGrid(
+                    selectedIndex: _anchor,
+                    onSelected: _selectAnchor,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _PositionField(
+                                label: 'X',
+                                controller: _xController,
+                                focusNode: _xFocus,
+                                textInputAction: TextInputAction.next,
+                                onChanged: () => _onFieldChanged('x'),
+                                onSubmitted: (_) => _yFocus.requestFocus(),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: _PositionField(
+                                label: 'W',
+                                controller: _wController,
+                                focusNode: _wFocus,
+                                textInputAction: TextInputAction.next,
+                                onChanged: () => _onFieldChanged('w'),
+                                onSubmitted: (_) => _hFocus.requestFocus(),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _PositionField(
+                                label: 'Y',
+                                controller: _yController,
+                                focusNode: _yFocus,
+                                textInputAction: TextInputAction.done,
+                                onChanged: () => _onFieldChanged('y'),
+                                onSubmitted: (_) => _applyEdits(),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: _PositionField(
+                                label: 'H',
+                                controller: _hController,
+                                focusNode: _hFocus,
+                                textInputAction: TextInputAction.done,
+                                onChanged: () => _onFieldChanged('h'),
+                                onSubmitted: (_) => _applyEdits(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  _AspectLockButton(
+                    locked: _lockAspect,
+                    onTap: _toggleAspectLock,
+                  ),
+                ],
+              ),
+              if (hasError || _error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    _error ?? 'Valeur numérique invalide.',
+                    key: const ValueKey('arrange-position-error'),
+                    style: const TextStyle(fontSize: 11, color: Pal.danger),
+                  ),
+                ),
+            ],
+          )
+        : const Padding(
+            key: ValueKey('arrange-properties-empty'),
+            padding: EdgeInsets.fromLTRB(4, 12, 4, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: Text(
+                'Aucune sélection',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: Pal.textDim),
+              ),
+            ),
+          );
     return SingleChildScrollView(
       key: const ValueKey('arrange-properties-panel'),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.fromLTRB(8, 6, 10, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (targets.length > 1) ...[
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                '${targets.length} calques',
-                key: const ValueKey('arrange-properties-count'),
-                style: const TextStyle(fontSize: 11, color: Pal.textDim),
-              ),
-            ),
-            const SizedBox(height: 6),
-          ],
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          PropertyCarousel(
+            switchKey: const ValueKey('arrange-options-switch'),
+            carouselKey: const ValueKey('arrange-options-carousel'),
+            fadeKey: const ValueKey('arrange-options-carousel-fade'),
             children: [
-              _AnchorGrid(selectedIndex: _anchor, onSelected: _selectAnchor),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _PositionField(
-                      label: 'X',
-                      controller: _xController,
-                      focusNode: _xFocus,
-                      textInputAction: TextInputAction.next,
-                      onChanged: _onChanged,
-                      onSubmitted: (_) => _yFocus.requestFocus(),
-                    ),
-                    const SizedBox(height: 6),
-                    _PositionField(
-                      label: 'Y',
-                      controller: _yController,
-                      focusNode: _yFocus,
-                      textInputAction: TextInputAction.done,
-                      onChanged: _onChanged,
-                      onSubmitted: (_) => _applyPosition(),
-                    ),
-                  ],
-                ),
-              ),
+              for (final control in controls) _actionButton(context, control),
             ],
           ),
-          if (hasError || _error != null)
+          const SizedBox(height: 4),
+          if (hasSelection)
             Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                _error ?? 'Valeur numérique invalide.',
-                key: const ValueKey('arrange-position-error'),
-                style: const TextStyle(fontSize: 11, color: Pal.danger),
+              padding: const EdgeInsets.fromLTRB(4, 6, 2, 4),
+              child: content,
+            )
+          else
+            content,
+        ],
+      ),
+    );
+  }
+}
+
+class _AspectLockButton extends StatelessWidget {
+  const _AspectLockButton({required this.locked, required this.onTap});
+
+  final bool locked;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: locked
+          ? 'Déverrouiller les proportions'
+          : 'Verrouiller les proportions',
+      child: Semantics(
+        button: true,
+        selected: locked,
+        label: 'Conserver les proportions',
+        excludeSemantics: true,
+        child: Material(
+          color: locked
+              ? Pal.accent.withValues(alpha: 0.22)
+              : Colors.transparent,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const ValueKey('arrange-aspect-lock'),
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 24,
+              height: 32,
+              child: Center(
+                child: RotatedBox(
+                  quarterTurns: 1,
+                  child: Icon(
+                    Icons.link,
+                    size: 17,
+                    color: locked ? Pal.accent : Pal.textDim,
+                  ),
+                ),
               ),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -476,35 +714,78 @@ class _PositionField extends StatelessWidget {
   final VoidCallback onChanged;
   final ValueChanged<String> onSubmitted;
 
+  void _selectAll() {
+    final text = controller.text;
+    if (text.isEmpty) return;
+    controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: text.length,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return TextField(
-      key: ValueKey('arrange-position-${label.toLowerCase()}'),
-      controller: controller,
-      focusNode: focusNode,
-      keyboardType: const TextInputType.numberWithOptions(
-        decimal: true,
-        signed: true,
-      ),
-      textInputAction: textInputAction,
-      onChanged: (_) => onChanged(),
-      onSubmitted: onSubmitted,
-      style: const TextStyle(
-        fontFamily: UiFont.family,
-        fontSize: 13,
-        color: Pal.text,
-        fontFeatures: [FontFeature.tabularFigures()],
-      ),
-      decoration: InputDecoration(
-        labelText: label,
-        suffixText: 'px',
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: 10,
+    final isDimension = label == 'W' || label == 'H';
+    return Row(
+      children: [
+        SizedBox(
+          width: 14,
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Pal.textDim,
+            ),
+          ),
         ),
-        border: const OutlineInputBorder(),
-      ),
+        Expanded(
+          child: TextField(
+            key: ValueKey('arrange-position-${label.toLowerCase()}'),
+            controller: controller,
+            focusNode: focusNode,
+            keyboardType: TextInputType.numberWithOptions(
+              decimal: true,
+              signed: !isDimension,
+            ),
+            textInputAction: textInputAction,
+            onTap: _selectAll,
+            onChanged: (_) => onChanged(),
+            onSubmitted: onSubmitted,
+            style: const TextStyle(
+              fontFamily: UiFont.family,
+              fontSize: 12,
+              color: Pal.text,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: Pal.surface.withValues(alpha: 0.55),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 7,
+                vertical: 9,
+              ),
+              suffixText: 'px',
+              suffixStyle: const TextStyle(fontSize: 10, color: Pal.textDim),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(5),
+                borderSide: const BorderSide(color: Pal.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(5),
+                borderSide: BorderSide(
+                  color: Pal.glassBorder.withValues(alpha: 0.8),
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(5),
+                borderSide: const BorderSide(color: Pal.accent, width: 1.2),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -519,8 +800,8 @@ class _AnchorGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       key: const ValueKey('arrange-anchor-grid'),
-      width: 96,
-      height: 96,
+      width: 84,
+      height: 84,
       child: Column(
         children: [
           for (var row = 0; row < 3; row++)
@@ -530,7 +811,7 @@ class _AnchorGrid extends StatelessWidget {
                   for (var column = 0; column < 3; column++)
                     Expanded(
                       child: Padding(
-                        padding: const EdgeInsets.all(2),
+                        padding: const EdgeInsets.all(1.5),
                         child: _AnchorCell(
                           index: row * 3 + column,
                           selected: selectedIndex == row * 3 + column,
@@ -569,32 +850,13 @@ class _AnchorCell extends StatelessWidget {
         label: label,
         excludeSemantics: true,
         child: Material(
-          color: selected
-              ? Pal.accent.withValues(alpha: 0.28)
-              : Pal.surface.withValues(alpha: 0.4),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: BorderSide(
-              color: selected
-                  ? Pal.accent
-                  : Pal.glassBorder.withValues(alpha: 0.7),
-              width: selected ? 1.4 : 1,
-            ),
-          ),
+          color: selected ? Colors.white : Pal.textDim.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(2.5),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             key: ValueKey('arrange-centroid-$index'),
             onTap: onTap,
-            child: Center(
-              child: Container(
-                width: selected ? 9 : 6,
-                height: selected ? 9 : 6,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: selected ? Pal.accent : Pal.textDim,
-                ),
-              ),
-            ),
+            child: const SizedBox.expand(),
           ),
         ),
       ),

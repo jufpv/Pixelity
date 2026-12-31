@@ -454,27 +454,8 @@ class _CanvasPaneState extends State<CanvasPane> {
     widget.warpController?.addListener(_onWarpControllerChanged);
     _attachSessionListeners(widget.session);
     widget.cropValidation?.addListener(_onCropValidationRequested);
-    penShapeMode.addListener(_onPenModeChanged);
     _adoptSessionState(widget.session);
     _consumeFrame();
-  }
-
-  void _onPenModeChanged() {
-    _shapeDraftStart = null;
-    _shapeDraftCurrent = null;
-    _penDraft = [];
-    _penDownDoc = null;
-    _penPendingClose = false;
-    _lastPenTapAt = Duration.zero;
-    _lastPenTapPos = null;
-    selectedNodeRef.value = null;
-    _syncPenDraftController(widget.session);
-    if (_pointerTool == 'pen' ||
-        _pointerTool == 'shape' ||
-        _pointerTool == 'nodes') {
-      _pointerTool = '';
-    }
-    if (mounted) setState(() {});
   }
 
   @override
@@ -953,7 +934,6 @@ class _CanvasPaneState extends State<CanvasPane> {
                 rulerOffset: rulerOffset,
               ),
             if (session.activeToolId == 'pen' &&
-                !penShapeMode.value &&
                 widget.penDraftController == null)
               _buildPenOverlayButtons(session),
           ],
@@ -1241,7 +1221,8 @@ class _CanvasPaneState extends State<CanvasPane> {
                     previousToolId == 'draw' ||
                     toolId == catalog.layerSelectToolId)) ||
             (_isWarpMode(session) && selectedLayerChanged) ||
-            (toolId == 'pen' && (selectionChanged || gradientOverlayChanged)) ||
+            ((toolId == 'pen' || toolId == 'shape') &&
+                (selectionChanged || gradientOverlayChanged)) ||
             (toolId == 'arrange' &&
                 (selectionChanged ||
                     (!_textFrameResizeActive && selectedTextFrameChanged))) ||
@@ -2153,7 +2134,7 @@ class _CanvasPaneState extends State<CanvasPane> {
     return value.isEmpty ? fallback : value;
   }
 
-  static bool _isM7Tool(String tool) => const {'pen', 'text'}.contains(tool);
+  static bool _isM7Tool(String tool) => const {'shape', 'pen', 'text'}.contains(tool);
 
   /// Couleur définie par l'outil actif pour le contrôle [id].
   int _colorOption(
@@ -4111,14 +4092,14 @@ class _CanvasPaneState extends State<CanvasPane> {
         : (arrangeTool && _arrangePreviewTransform != null
               ? _arrangePreviewTransform!
               : singleWorld);
-    final shapeDraft = penShapeMode.value ? _shapeDraftPreview(session) : null;
+    final shapeDraft = session.activeToolId == 'shape'
+        ? _shapeDraftPreview(session)
+        : null;
     final penDraftNodes = _penDraft.isEmpty
         ? null
         : List<PathNodeData>.of(_penDraft);
     final nodeEditing =
-        session.activeToolId == 'pen' &&
-        !penShapeMode.value &&
-        _penDraft.isEmpty;
+        session.activeToolId == 'pen' && _penDraft.isEmpty;
     final nodeVector = nodeEditing ? _selectedVector(session) : null;
     final selection = session.selection;
     // N'instancie l'overlay que s'il a réellement quelque chose à peindre : à
@@ -4677,14 +4658,14 @@ class _CanvasPaneState extends State<CanvasPane> {
       _pointerTool = 'click';
       return;
     }
+    if (tool == 'shape') {
+      _pointerTool = 'shape';
+      _shapeDraftStart = _clampDoc(point, doc);
+      _shapeDraftCurrent = _shapeDraftStart;
+      if (mounted) setState(() {});
+      return;
+    }
     if (tool == 'pen') {
-      if (penShapeMode.value) {
-        _pointerTool = 'shape';
-        _shapeDraftStart = _clampDoc(point, doc);
-        _shapeDraftCurrent = _shapeDraftStart;
-        if (mounted) setState(() {});
-        return;
-      }
       // Sans ébauche en cours, un appui sur une ancre/poignée du tracé
       // sélectionné édite le nœud ; sinon la Plume continue de dessiner.
       if (_penDraft.isEmpty) {
@@ -6838,14 +6819,15 @@ _GradientOverlay? _gradientOverlayFor(
   PixelityLayer? layer,
 ) {
   if (!session.shapeGradientOverlayVisible) return null;
-  if (session.activeToolId != 'pen') return null;
+  final activeTool = session.activeToolId;
+  if (activeTool != 'pen' && activeTool != 'shape') return null;
   if (layer == null || layer.kind != LayerKind.vector) return null;
   final strokeTarget = session.shapeGradientOverlayTarget == 'stroke';
   final fill = strokeTarget
       ? layer.vector?.stroke?.gradient
       : layer.vector?.fill;
   if (fill == null || fill.kind == 'solid' || fill.stops.isEmpty) return null;
-  final spec = penShapeMode.value
+  final spec = activeTool == 'shape'
       ? (strokeTarget ? session.shapeStrokeGradient : session.shapeFillGradient)
       : (strokeTarget ? session.penStrokeGradient : session.penFillGradient);
   var angle = spec?.angleDegrees ?? 0;

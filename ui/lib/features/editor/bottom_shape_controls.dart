@@ -10,18 +10,16 @@ import '../../domain/session.dart';
 import 'bottom_pill_layout.dart';
 import 'vector_tools.dart';
 
-/// Pilule « Formes » du mode Formes de la Plume : un bouton « Formes »
-/// ouvrant toute la bibliothèque, Carré compris.
+/// Pilule « Formes » de l'outil Forme : un bouton « Formes » ouvrant toute
+/// la bibliothèque, Carré compris.
 class BottomShapeShapesControls extends StatelessWidget {
   const BottomShapeShapesControls({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([selectedShapeKind, penShapeMode]),
-      builder: (context, _) {
-        final selected = selectedShapeKind.value;
-        final shapesMode = penShapeMode.value;
+    return ValueListenableBuilder<String>(
+      valueListenable: selectedShapeKind,
+      builder: (context, selected, _) {
         return BottomPillLayout(
           children: [
             for (final spec in primaryShapeLibrary)
@@ -31,11 +29,8 @@ class BottomShapeShapesControls extends StatelessWidget {
                   key: ValueKey('shape-chip-${spec.kind}'),
                   icon: spec.icon,
                   tooltip: spec.label,
-                  active: shapesMode && selected == spec.kind,
-                  onTap: () {
-                    selectedShapeKind.value = spec.kind;
-                    penShapeMode.value = true;
-                  },
+                  active: selected == spec.kind,
+                  onTap: () => selectedShapeKind.value = spec.kind,
                 ),
               ),
             const _ShapeMoreButton(),
@@ -74,7 +69,6 @@ class _ShapeMoreButtonState extends State<_ShapeMoreButton> {
 
   void _select(VectorShapeSpec spec) {
     selectedShapeKind.value = spec.kind;
-    penShapeMode.value = true;
     _close();
   }
 
@@ -103,9 +97,7 @@ class _ShapeMoreButtonState extends State<_ShapeMoreButton> {
                 _ShapeMoreOption(
                   key: ValueKey('shape-chip-${spec.kind}'),
                   spec: spec,
-                  selected:
-                      penShapeMode.value &&
-                      selectedShapeKind.value == spec.kind,
+                  selected: selectedShapeKind.value == spec.kind,
                   onTap: () => _select(spec),
                 ),
             ],
@@ -117,14 +109,12 @@ class _ShapeMoreButtonState extends State<_ShapeMoreButton> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([selectedShapeKind, penShapeMode]),
-      builder: (context, _) {
-        final selectedMore =
-            penShapeMode.value &&
-            moreShapeLibrary.any(
-              (spec) => spec.kind == selectedShapeKind.value,
-            );
+    return ValueListenableBuilder<String>(
+      valueListenable: selectedShapeKind,
+      builder: (context, selected, _) {
+        final selectedMore = moreShapeLibrary.any(
+          (spec) => spec.kind == selected,
+        );
         return OverlayPortal(
           controller: _portal,
           overlayChildBuilder: _popup,
