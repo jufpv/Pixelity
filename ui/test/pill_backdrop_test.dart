@@ -4,6 +4,8 @@ import 'package:pixelity/core/choice_pill.dart';
 import 'package:pixelity/core/floating_card.dart';
 import 'package:pixelity/core/floating_window.dart';
 import 'package:pixelity/core/pill.dart';
+import 'package:pixelity/core/elastic_slider.dart';
+import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
 import 'package:pixelity/core/widgets.dart';
 
@@ -262,30 +264,44 @@ void main() {
       await tester.pumpAndSettle();
       expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-draw-mode')));
 
-      // Popup curseur d'épaisseur du mode Formes et de Plume.
+      // Plume/Formes : les options de style sont dans le panneau Propriétés,
+      // en curseurs en ligne, et les pilules restantes partagent le flou.
       session.addLayer(kind: LayerKind.vector, name: 'Vecteur');
       penShapeMode.value = true;
       session.selectTool('pen');
       await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('pen-bottom-pill')));
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
+      expect(find.byKey(const ValueKey('pen-bottom-pill')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('pen-properties-panel')),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('shape-value-slider-pill')));
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
+      expect(
+        find.descendant(
+          of: find.byKey(
+            const ValueKey('control-slider-tool:shape-strokeWidth'),
+          ),
+          matching: find.byType(ElasticSlider),
+        ),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
+      expect(find.byType(PillSlider), findsNothing);
+      expectSameBackdrop(find.byKey(const ValueKey('bottom-pill-pen-mode')));
 
       penShapeMode.value = false;
       session.selectTool('pen');
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('control-slider-tool:pen-strokeWidth')),
+      expect(
+        find.byKey(const ValueKey('pen-properties-panel')),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
-      expectSameBackdrop(find.byKey(const ValueKey('pen-value-slider-pill')));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('control-slider-tool:pen-strokeWidth')),
+          matching: find.byType(ElasticSlider),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(PillSlider), findsNothing);
     },
   );
 

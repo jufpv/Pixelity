@@ -372,12 +372,6 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
     });
   }
 
-  bool get _canApply {
-    if (_selectionBounds(widget.session) == null) return false;
-    return _parsePixel(_xController.text) != null &&
-        _parsePixel(_yController.text) != null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final targets = _selectionTargets(widget.session);
@@ -408,27 +402,17 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Position de la sélection',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Pal.text,
-                  ),
-                ),
+          if (targets.length > 1) ...[
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                '${targets.length} calques',
+                key: const ValueKey('arrange-properties-count'),
+                style: const TextStyle(fontSize: 11, color: Pal.textDim),
               ),
-              if (targets.length > 1)
-                Text(
-                  '${targets.length} calques',
-                  key: const ValueKey('arrange-properties-count'),
-                  style: const TextStyle(fontSize: 11, color: Pal.textDim),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
+            ),
+            const SizedBox(height: 6),
+          ],
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -469,15 +453,6 @@ class _ArrangePropertiesPanelState extends State<ArrangePropertiesPanel> {
                 style: const TextStyle(fontSize: 11, color: Pal.danger),
               ),
             ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 36,
-            child: FilledButton(
-              key: const ValueKey('arrange-position-apply'),
-              onPressed: _canApply ? _applyPosition : null,
-              child: const Text('Appliquer'),
-            ),
-          ),
         ],
       ),
     );

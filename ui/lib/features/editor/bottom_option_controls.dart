@@ -316,7 +316,7 @@ class _BottomOptionSliderButtonsState extends State<BottomOptionSliderButtons>
 /// Contrôle unique d'épaisseur de trait partagé par toutes les pilules qui
 /// définissent une taille de trait (Dessin, Plume, Formes).
 ///
-/// Ouvre une pilule contenant un [CenterReturnSlider] et un aperçu circulaire
+/// Ouvre une pilule contenant un [ElasticSlider] et un aperçu circulaire
 /// fixe centré au-dessus, dont le diamètre reflète la taille réelle du trait
 /// à l'échelle du zoom courant du canevas.
 class BottomStrokeWidthControl extends StatefulWidget {

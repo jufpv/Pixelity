@@ -22,6 +22,7 @@ import 'canvas_view.dart';
 import 'canvas_zoom.dart';
 import 'panels/arrange_properties_panel.dart';
 import 'panels/draw_properties_panel.dart';
+import 'panels/pen_properties_panel.dart';
 import 'export_sheet.dart';
 import 'editor_panel_window.dart';
 import 'layers_bottom_panel.dart';
@@ -321,6 +322,15 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _toolHasOptions(String id) =>
       catalog.toolById(id)?.options.isNotEmpty ?? false;
 
+  /// Outils dont les réglages sont exposés dans le panneau Propriétés.
+  bool _toolHasProperties(String id) =>
+      id == 'draw' || id == 'arrange' || id == 'pen';
+
+  void _openToolProperties(String id) {
+    if (!_toolHasProperties(id)) return;
+    _layersPanelKey.currentState?.showProperties();
+  }
+
   bool _toolShowsOptions(String id) {
     if (id == 'hand') return false;
     return usesBottomToolPill(id, migrated: widget.migratedBottomPillTools) &&
@@ -333,6 +343,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (activeToolId != _lastActiveToolId) {
       _lastActiveToolId = activeToolId;
       _optionsExpanded = _toolShowsOptions(activeToolId);
+      _openToolProperties(activeToolId);
     }
     setState(() {});
   }
@@ -529,8 +540,8 @@ class _EditorScreenState extends State<EditorScreen> {
     final showFileDetails = filePillAvailableWidth >= _filePillMinExpandedWidth;
     // Les outils et leurs options occupent la colonne gauche ; le panneau
     // Calques / Propriétés reste ancré en bas à droite, sans recouvrir la
-    // colonne d'outils.
-    final wideLayersPanel = screenSize.width >= 700;
+    // colonne d'outils. Sa largeur maximale de 300 px s'applique sur tous les
+    // écrans, y compris les petits.
     final toolLeft = 8.0 + safeLeft;
     final layersPanelRightInset = 8.0 + safeRight;
     final availableLayersWidth = math.max(
@@ -539,9 +550,7 @@ class _EditorScreenState extends State<EditorScreen> {
           (toolLeft + _railColumnWidth + 6.0) -
           layersPanelRightInset,
     );
-    final layersBottomPanelWidth = wideLayersPanel
-        ? math.min(300.0, availableLayersWidth)
-        : availableLayersWidth;
+    final layersBottomPanelWidth = math.min(300.0, availableLayersWidth);
     final hasBottomPill =
         usesBottomToolPill(
           session.activeToolId,
@@ -592,6 +601,8 @@ class _EditorScreenState extends State<EditorScreen> {
       propertiesContent = ArrangePropertiesPanel(session: session);
     } else if (session.activeToolId == 'draw') {
       propertiesContent = DrawPropertiesPanel(session: session);
+    } else if (session.activeToolId == 'pen') {
+      propertiesContent = PenPropertiesPanel(session: session, zoom: _zoom);
     } else {
       propertiesContent = null;
     }
@@ -950,6 +961,7 @@ class _EditorScreenState extends State<EditorScreen> {
         _optionsExpanded = id != 'hand' && _toolHasOptions(id);
       });
       _revealLayersAfterEmbeddedClose(wasEmbedded);
+      _openToolProperties(id);
       return;
     }
     // Un seul panneau à la fois : un autre panneau ouvert est remplacé.
@@ -964,6 +976,7 @@ class _EditorScreenState extends State<EditorScreen> {
       _panel = _toolPanel;
       _optionsExpanded = false;
     });
+    _openToolProperties(id);
   }
 
   /// Bascule le panneau demandé : les options Photo s'affichent dans le

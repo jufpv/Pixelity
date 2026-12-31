@@ -295,15 +295,6 @@ Widget? buildBottomToolPill(
         return zone([
           modePill,
           BottomPill(
-            key: const ValueKey('pen-bottom-pill'),
-            child: BottomPenControls(
-              session: session,
-              toolId: tool.id,
-              shapesMode: shapesMode,
-              zoom: zoom,
-            ),
-          ),
-          BottomPill(
             key: const ValueKey('bottom-pill-nodes'),
             child: BottomNodesControls(session: session),
           ),

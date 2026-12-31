@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pixelity/core/pill.dart';
+import 'package:pixelity/core/elastic_slider.dart';
 import 'package:pixelity/core/pill_slider.dart';
 import 'package:pixelity/core/theme.dart';
 
@@ -54,231 +54,217 @@ void main() {
     penShapeMode.value = false;
   });
 
-  testWidgets('le mode Formes de la Plume expose couleurs, valeurs et formes', (
-    tester,
-  ) async {
-    final session = await _pumpShapeEditor(tester);
+  testWidgets(
+    'le mode Formes de la Plume expose formes en pilule et style compact dans Propriétés',
+    (tester) async {
+      final session = await _pumpShapeEditor(tester);
 
-    expect(session.activeToolId, 'pen');
-    expect(find.byType(BottomToolPill), findsOneWidget);
-    expect(find.byType(ToolSettingsPanel), findsNothing);
-    expect(find.byType(BottomPill), findsNWidgets(4));
-    for (final key in const [
-      'bottom-pill-pen-mode',
-      'pen-bottom-pill',
-      'bottom-pill-nodes',
-      'pen-validate-pill',
-    ]) {
-      expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
-    }
-    expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
-    expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
+      expect(session.activeToolId, 'pen');
+      expect(find.byType(BottomToolPill), findsOneWidget);
+      expect(find.byType(ToolSettingsPanel), findsNothing);
+      // Les options de style ont quitté la colonne du bas pour Propriétés.
+      expect(find.byType(BottomPill), findsNWidgets(3));
+      for (final key in const [
+        'bottom-pill-pen-mode',
+        'bottom-pill-nodes',
+        'pen-validate-pill',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      expect(find.byKey(const ValueKey('pen-bottom-pill')), findsNothing);
+      expect(find.byKey(const ValueKey('bottom-pill-booleans')), findsNothing);
+      expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
 
-    // Aucun texte visible dans la zone d'actions du bas.
-    expect(
-      find.descendant(
-        of: find.byType(BottomToolPill),
-        matching: find.byType(Text),
-      ),
-      findsNothing,
-    );
-
-    // Toutes les formes, Carré compris, sont dans « Formes ».
-    expect(vectorShapeLibrary, hasLength(8));
-    expect(primaryShapeLibrary, isEmpty);
-    expect(moreShapeLibrary.any((spec) => spec.kind == 'rectangle'), isTrue);
-    expect(
-      find.byKey(const ValueKey('shape-chip-roundedRectangle')),
-      findsNothing,
-    );
-    expect(find.byKey(const ValueKey('shape-chip-diamond')), findsNothing);
-    expect(find.byKey(const ValueKey('pen-mode-Formes')), findsNothing);
-    expect(find.byKey(const ValueKey('pen-mode-Plume')), findsOneWidget);
-    final modePill = find.byKey(const ValueKey('bottom-pill-pen-mode'));
-    final shapesPill = find.byKey(const ValueKey('bottom-pill-shapes'));
-    expect(
-      find.descendant(
-        of: modePill,
-        matching: find.byKey(const ValueKey('pen-mode-switch')),
-      ),
-      findsOneWidget,
-    );
-    expect(find.descendant(of: modePill, matching: shapesPill), findsOneWidget);
-    expect(find.byTooltip('Carré'), findsNothing);
-    expect(find.byTooltip('Rond'), findsNothing);
-    expect(find.byTooltip('Formes'), findsOneWidget);
-    for (final spec in moreShapeLibrary) {
+      // Aucun texte visible dans la zone d'actions du bas.
       expect(
-        find.byKey(ValueKey('shape-chip-${spec.kind}')),
+        find.descendant(
+          of: find.byType(BottomToolPill),
+          matching: find.byType(Text),
+        ),
         findsNothing,
-        reason: spec.kind,
       );
-    }
 
-    // Le bouton « Formes » utilise l'icône catégorie regroupant
-    // carré, triangle et rond, et ouvre toute la bibliothèque.
-    final moreButton = find.byKey(const ValueKey('shape-more-button'));
-    expect(
-      find.descendant(
-        of: moreButton,
-        matching: find.byIcon(Icons.category_outlined),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: moreButton, matching: find.byIcon(Icons.more_horiz)),
-      findsNothing,
-    );
-    expect(tester.getSize(moreButton), const Size(40, 40));
-    await tester.tap(moreButton);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('shape-more-window')), findsOneWidget);
-    for (final spec in moreShapeLibrary) {
+      // Toutes les formes, Carré compris, sont dans « Formes ».
+      expect(vectorShapeLibrary, hasLength(8));
+      expect(primaryShapeLibrary, isEmpty);
+      expect(moreShapeLibrary.any((spec) => spec.kind == 'rectangle'), isTrue);
       expect(
-        find.byKey(ValueKey('shape-chip-${spec.kind}')),
-        findsOneWidget,
-        reason: spec.kind,
+        find.byKey(const ValueKey('shape-chip-roundedRectangle')),
+        findsNothing,
       );
-    }
-    expect(find.text('Carré'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('shape-more-window-close')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('shape-more-window')), findsNothing);
+      expect(find.byKey(const ValueKey('shape-chip-diamond')), findsNothing);
+      expect(find.byKey(const ValueKey('pen-mode-Formes')), findsNothing);
+      expect(find.byKey(const ValueKey('pen-mode-Plume')), findsOneWidget);
+      final modePill = find.byKey(const ValueKey('bottom-pill-pen-mode'));
+      final shapesPill = find.byKey(const ValueKey('bottom-pill-shapes'));
+      expect(
+        find.descendant(
+          of: modePill,
+          matching: find.byKey(const ValueKey('pen-mode-switch')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: modePill, matching: shapesPill),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Carré'), findsNothing);
+      expect(find.byTooltip('Rond'), findsNothing);
+      expect(find.byTooltip('Formes'), findsOneWidget);
+      for (final spec in moreShapeLibrary) {
+        expect(
+          find.byKey(ValueKey('shape-chip-${spec.kind}')),
+          findsNothing,
+          reason: spec.kind,
+        );
+      }
 
-    // Même pilule de style que la Plume : Remplissage, Contour, Épaisseur,
-    // dans l'ordre, en boutons 40 × 40.
-    final controlsPill = find.byKey(const ValueKey('pen-bottom-pill'));
-    expect(controlsPill, findsOneWidget);
-    final fill = find.byKey(const ValueKey('control-color-tool:shape-fill'));
-    final stroke = find.byKey(
-      const ValueKey('control-color-tool:shape-stroke'),
-    );
-    final strokeWidth = find.byKey(
-      const ValueKey('control-slider-tool:shape-strokeWidth'),
-    );
-    for (final entry in {
-      'fill': fill,
-      'stroke': stroke,
-      'strokeWidth': strokeWidth,
-    }.entries) {
+      // Le bouton « Formes » utilise l'icône catégorie regroupant
+      // carré, triangle et rond, et ouvre toute la bibliothèque.
+      final moreButton = find.byKey(const ValueKey('shape-more-button'));
       expect(
-        find.descendant(of: controlsPill, matching: entry.value),
+        find.descendant(
+          of: moreButton,
+          matching: find.byIcon(Icons.category_outlined),
+        ),
         findsOneWidget,
-        reason: entry.key,
       );
       expect(
-        tester.getSize(entry.value),
-        const Size(40, 40),
-        reason: entry.key,
+        find.descendant(
+          of: moreButton,
+          matching: find.byIcon(Icons.more_horiz),
+        ),
+        findsNothing,
       );
-    }
-    expect(
-      find.descendant(of: controlsPill, matching: find.byType(PillButton)),
-      findsNWidgets(3),
-    );
-    expect(tester.getCenter(fill).dy, lessThan(tester.getCenter(stroke).dy));
-    expect(
-      tester.getCenter(stroke).dy,
-      lessThan(tester.getCenter(strokeWidth).dy),
-    );
-    expect(
-      find.byKey(const ValueKey('control-slider-tool:shape-cornerRadius')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
+      expect(tester.getSize(moreButton), const Size(40, 40));
+      await tester.tap(moreButton);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('shape-more-window')), findsOneWidget);
+      for (final spec in moreShapeLibrary) {
+        expect(
+          find.byKey(ValueKey('shape-chip-${spec.kind}')),
+          findsOneWidget,
+          reason: spec.kind,
+        );
+      }
+      expect(find.text('Carré'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('shape-more-window-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('shape-more-window')), findsNothing);
+
+      // Panneau Propriétés ouvert automatiquement : les trois réglages de style
+      // sont compacts, icône à gauche et commande à droite, sans libellés.
+      final properties = find.byKey(const ValueKey('pen-properties-panel'));
+      expect(properties, findsOneWidget);
+      final fill = find.byKey(const ValueKey('control-color-tool:shape-fill'));
+      final stroke = find.byKey(
+        const ValueKey('control-color-tool:shape-stroke'),
+      );
+      final strokeWidth = find.byKey(
+        const ValueKey('control-slider-tool:shape-strokeWidth'),
+      );
+      for (final entry in {
+        'fill': fill,
+        'stroke': stroke,
+        'strokeWidth': strokeWidth,
+      }.entries) {
+        expect(
+          find.descendant(of: properties, matching: entry.value),
+          findsOneWidget,
+          reason: entry.key,
+        );
+      }
+      for (final label in const ['Remplissage', 'Contour', 'Épaisseur']) {
+        expect(
+          find.descendant(of: properties, matching: find.text(label)),
+          findsNothing,
+          reason: label,
+        );
+      }
+      final fillIcon = find.descendant(
+        of: fill,
+        matching: find.byIcon(Icons.format_color_fill),
+      );
+      final fillOption = find.byKey(
+        const ValueKey('pen-color-option-tool:shape-fill'),
+      );
+      final strokeIcon = find.descendant(
+        of: stroke,
+        matching: find.byIcon(Icons.border_color),
+      );
+      final strokeOption = find.byKey(
+        const ValueKey('pen-color-option-tool:shape-stroke'),
+      );
+      final widthIcon = find.descendant(
         of: strokeWidth,
         matching: find.byIcon(Icons.line_weight),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: controlsPill, matching: find.byType(Slider)),
-      findsNothing,
-    );
-    expect(find.byType(PillSlider), findsNothing);
+      );
+      final widthSlider = find.descendant(
+        of: strokeWidth,
+        matching: find.byType(ElasticSlider),
+      );
+      expect(fillIcon, findsOneWidget);
+      expect(fillOption, findsOneWidget);
+      expect(strokeIcon, findsOneWidget);
+      expect(strokeOption, findsOneWidget);
+      expect(widthIcon, findsOneWidget);
+      expect(widthSlider, findsOneWidget);
+      final preview = find.byKey(const ValueKey('shape-stroke-width-preview'));
+      expect(preview, findsOneWidget);
+      expect(
+        tester.getCenter(preview).dx,
+        closeTo(tester.getCenter(widthSlider).dx, 0.5),
+      );
+      expect(
+        tester.getRect(preview).bottom,
+        lessThanOrEqualTo(tester.getRect(widthSlider).top + 0.5),
+      );
 
-    // Appui sur l'épaisseur : le curseur réutilisable apparaît dans une
-    // petite pilule à droite du bouton.
-    final strokeWidthSpec = catalog
-        .toolById('pen')!
-        .options
-        .firstWhere((o) => o.id == 'strokeWidth');
-    await tester.tap(strokeWidth);
-    await tester.pumpAndSettle();
-    final sliderPill = find.byKey(const ValueKey('shape-value-slider-pill'));
-    expect(sliderPill, findsOneWidget);
-    expect(find.byType(PillSlider), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('shape-value-slider-strokeWidth')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: sliderPill, matching: find.byType(Text)),
-      findsNothing,
-    );
-    final popupRect = tester.getRect(sliderPill);
-    expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
-    expect(popupRect.right, lessThanOrEqualTo(1200 - 8 + 0.5));
-    expect(popupRect.top, greaterThanOrEqualTo(8 - 0.5));
-    expect(popupRect.bottom, lessThanOrEqualTo(900 - 8 + 0.5));
-    final slider = find.descendant(
-      of: sliderPill,
-      matching: find.byType(CenterReturnSlider),
-    );
-    expect(slider, findsOneWidget);
+      final leadingX = tester.getCenter(fillIcon).dx;
+      for (final (label, icon, control) in [
+        ('fill', fillIcon, fillOption),
+        ('stroke', strokeIcon, strokeOption),
+        ('strokeWidth', widthIcon, widthSlider),
+      ]) {
+        final iconCenter = tester.getCenter(icon);
+        final controlCenter = tester.getCenter(control);
+        expect(iconCenter.dx, closeTo(leadingX, 0.5), reason: label);
+        expect(controlCenter.dx, greaterThan(iconCenter.dx), reason: label);
+        expect(
+          (iconCenter.dy - controlCenter.dy).abs(),
+          lessThan(1.5),
+          reason: '$label aligné verticalement',
+        );
+      }
+      expect(tester.getCenter(fill).dy, lessThan(tester.getCenter(stroke).dy));
+      expect(
+        tester.getCenter(stroke).dy,
+        lessThan(tester.getCenter(strokeWidth).dy),
+      );
+      expect(
+        find.descendant(of: strokeWidth, matching: find.text('0 px')),
+        findsOneWidget,
+      );
+      expect(find.byType(PillSlider), findsNothing);
 
-    // L'indicateur de tracé est centré au-dessus du curseur et suit la valeur.
-    final preview = find.byKey(const ValueKey('shape-stroke-width-preview'));
-    expect(preview, findsOneWidget);
-    expect(find.descendant(of: sliderPill, matching: preview), findsNothing);
-    expect(
-      tester.getRect(preview).bottom,
-      lessThanOrEqualTo(tester.getRect(sliderPill).top),
-    );
-    StrokeSizePreviewPainter previewPainter() =>
-        tester
-                .widget<CustomPaint>(
-                  find.byKey(const ValueKey('stroke-size-preview-circle')),
-                )
-                .painter!
-            as StrokeSizePreviewPainter;
-    final painterBefore = previewPainter();
-    final centerBefore = painterBefore.centerFor(const Size(198, 72));
-    expect(tester.widget<StrokeSizePreview>(preview).value, 0);
-    expect(centerBefore, const Offset(99, 36));
-
-    final width = tester.getSize(slider).width;
-    final dx = (width - 16) * 0.1;
-    final gesture = await tester.startGesture(tester.getCenter(slider));
-    await gesture.moveBy(Offset(dx, 0));
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(session.numberValue('tool:shape', strokeWidthSpec), 4);
-    final painterAfter = previewPainter();
-    expect(tester.widget<StrokeSizePreview>(preview).value, 4);
-    expect(find.text('4 px'), findsOneWidget);
-    expect(painterAfter.centerFor(const Size(198, 72)), centerBefore);
-    expect(
-      painterAfter.diameter,
-      closeTo((4 * painterAfter.displayScale).clamp(4.0, 64.0), 0.01),
-    );
-
-    // Second appui : la pilule de curseur se referme.
-    await tester.tap(strokeWidth);
-    await tester.pumpAndSettle();
-    expect(sliderPill, findsNothing);
-    expect(find.byType(PillSlider), findsNothing);
-
-    // Un appui en dehors referme aussi la pilule de curseur.
-    await tester.tap(strokeWidth);
-    await tester.pumpAndSettle();
-    expect(sliderPill, findsOneWidget);
-    await tester.tapAt(const Offset(600, 450));
-    await tester.pumpAndSettle();
-    expect(sliderPill, findsNothing);
-  });
+      // Épaisseur : curseur élastique en ligne dans Propriétés, sans popup.
+      final strokeWidthSpec = catalog
+          .toolById('pen')!
+          .options
+          .firstWhere((o) => o.id == 'strokeWidth');
+      final widthTravel = tester.getSize(widthSlider).width - 16;
+      await tester.drag(widthSlider, Offset(widthTravel * (4 / 40), 0));
+      await tester.pumpAndSettle();
+      expect(
+        session.numberValue('tool:shape', strokeWidthSpec),
+        closeTo(4, 1e-9),
+      );
+      expect(
+        find.descendant(of: strokeWidth, matching: find.text('4 px')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
     'la première pilule affiche directement les formes sous la Plume',
@@ -302,6 +288,24 @@ void main() {
       expect(find.byKey(const ValueKey('pen-mode-Formes')), findsNothing);
       expect(find.byKey(const ValueKey('bottom-pill-shapes')), findsOneWidget);
       expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
+      // Le panneau Propriétés s'ouvre dès le clic sur la Plume avec ses
+      // réglages de style.
+      expect(
+        find.byKey(const ValueKey('pen-properties-panel')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('control-color-tool:pen-fill')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('control-color-tool:pen-stroke')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('control-slider-tool:pen-strokeWidth')),
+        findsOneWidget,
+      );
       for (final spec in moreShapeLibrary) {
         expect(
           find.byKey(ValueKey('shape-chip-${spec.kind}')),
@@ -354,11 +358,10 @@ void main() {
     (tester) async {
       final session = await _pumpShapeEditor(tester);
 
-      // La première pilule regroupe le bouton Plume et les formes, suivie des
-      // mêmes pilules de style, de nœuds et de validation que la Plume.
+      // La colonne gauche garde les pilules outil/nœuds/validation ; le style
+      // vit dans le panneau Propriétés.
       double y(String key) => tester.getCenter(find.byKey(ValueKey(key))).dy;
-      expect(y('bottom-pill-pen-mode'), lessThan(y('pen-bottom-pill')));
-      expect(y('pen-bottom-pill'), lessThan(y('bottom-pill-nodes')));
+      expect(y('bottom-pill-pen-mode'), lessThan(y('bottom-pill-nodes')));
       expect(y('bottom-pill-nodes'), lessThan(y('pen-validate-pill')));
       expect(
         y('control-color-tool:shape-fill'),
@@ -372,13 +375,7 @@ void main() {
         find.byKey(const ValueKey('control-slider-tool:shape-cornerRadius')),
         findsNothing,
       );
-      final shapeY = [
-        for (final spec in primaryShapeLibrary) y('shape-chip-${spec.kind}'),
-        y('shape-more-button'),
-      ];
-      for (var i = 1; i < shapeY.length; i++) {
-        expect(shapeY[i - 1], lessThan(shapeY[i]));
-      }
+      expect(find.byKey(const ValueKey('shape-more-button')), findsOneWidget);
 
       // Changer d'outil passe par le retour aux outils puis la sélection :
       // les booléens ne sont plus dans les pilules de droite.
@@ -443,7 +440,6 @@ void main() {
       );
       for (final key in const [
         'bottom-pill-pen-mode',
-        'pen-bottom-pill',
         'bottom-pill-nodes',
         'pen-validate-pill',
       ]) {
@@ -464,30 +460,21 @@ void main() {
       );
       expect(tester.getSize(shapes).height, 40);
 
-      // Même sur un petit écran, le bouton ouvre le curseur à droite et reste
-      // manipulable.
-      final valueButton = find.byKey(
-        const ValueKey('control-slider-tool:shape-strokeWidth'),
+      // Même sur un petit écran, le curseur d'épaisseur reste en ligne dans
+      // le panneau Propriétés et pilote la session.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
       );
-      await tester.ensureVisible(valueButton);
       await tester.pumpAndSettle();
-      expect(find.byType(PillSlider), findsNothing);
-      await tester.tap(valueButton);
-      await tester.pumpAndSettle();
-      final sliderPill = find.byKey(const ValueKey('shape-value-slider-pill'));
-      expect(sliderPill, findsOneWidget);
       final slider = find.descendant(
-        of: sliderPill,
-        matching: find.byType(CenterReturnSlider),
+        of: find.byKey(const ValueKey('control-slider-tool:shape-strokeWidth')),
+        matching: find.byType(ElasticSlider),
       );
-      final trackWidth = tester.getSize(slider).width;
-      await tester.drag(slider, Offset((trackWidth - 16) * 0.2, 0));
+      expect(slider, findsOneWidget);
+      expect(find.byType(PillSlider), findsNothing);
+      final travel = tester.getSize(slider).width - 16;
+      await tester.drag(slider, Offset(travel * (8 / 40), 0));
       await tester.pumpAndSettle();
-      final popupRect = tester.getRect(sliderPill);
-      expect(popupRect.left, greaterThanOrEqualTo(8 - 0.5));
-      expect(popupRect.right, lessThanOrEqualTo(390 - 8 + 0.5));
-      expect(popupRect.top, greaterThanOrEqualTo(8 - 0.5));
-      expect(popupRect.bottom, lessThanOrEqualTo(screenHeight - 8 + 0.5));
       expect(
         session.numberValue(
           'tool:shape',
@@ -496,7 +483,7 @@ void main() {
               .options
               .firstWhere((o) => o.id == 'strokeWidth'),
         ),
-        greaterThan(0),
+        closeTo(8, 1e-9),
       );
       expect(tester.takeException(), isNull);
     },
@@ -506,9 +493,9 @@ void main() {
     tester,
   ) async {
     await _pumpShapeEditor(tester, size: const Size(1200, 900));
-    // L'en-tête Calques reste visible en bas à droite, replié.
+    // Le panneau Propriétés s'ouvre automatiquement au clic sur la Plume.
     expect(find.byKey(const ValueKey('layers-bottom-header')), findsOneWidget);
-    expect(find.byKey(const ValueKey('layers-bottom-body')), findsNothing);
+    expect(find.byKey(const ValueKey('pen-properties-panel')), findsOneWidget);
 
     final zone = tester.getRect(
       find.byKey(const ValueKey('bottom-tool-pill-scroll')),
@@ -516,7 +503,6 @@ void main() {
     final mode = tester.getRect(
       find.byKey(const ValueKey('bottom-pill-pen-mode')),
     );
-    final style = tester.getRect(find.byKey(const ValueKey('pen-bottom-pill')));
     final nodes = tester.getRect(
       find.byKey(const ValueKey('bottom-pill-nodes')),
     );
@@ -543,28 +529,32 @@ void main() {
     // comme la colonne des outils de base.
     expect(close.bottom, lessThan(mode.top));
     expect(mode.top - close.bottom, closeTo(8, 1));
-    expect(mode.top, lessThan(style.top));
-    expect(style.top, lessThan(nodes.top));
+    expect(mode.top, lessThan(nodes.top));
     expect(nodes.top, lessThan(validate.top));
     expect((close.top + validate.bottom) / 2, closeTo(zone.center.dy, 1));
-    expect(mode.center.dx, closeTo(style.center.dx, 0.5));
-    expect(style.center.dx, closeTo(nodes.center.dx, 0.5));
+    expect(mode.center.dx, closeTo(nodes.center.dx, 0.5));
     expect(nodes.center.dx, closeTo(validate.center.dx, 0.5));
     expect(mode.width, 46);
-    expect(style.width, 46);
     expect(nodes.width, 46);
     expect(validate.width, 46);
-    expect(style.height, 3 * 40 + 6);
+    expect(mode.height, 2 * 40 + 6);
     expect(nodes.height, 5 * 40 + 6);
     expect(validate.height, 1 * 40 + 6);
     expect(shapes.height, 40);
-    expect(shapes.bottom, lessThanOrEqualTo(style.top + 0.5));
+    expect(shapes.bottom, lessThanOrEqualTo(mode.bottom + 0.5));
     expect(
       find.descendant(
         of: find.byType(BottomToolPill),
-        matching: find.byType(Slider),
+        matching: find.byType(ElasticSlider),
       ),
       findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('pen-properties-panel')),
+        matching: find.byType(ElasticSlider),
+      ),
+      findsOneWidget,
     );
     expect(tester.takeException(), isNull);
   });

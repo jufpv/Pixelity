@@ -61,6 +61,7 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
   /// dans les deux états replié et déployé.
   static const double _pillHeight = PillButton.height + 6;
   static const double _pillRadius = _pillHeight / 2;
+  static const double _headerHorizontalPadding = 8;
 
   late bool _expanded = widget.initiallyExpanded;
   bool _multiSelectMode = false;
@@ -159,7 +160,9 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
           key: const ValueKey('layers-bottom-header'),
           height: _pillHeight,
           color: Colors.transparent,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(
+            horizontal: _headerHorizontalPadding,
+          ),
           child: Row(
             children: [
               SizedBox(
@@ -183,6 +186,7 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
               Expanded(
                 child: _LayersModeSwitch(
                   height: PillButton.height,
+                  selectionHeight: _pillHeight - _headerHorizontalPadding * 2,
                   value: _panelMode,
                   layersLabel: strings.t('propLayers'),
                   propertiesLabel: strings.t('layersProperties'),
@@ -299,6 +303,7 @@ class LayersBottomPanelState extends State<LayersBottomPanel> {
 class _LayersModeSwitch extends StatelessWidget {
   const _LayersModeSwitch({
     required this.height,
+    required this.selectionHeight,
     required this.value,
     required this.layersLabel,
     required this.propertiesLabel,
@@ -308,6 +313,10 @@ class _LayersModeSwitch extends StatelessWidget {
   });
 
   final double height;
+
+  /// Hauteur de la sélection blanche, centrée avec la même marge haut/bas
+  /// que la marge horizontale de l'en-tête.
+  final double selectionHeight;
   final _LayersPanelMode value;
   final String layersLabel;
   final String propertiesLabel;
@@ -318,6 +327,10 @@ class _LayersModeSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final properties = value == _LayersPanelMode.properties;
+    final selectionInset = ((height - selectionHeight) / 2).clamp(
+      0.0,
+      height / 2,
+    );
     return SizedBox(
       key: const ValueKey('layers-bottom-mode-slider'),
       height: height,
@@ -329,13 +342,17 @@ class _LayersModeSwitch extends StatelessWidget {
             alignment: properties
                 ? Alignment.centerRight
                 : Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: 0.5,
-              heightFactor: 1,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(Radii.pill),
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: selectionInset),
+              child: FractionallySizedBox(
+                widthFactor: 0.5,
+                heightFactor: 1,
+                child: DecoratedBox(
+                  key: const ValueKey('layers-bottom-mode-selection'),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(Radii.pill),
+                  ),
                 ),
               ),
             ),

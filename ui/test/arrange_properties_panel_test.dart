@@ -67,7 +67,7 @@ Future<void> _setPosition(WidgetTester tester, String x, String y) async {
   await tester.enterText(find.byKey(const ValueKey('arrange-position-x')), x);
   await tester.enterText(find.byKey(const ValueKey('arrange-position-y')), y);
   await tester.pump();
-  await tester.tap(find.byKey(const ValueKey('arrange-position-apply')));
+  await tester.testTextInput.receiveAction(TextInputAction.done);
   await tester.pumpAndSettle();
 }
 
@@ -76,6 +76,15 @@ void main() {
     'Disposition : 9 centroïdes et position multi-sélection au pixel près',
     (tester) async {
       final session = await _pumpArrangePanel(tester);
+
+      // Le panneau n'a ni titre ni bouton Appliquer : les champs valident
+      // directement la position.
+      expect(find.text('Position de la sélection'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('arrange-position-apply')),
+        findsNothing,
+      );
+      expect(find.text('Appliquer'), findsNothing);
 
       // Centre par défaut de l'union [20,100] × [20,80].
       expect(_fieldText(tester, 'x'), '60');

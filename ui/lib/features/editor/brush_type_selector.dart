@@ -114,8 +114,15 @@ class _BrushTypeSelectorState extends State<BrushTypeSelector> {
               label: 'Type de pinceau : $name',
               excludeSemantics: true,
               child: Material(
-                type: MaterialType.transparency,
-                borderRadius: BorderRadius.circular(Radii.s),
+                key: const ValueKey('brush-type-selector-field'),
+                color: Pal.surface.withValues(alpha: 0.35),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(Radii.s),
+                  side: BorderSide(
+                    color: _open ? Pal.accent : Pal.border,
+                    width: 1,
+                  ),
+                ),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   key: const ValueKey('brush-type-selector'),

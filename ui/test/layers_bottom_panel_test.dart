@@ -457,4 +457,81 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'la sélection de l’en-tête a des marges haut/bas égales à la marge droite',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      addTearDown(tester.view.reset);
+
+      final session = MockSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomLeft,
+              child: SizedBox(
+                width: 300,
+                child: LayersBottomPanel(session: session),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Onglet Propriétés sélectionné : la sélection occupe la moitié droite.
+      await tester.tap(
+        find.byKey(const ValueKey('layers-bottom-tab-properties')),
+      );
+      await tester.pumpAndSettle();
+
+      final panel = tester.getRect(
+        find.byKey(const ValueKey('layers-bottom-panel')),
+      );
+      final selection = tester.getRect(
+        find.byKey(const ValueKey('layers-bottom-mode-selection')),
+      );
+      final rightMargin = panel.right - selection.right;
+      final topMargin = selection.top - panel.top;
+      final bottomMargin = panel.bottom - selection.bottom;
+      expect(selection.height, closeTo(30, 0.5));
+      expect(rightMargin, closeTo(8, 0.5));
+      expect(topMargin, closeTo(rightMargin, 0.5));
+      expect(bottomMargin, closeTo(rightMargin, 0.5));
+    },
+  );
+
+  testWidgets(
+    'le panneau Calques/Propriétés respecte sa largeur maximale sur petit écran',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(420, 800);
+      addTearDown(tester.view.reset);
+      final session = MockSession();
+      addTearDown(session.dispose);
+      session.selectLayer('l-bg');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: EditorScreen(session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final panel = find.byKey(const ValueKey('layers-bottom-panel'));
+      expect(panel, findsOneWidget);
+      // Écran de 420 px (< 700) : la largeur reste plafonnée à 300 px.
+      expect(tester.getSize(panel).width, closeTo(300, 0.5));
+
+      // Sur un écran encore plus étroit, la largeur reste bornée par l'espace
+      // disponible entre le rail gauche et le bord droit.
+      tester.view.physicalSize = const Size(340, 800);
+      await tester.pumpAndSettle();
+      final available = 340 - (8 + 46 + 6) - 8;
+      expect(tester.getSize(panel).width, closeTo(available.toDouble(), 0.5));
+    },
+  );
 }
