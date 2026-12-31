@@ -78,6 +78,20 @@ void main() {
       tester.getRect(actionBar).bottom,
       lessThanOrEqualTo(tester.getRect(find.byType(LayersPanel)).top + 0.5),
     );
+    expect(
+      find.descendant(of: actionBar, matching: find.byType(Text)),
+      findsNothing,
+      reason: 'la barre d\'action est uniquement composée d\'icônes',
+    );
+    final actionsRect = tester.getRect(actionBar);
+    final multiRect = tester.getRect(
+      find.byKey(const ValueKey('layers-bottom-multi-select')),
+    );
+    final addRect = tester.getRect(
+      find.byKey(const ValueKey('layers-bottom-add')),
+    );
+    expect(multiRect.center.dx, lessThan(actionsRect.center.dx));
+    expect(addRect.center.dx, greaterThan(actionsRect.center.dx));
     for (final key in const [
       'layers-bottom-multi-select',
       'layers-bottom-add',
@@ -157,6 +171,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Calques'), findsOneWidget);
+      expect(find.text('Propriétés'), findsOneWidget);
       expect(find.byType(LayersPanel), findsOneWidget);
       expect(
         find.byKey(const ValueKey('layers-bottom-action-bar')),
@@ -166,12 +181,21 @@ void main() {
         find.byKey(const ValueKey('layers-bottom-properties-empty')),
         findsNothing,
       );
+      final panelWidth = tester
+          .getSize(find.byKey(const ValueKey('layers-bottom-panel')))
+          .width;
+      final slider = find.byKey(const ValueKey('layers-bottom-mode-slider'));
+      expect(tester.getSize(slider).width, greaterThan(panelWidth - 80));
+      expect(
+        find.descendant(of: slider, matching: find.byType(Icon)),
+        findsNothing,
+        reason: 'le grand switch affiche uniquement du texte',
+      );
 
       await tester.tap(
         find.byKey(const ValueKey('layers-bottom-tab-properties')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Propriétés du calque'), findsOneWidget);
       expect(find.byType(LayersPanel), findsNothing);
       expect(
         find.byKey(const ValueKey('layers-bottom-action-bar')),
@@ -197,7 +221,6 @@ void main() {
         find.byKey(const ValueKey('layers-bottom-tab-properties')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Propriétés du calque'), findsOneWidget);
       expect(find.byType(LayersPanel), findsNothing);
       expect(
         find.byKey(const ValueKey('layers-bottom-properties-empty')),

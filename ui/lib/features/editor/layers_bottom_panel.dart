@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n.dart';
-import '../../core/pill_switch.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../domain/session.dart';
@@ -78,7 +77,7 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
 
   void _selectPanelMode(_LayersPanelMode mode) {
     if (_panelMode == mode) {
-      _setExpanded(true);
+      _toggle();
       return;
     }
     final wasExpanded = _expanded;
@@ -117,13 +116,12 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
       math.max(120.0, screenHeight * widget.bodyHeightFactor),
     );
     final propertiesMode = _panelMode == _LayersPanelMode.properties;
-    final headerTitle = propertiesMode
-        ? strings.t('layersPropertiesTitle')
-        : strings.t('propLayers');
     final header = Semantics(
       button: true,
       expanded: _expanded,
-      label: headerTitle,
+      label: propertiesMode
+          ? strings.t('layersPropertiesTitle')
+          : strings.t('propLayers'),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _toggle,
@@ -134,11 +132,11 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
           key: const ValueKey('layers-bottom-header'),
           height: 58,
           color: Colors.transparent,
-          padding: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(
             children: [
               SizedBox(
-                width: 44,
+                width: 36,
                 height: 44,
                 child: Center(
                   child: AnimatedRotation(
@@ -148,50 +146,20 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
                     child: const Icon(
                       Icons.expand_less,
                       key: ValueKey('layers-bottom-chevron'),
-                      size: 30,
+                      size: 28,
                       color: Pal.text,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 4),
               Expanded(
-                child: Text(
-                  headerTitle,
-                  key: const ValueKey('layers-bottom-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Pal.text,
-                  ),
-                ),
-              ),
-              Container(
-                key: const ValueKey('layers-bottom-mode-slider'),
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: Pal.surface.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(Radii.pill),
-                  border: Border.all(color: Pal.glassBorder),
-                ),
-                child: PillSwitch<_LayersPanelMode>(
+                child: _LayersModeSwitch(
                   value: _panelMode,
-                  options: [
-                    PillSwitchOption(
-                      value: _LayersPanelMode.layers,
-                      icon: Icons.layers_outlined,
-                      tooltip: strings.t('propLayers'),
-                      key: const ValueKey('layers-bottom-tab-layers'),
-                    ),
-                    PillSwitchOption(
-                      value: _LayersPanelMode.properties,
-                      icon: Icons.tune_rounded,
-                      tooltip: strings.t('layersPropertiesTitle'),
-                      key: const ValueKey('layers-bottom-tab-properties'),
-                    ),
-                  ],
+                  layersLabel: strings.t('propLayers'),
+                  propertiesLabel: strings.t('layersProperties'),
+                  layersSemanticLabel: strings.t('propLayers'),
+                  propertiesSemanticLabel: strings.t('layersPropertiesTitle'),
                   onChanged: _selectPanelMode,
                 ),
               ),
@@ -201,34 +169,31 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
       ),
     );
 
-    final actionBar = Container(
+    final actionBar = SizedBox(
       key: const ValueKey('layers-bottom-action-bar'),
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: _LayersActionButton(
+      height: 48,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _LayersIconAction(
               buttonKey: const ValueKey('layers-bottom-multi-select'),
               icon: Icons.library_add_check_outlined,
-              label: strings.t('layersMultiSelect'),
               tooltip: _multiSelectMode
                   ? strings.t('layersMultiSelectStop')
                   : strings.t('layersMultiSelect'),
               active: _multiSelectMode,
               onTap: () => setState(() => _multiSelectMode = !_multiSelectMode),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _LayersActionButton(
+            _LayersIconAction(
               buttonKey: const ValueKey('layers-bottom-add'),
               icon: Icons.add_rounded,
-              label: strings.t('layersAdd'),
               tooltip: strings.t('newLayer'),
               onTap: widget.onAddLayer,
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
 
@@ -288,11 +253,138 @@ class _LayersBottomPanelState extends State<LayersBottomPanel> {
   }
 }
 
-class _LayersActionButton extends StatelessWidget {
-  const _LayersActionButton({
+class _LayersModeSwitch extends StatelessWidget {
+  const _LayersModeSwitch({
+    required this.value,
+    required this.layersLabel,
+    required this.propertiesLabel,
+    required this.layersSemanticLabel,
+    required this.propertiesSemanticLabel,
+    required this.onChanged,
+  });
+
+  final _LayersPanelMode value;
+  final String layersLabel;
+  final String propertiesLabel;
+  final String layersSemanticLabel;
+  final String propertiesSemanticLabel;
+  final ValueChanged<_LayersPanelMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final properties = value == _LayersPanelMode.properties;
+    return Container(
+      key: const ValueKey('layers-bottom-mode-slider'),
+      height: 46,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Pal.surface.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(Radii.pill),
+        border: Border.all(color: Pal.glassBorder),
+      ),
+      child: Stack(
+        children: [
+          AnimatedAlign(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: properties
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
+            child: FractionallySizedBox(
+              widthFactor: 0.5,
+              heightFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(Radii.pill),
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _LayersModeSegment(
+                  buttonKey: const ValueKey('layers-bottom-tab-layers'),
+                  label: layersLabel,
+                  labelKey: const ValueKey('layers-bottom-title'),
+                  semanticLabel: layersSemanticLabel,
+                  selected: !properties,
+                  onTap: () => onChanged(_LayersPanelMode.layers),
+                ),
+              ),
+              Expanded(
+                child: _LayersModeSegment(
+                  buttonKey: const ValueKey('layers-bottom-tab-properties'),
+                  label: propertiesLabel,
+                  semanticLabel: propertiesSemanticLabel,
+                  selected: properties,
+                  onTap: () => onChanged(_LayersPanelMode.properties),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LayersModeSegment extends StatelessWidget {
+  const _LayersModeSegment({
+    required this.buttonKey,
+    required this.label,
+    required this.semanticLabel,
+    required this.selected,
+    required this.onTap,
+    this.labelKey,
+  });
+
+  final Key buttonKey;
+  final String label;
+  final Key? labelKey;
+  final String semanticLabel;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: buttonKey,
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Center(
+            child: Text(
+              label,
+              key: labelKey,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.black : Pal.text,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LayersIconAction extends StatelessWidget {
+  const _LayersIconAction({
     required this.buttonKey,
     required this.icon,
-    required this.label,
     required this.tooltip,
     required this.onTap,
     this.active = false,
@@ -300,14 +392,12 @@ class _LayersActionButton extends StatelessWidget {
 
   final Key buttonKey;
   final IconData icon;
-  final String label;
   final String tooltip;
   final VoidCallback? onTap;
   final bool active;
 
   @override
   Widget build(BuildContext context) {
-    final foreground = active ? Pal.accent : Pal.text;
     return Tooltip(
       message: tooltip,
       child: Semantics(
@@ -315,41 +405,18 @@ class _LayersActionButton extends StatelessWidget {
         selected: active,
         label: tooltip,
         excludeSemantics: true,
-        child: Material(
-          color: active
-              ? Pal.accent.withValues(alpha: 0.2)
-              : Pal.surface.withValues(alpha: 0.52),
-          shape: StadiumBorder(
-            side: BorderSide(
-              color: active
-                  ? Pal.accent.withValues(alpha: 0.75)
-                  : Pal.glassBorder,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: buttonKey,
-            onTap: onTap,
-            child: SizedBox(
-              height: 40,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 18, color: foreground),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: foreground,
-                      ),
-                    ),
-                  ),
-                ],
+        child: InkWell(
+          key: buttonKey,
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: Icon(
+                icon,
+                size: 24,
+                color: active ? Pal.accent : Pal.text,
               ),
             ),
           ),

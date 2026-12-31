@@ -113,6 +113,19 @@ void main() {
     expect(find.byKey(const ValueKey('layer-tile-l-group')), findsOneWidget);
     expect(find.byKey(const ValueKey('layer-tile-l-cutout')), findsOneWidget);
     expect(find.byKey(const ValueKey('layer-tile-l-adjust')), findsOneWidget);
+    // Le groupe déployé et ses descendants tiennent dans une seule boîte.
+    final groupBox = find.byKey(const ValueKey('layer-group-box-l-group'));
+    expect(groupBox, findsOneWidget);
+    for (final id in const ['l-group', 'l-cutout', 'l-adjust']) {
+      expect(
+        find.descendant(
+          of: groupBox,
+          matching: find.byKey(ValueKey('layer-tile-$id')),
+        ),
+        findsOneWidget,
+        reason: id,
+      );
+    }
 
     await tester.tap(find.byKey(const ValueKey('layer-group-toggle-l-group')));
     await tester.pumpAndSettle();
@@ -121,6 +134,7 @@ void main() {
       isFalse,
     );
     expect(find.byKey(const ValueKey('layer-tile-l-group')), findsOneWidget);
+    expect(groupBox, findsNothing);
     expect(find.byKey(const ValueKey('layer-tile-l-cutout')), findsNothing);
     expect(find.byKey(const ValueKey('layer-tile-l-adjust')), findsNothing);
     expect(
@@ -134,6 +148,10 @@ void main() {
     expect(
       session.layers.firstWhere((l) => l.id == 'l-group').expanded,
       isTrue,
+    );
+    expect(
+      find.byKey(const ValueKey('layer-group-box-l-group')),
+      findsOneWidget,
     );
     expect(find.byKey(const ValueKey('layer-tile-l-cutout')), findsOneWidget);
     expect(find.byKey(const ValueKey('layer-tile-l-adjust')), findsOneWidget);
@@ -319,15 +337,20 @@ void main() {
         findsNothing,
       );
 
-      // La flèche de déroulage d'un groupe est à droite de sa vignette.
+      // La flèche de déroulage d'un groupe est tout à droite et centrée
+      // verticalement dans sa ligne.
       final groupTile = find.byKey(const ValueKey('layer-tile-l-group'));
       final groupArrow = find.descendant(
         of: groupTile,
         matching: find.byIcon(Icons.expand_more),
       );
       expect(groupArrow, findsOneWidget);
+      final groupTileRect = tester.getRect(groupTile);
+      final arrowCenter = tester.getCenter(groupArrow);
+      expect(arrowCenter.dx, greaterThan(groupTileRect.right - 30));
+      expect(arrowCenter.dy, closeTo(groupTileRect.center.dy, 1));
       expect(
-        tester.getCenter(groupArrow).dx,
+        arrowCenter.dx,
         greaterThan(
           tester
               .getCenter(find.byKey(const ValueKey('layer-thumbnail-l-group')))

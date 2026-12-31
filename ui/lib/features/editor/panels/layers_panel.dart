@@ -10,12 +10,12 @@ import '../vector_tools.dart';
 import 'fill_layer_editor.dart';
 import 'layer_thumbnail_cache.dart';
 
-/// Teinte légèrement blanche et translucide des lignes de calques non
-/// sélectionnées (le panneau de calques porte déjà le flou d'arrière-plan).
-const Color layerRowTint = Color(0x24FFFFFF);
+/// Teinte blanche discrète des lignes de calques non sélectionnées (le panneau
+/// de calques porte déjà le flou d'arrière-plan).
+const Color layerRowTint = Color(0x1CFFFFFF);
 
 /// Teinte blanche renforcée de la ligne de calque sélectionnée.
-const Color layerRowSelectedTint = Color(0x40FFFFFF);
+const Color layerRowSelectedTint = Color(0x42FFFFFF);
 
 /// Largeur nécessaire pour envelopper la ligne de calque la plus large
 /// (icônes, vignette, menu et indentation comprises).
@@ -23,7 +23,7 @@ double layersPanelWidth(List<PixelityLayer> layers) {
   var maxWidth = 72.0;
   for (final layer in layers) {
     var width = 6.0; // padding intérieur uniforme (3 px × 2)
-    if (layer.isGroup) width += 24;
+    if (layer.isGroup) width += 32;
     width += 68; // vignette (carré ×2)
     if (layer.hasMask) width += 4 + 12;
     if (layer.styles != null) width += 4 + 12;
@@ -53,6 +53,20 @@ class LayersPanel extends StatefulWidget {
 
   @override
   State<LayersPanel> createState() => _LayersPanelState();
+}
+
+class _LayerEntry {
+  const _LayerEntry({required this.layer, required this.index});
+
+  final PixelityLayer layer;
+  final int index;
+}
+
+class _LayerBlock {
+  _LayerBlock(this.root);
+
+  final _LayerEntry root;
+  final List<_LayerEntry> children = [];
 }
 
 class _LayersPanelState extends State<LayersPanel> {
@@ -128,11 +142,9 @@ class _LayersPanelState extends State<LayersPanel> {
   /// Lignes réellement affichées : les descendants d'un groupe replié sont
   /// masqués de la liste. Chaque entrée conserve son index dans la pile
   /// complète pour la réorganisation.
-  List<({PixelityLayer layer, int index})> _visibleEntries(
-    PixelitySession session,
-  ) {
+  List<_LayerEntry> _visibleEntries(PixelitySession session) {
     final layers = session.layers;
-    final entries = <({PixelityLayer layer, int index})>[];
+    final entries = <_LayerEntry>[];
     int? collapsedDepth;
     for (var i = 0; i < layers.length; i++) {
       final layer = layers[i];
@@ -140,12 +152,30 @@ class _LayersPanelState extends State<LayersPanel> {
         if (layer.depth > collapsedDepth) continue;
         collapsedDepth = null;
       }
-      entries.add((layer: layer, index: i));
+      entries.add(_LayerEntry(layer: layer, index: i));
       if (layer.isGroup && !layer.expanded) {
         collapsedDepth = layer.depth;
       }
     }
     return entries;
+  }
+
+  /// Regroupe chaque groupe déployé et ses descendants visibles dans un même
+  /// bloc, affiché comme une seule boîte.
+  List<_LayerBlock> _visibleBlocks(PixelitySession session) {
+    final entries = _visibleEntries(session);
+    final blocks = <_LayerBlock>[];
+    for (final entry in entries) {
+      if (blocks.isNotEmpty) {
+        final root = blocks.last.root.layer;
+        if (root.isGroup && entry.layer.depth > root.depth) {
+          blocks.last.children.add(entry);
+          continue;
+        }
+      }
+      blocks.add(_LayerBlock(entry));
+    }
+    return blocks;
   }
 
   void _handleLayerTap(PixelitySession session, PixelityLayer layer) {
@@ -198,61 +228,40 @@ class _LayersPanelState extends State<LayersPanel> {
 
   void _handleReorder(
     PixelitySession session,
-    List<({PixelityLayer layer, int index})> entries,
+    List<_LayerBlock> blocks,
     int oldIndex,
     int newIndex,
   ) {
     final layers = session.layers;
-    if (oldIndex < 0 || oldIndex >= entries.length) return;
-    if (entries.length == layers.length) {
-      // Toutes les lignes sont visibles : même logique de bloc de groupe que
-      // dans la pile complète.
-      if (oldIndex < 0 || oldIndex >= layers.length) return;
-      final depth = layers[oldIndex].depth;
-      var end = oldIndex + 1;
-      while (end < layers.length && layers[end].depth > depth) {
-        end++;
-      }
-      final descendantsBefore = (newIndex - oldIndex).clamp(
-        0,
-        end - oldIndex - 1,
-      );
-      final target = (newIndex - descendantsBefore).clamp(
-        0,
-        layers.length - (end - oldIndex),
-      );
-      if (target == oldIndex) return;
-      session.moveLayer(layers[oldIndex].id, target - oldIndex);
-      return;
-    }
-    final oldEntry = entries[oldIndex];
-    final oldActual = oldEntry.index;
-    final depth = oldEntry.layer.depth;
+    if (oldIndex < 0 || oldIndex >= blocks.length) return;
+    final oldRoot = blocks[oldIndex].root;
+    final oldActual = oldRoot.index;
+    final depth = oldRoot.layer.depth;
     var end = oldActual + 1;
     while (end < layers.length && layers[end].depth > depth) {
       end++;
     }
     final blockLength = end - oldActual;
-    final remaining = [...entries]..removeAt(oldIndex);
-    final insertVisible = newIndex.clamp(0, remaining.length);
+    final remaining = [...blocks]..removeAt(oldIndex);
+    final insertBlock = newIndex.clamp(0, remaining.length);
     final int targetInRemaining;
-    if (insertVisible >= remaining.length) {
+    if (insertBlock >= remaining.length) {
       targetInRemaining = layers.length - blockLength;
     } else {
-      final targetActual = remaining[insertVisible].index;
+      final targetActual = remaining[insertBlock].root.index;
       targetInRemaining = targetActual < oldActual
           ? targetActual
           : targetActual - blockLength;
     }
     if (targetInRemaining == oldActual) return;
-    session.moveLayer(oldEntry.layer.id, targetInRemaining - oldActual);
+    session.moveLayer(oldRoot.layer.id, targetInRemaining - oldActual);
   }
 
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
     final highlightedIds = _highlightedIds;
-    final entries = _visibleEntries(session);
+    final blocks = _visibleBlocks(session);
 
     return ReorderableListView.builder(
       shrinkWrap: widget.shrinkWrap,
@@ -268,24 +277,103 @@ class _LayersPanelState extends State<LayersPanel> {
           ? const NeverScrollableScrollPhysics()
           : const ClampingScrollPhysics(),
       buildDefaultDragHandles: false,
-      itemCount: entries.length,
+      itemCount: blocks.length,
       onReorderItem: (oldIndex, newIndex) =>
-          _handleReorder(session, entries, oldIndex, newIndex),
+          _handleReorder(session, blocks, oldIndex, newIndex),
       itemBuilder: (context, i) {
-        final layer = entries[i].layer;
-        // Un appui long sur un calque démarre sa réorganisation.
-        return ReorderableDelayedDragStartListener(
-          key: ValueKey('layer-item-${layer.id}'),
-          index: i,
-          child: _LayerTile(
+        final block = blocks[i];
+        final layer = block.root.layer;
+        final Widget child;
+        if (block.children.isEmpty) {
+          child = _LayerTile(
             layer: layer,
             selected: highlightedIds.contains(layer.id),
             onTap: () => _handleLayerTap(session, layer),
             session: session,
             thumbnailCache: _thumbnails,
-          ),
+          );
+        } else {
+          child = _LayerGroupBox(
+            root: layer,
+            children: block.children,
+            highlightedIds: highlightedIds,
+            onTapFor: (item) =>
+                () => _handleLayerTap(session, item),
+            session: session,
+            thumbnailCache: _thumbnails,
+          );
+        }
+        // Un appui long sur un calque démarre sa réorganisation.
+        return ReorderableDelayedDragStartListener(
+          key: ValueKey('layer-item-${layer.id}'),
+          index: i,
+          child: child,
         );
       },
+    );
+  }
+}
+
+/// Boîte unique d'un groupe déployé : l'en-tête du groupe et ses descendants
+/// visibles partagent le même contour arrondi et la même bordure.
+class _LayerGroupBox extends StatelessWidget {
+  const _LayerGroupBox({
+    required this.root,
+    required this.children,
+    required this.highlightedIds,
+    required this.onTapFor,
+    required this.session,
+    required this.thumbnailCache,
+  });
+
+  final PixelityLayer root;
+  final List<_LayerEntry> children;
+  final Set<String> highlightedIds;
+  final VoidCallback Function(PixelityLayer layer) onTapFor;
+  final PixelitySession session;
+  final LayerThumbnailCache thumbnailCache;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: GlassPanel(
+        key: ValueKey('layer-group-box-${root.id}'),
+        radius: 14,
+        blurFactor: 0.0,
+        grouped: true,
+        shadow: false,
+        tint: Colors.transparent,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _LayerTile(
+              layer: root,
+              selected: highlightedIds.contains(root.id),
+              onTap: onTapFor(root),
+              session: session,
+              thumbnailCache: thumbnailCache,
+              inGroup: true,
+              indent: 0,
+            ),
+            Container(
+              height: 1,
+              margin: const EdgeInsets.symmetric(horizontal: 12),
+              color: Colors.white.withValues(alpha: 0.07),
+            ),
+            for (final entry in children)
+              _LayerTile(
+                layer: entry.layer,
+                selected: highlightedIds.contains(entry.layer.id),
+                onTap: onTapFor(entry.layer),
+                session: session,
+                thumbnailCache: thumbnailCache,
+                inGroup: true,
+                indent: (entry.layer.depth - root.depth) * 12.0,
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -297,6 +385,8 @@ class _LayerTile extends StatelessWidget {
     required this.onTap,
     required this.session,
     required this.thumbnailCache,
+    this.inGroup = false,
+    this.indent = 0,
   });
 
   final PixelityLayer layer;
@@ -306,6 +396,10 @@ class _LayerTile extends StatelessWidget {
   final VoidCallback onTap;
   final PixelitySession session;
   final LayerThumbnailCache thumbnailCache;
+
+  /// Ligne intégrée à la boîte unique d'un groupe déployé.
+  final bool inGroup;
+  final double indent;
 
   void _onMenuAction(BuildContext context, String action) {
     switch (action) {
@@ -697,211 +791,212 @@ class _LayerTile extends StatelessWidget {
     final subtitle = (customSubtitle != null && customSubtitle.isNotEmpty)
         ? customSubtitle
         : kindLabel;
-    return Padding(
-      padding: EdgeInsets.only(left: layer.depth * 12.0, top: 3, bottom: 3),
-      child: GlassPanel(
-        key: ValueKey('layer-tile-${layer.id}'),
-        radius: 14,
-        // Seul le panneau de calques porte le flou d'arrière-plan ; les lignes
-        // sont de simples surfaces teintées pour éviter un double blur.
-        blurFactor: 0.0,
-        grouped: true,
-        shadow: false,
-        tint: selected ? layerRowSelectedTint : layerRowTint,
-        child: Builder(
-          builder: (tileContext) => InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(14),
-            child: Padding(
-              key: ValueKey('layer-content-${layer.id}'),
-              padding: const EdgeInsets.all(8),
-              child: Row(
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        width: 46,
-                        height: 46,
-                        decoration: BoxDecoration(
-                          color: Pal.surface.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Pal.glassBorder),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Opacity(
-                          opacity: layer.visible ? 1 : 0.4,
-                          child: _Thumbnail(
-                            layer: layer,
-                            cache: thumbnailCache,
-                          ),
-                        ),
+    final tile = GlassPanel(
+      key: ValueKey('layer-tile-${layer.id}'),
+      radius: inGroup ? 0 : 14,
+      borderColor: inGroup ? Colors.transparent : null,
+      // Seul le panneau de calques porte le flou d'arrière-plan ; les lignes
+      // sont de simples surfaces teintées pour éviter un double blur.
+      blurFactor: 0.0,
+      grouped: true,
+      shadow: false,
+      tint: selected ? layerRowSelectedTint : layerRowTint,
+      child: Builder(
+        builder: (tileContext) => InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(inGroup ? 0 : 14),
+          child: Padding(
+            key: ValueKey('layer-content-${layer.id}'),
+            padding: EdgeInsets.fromLTRB(8 + indent, 8, 8, 8),
+            child: Row(
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: Pal.surface.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Pal.glassBorder),
                       ),
-                      Positioned(
-                        left: -3,
-                        top: -3,
-                        child: _LayerTypeBadge(layer: layer),
+                      clipBehavior: Clip.antiAlias,
+                      child: Opacity(
+                        opacity: layer.visible ? 1 : 0.4,
+                        child: _Thumbnail(layer: layer, cache: thumbnailCache),
+                      ),
+                    ),
+                    Positioned(
+                      left: -3,
+                      top: -3,
+                      child: _LayerTypeBadge(layer: layer),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              layer.name,
+                              key: ValueKey('layer-name-${layer.id}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: layer.visible ? Pal.text : Pal.textDim,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          if (layer.hasMask) ...[
+                            const Icon(
+                              Icons.masks,
+                              size: 11,
+                              color: Pal.textDim,
+                            ),
+                            const SizedBox(width: 3),
+                          ],
+                          if (layer.styles != null) ...[
+                            const Icon(
+                              Icons.auto_awesome,
+                              size: 11,
+                              color: Pal.accent,
+                            ),
+                            const SizedBox(width: 3),
+                          ],
+                          if (layer.effects.isNotEmpty) ...[
+                            Tooltip(
+                              message:
+                                  '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
+                              child: Row(
+                                key: ValueKey('layer-effects-${layer.id}'),
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.auto_awesome_outlined,
+                                    size: 10,
+                                    color: Pal.accent,
+                                  ),
+                                  const SizedBox(width: 1),
+                                  Text(
+                                    '${layer.effects.length}',
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      color: Pal.accent,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Expanded(
+                            child: Text(
+                              subtitle,
+                              key: ValueKey('layer-subtitle-${layer.id}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                color: Pal.textFaint,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                layer.name,
-                                key: ValueKey('layer-name-${layer.id}'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: layer.visible ? Pal.text : Pal.textDim,
-                                ),
-                              ),
-                            ),
-                            if (layer.isGroup)
-                              Tooltip(
-                                message: layer.expanded
-                                    ? 'Replier le groupe'
-                                    : 'Déplier le groupe',
-                                child: Semantics(
-                                  button: true,
-                                  expanded: layer.expanded,
-                                  label: layer.expanded
-                                      ? 'Replier le groupe'
-                                      : 'Déplier le groupe',
-                                  excludeSemantics: true,
-                                  child: InkWell(
-                                    key: ValueKey(
-                                      'layer-group-toggle-${layer.id}',
-                                    ),
-                                    onTap: () =>
-                                        session.toggleLayerExpanded(layer.id),
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: SizedBox(
-                                      width: 24,
-                                      height: 28,
-                                      child: Icon(
-                                        layer.expanded
-                                            ? Icons.expand_more
-                                            : Icons.chevron_right,
-                                        size: 18,
-                                        color: Pal.textDim,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            if (layer.hasMask) ...[
-                              const Icon(
-                                Icons.masks,
-                                size: 11,
-                                color: Pal.textDim,
-                              ),
-                              const SizedBox(width: 3),
-                            ],
-                            if (layer.styles != null) ...[
-                              const Icon(
-                                Icons.auto_awesome,
-                                size: 11,
-                                color: Pal.accent,
-                              ),
-                              const SizedBox(width: 3),
-                            ],
-                            if (layer.effects.isNotEmpty) ...[
-                              Tooltip(
-                                message:
-                                    '${layer.effects.length} effet${layer.effects.length > 1 ? 's' : ''}',
-                                child: Row(
-                                  key: ValueKey('layer-effects-${layer.id}'),
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.auto_awesome_outlined,
-                                      size: 10,
-                                      color: Pal.accent,
-                                    ),
-                                    const SizedBox(width: 1),
-                                    Text(
-                                      '${layer.effects.length}',
-                                      style: const TextStyle(
-                                        fontSize: 9.5,
-                                        color: Pal.accent,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            Expanded(
-                              child: Text(
-                                subtitle,
-                                key: ValueKey('layer-subtitle-${layer.id}'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  color: Pal.textFaint,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (layer.locked) ...[
-                    const SizedBox(width: 4),
-                    const Icon(Icons.lock_outline, size: 13, color: Pal.warn),
-                  ],
-                  const SizedBox(width: 2),
-                  Builder(
-                    builder: (buttonContext) => Tooltip(
-                      message: 'Options du calque',
-                      child: Semantics(
-                        button: true,
-                        label: 'Options du calque — ${layer.name}',
-                        excludeSemantics: true,
-                        child: InkWell(
-                          key: ValueKey('layer-menu-button-${layer.id}'),
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => _showMenu(buttonContext),
-                          child: const SizedBox(
-                            width: 26,
-                            height: 30,
-                            child: Center(
-                              child: Icon(
-                                Icons.more_horiz,
-                                size: 18,
-                                color: Pal.textDim,
-                              ),
+                ),
+                if (layer.locked) ...[
+                  const SizedBox(width: 4),
+                  const Icon(Icons.lock_outline, size: 13, color: Pal.warn),
+                ],
+                const SizedBox(width: 2),
+                Builder(
+                  builder: (buttonContext) => Tooltip(
+                    message: 'Options du calque',
+                    child: Semantics(
+                      button: true,
+                      label: 'Options du calque — ${layer.name}',
+                      excludeSemantics: true,
+                      child: InkWell(
+                        key: ValueKey('layer-menu-button-${layer.id}'),
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => _showMenu(buttonContext),
+                        child: const SizedBox(
+                          width: 26,
+                          height: 30,
+                          child: Center(
+                            child: Icon(
+                              Icons.more_horiz,
+                              size: 18,
+                              color: Pal.textDim,
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
+                ),
+                const SizedBox(width: 2),
+                _LayerVisibilityToggle(layer: layer, session: session),
+                if (layer.isGroup) ...[
                   const SizedBox(width: 2),
-                  _LayerVisibilityToggle(layer: layer, session: session),
+                  Tooltip(
+                    message: layer.expanded
+                        ? 'Replier le groupe'
+                        : 'Déplier le groupe',
+                    child: Semantics(
+                      button: true,
+                      expanded: layer.expanded,
+                      label: layer.expanded
+                          ? 'Replier le groupe'
+                          : 'Déplier le groupe',
+                      excludeSemantics: true,
+                      child: InkWell(
+                        key: ValueKey('layer-group-toggle-${layer.id}'),
+                        onTap: () => session.toggleLayerExpanded(layer.id),
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(
+                          width: 28,
+                          height: 40,
+                          child: Center(
+                            child: Icon(
+                              layer.expanded
+                                  ? Icons.expand_more
+                                  : Icons.chevron_right,
+                              size: 20,
+                              color: Pal.textDim,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
         ),
       ),
+    );
+    if (inGroup) return tile;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: tile,
     );
   }
 }
